@@ -48,7 +48,7 @@ beforeAll(async () => {
     issue(ids.open, 1, []),
     issue(ids.waiting, 2, [pull(21)]),
     issue(ids.accepted, 3, [pull(31)], { comments: [{ login: 'poster', association: 'OWNER', body: `omakase accept ${ids.accepted} #31 ${sha(31)}`, created_at: at(-5) }] }),
-    issue(ids.merged, 4, [landed(41)], { state: 'closed', closedAt: at(-10) }),
+    issue(ids.merged, 4, [landed(41)], { state: 'closed', closedAt: at(-10), comments: [{ login: 'poster', association: 'OWNER', body: `omakase accept ${ids.merged} #41 ${sha(41)}`, created_at: at(-5) }] }),
     issue(ids.two, 5, [landed(51), landed(52)], { state: 'closed', closedAt: at(-10) }),
     issue(ids.pushed, 6, [landed(61, { pushed: true })], { state: 'closed', closedAt: at(-10) }),
     issue(ids.paid, 7, [landed(71)], { state: 'closed', closedAt: at(-10) }),
@@ -120,7 +120,7 @@ describe('one definition', () => {
 });
 
 describe('real answers', () => {
-  const states: [keyof typeof ids, string][] = [['open', 'open'], ['waiting', 'solutions-waiting'], ['accepted', 'accepted'], ['merged', 'merged'], ['two', 'merged-more-than-one'], ['pushed', 'solutions-waiting'], ['paid', 'merged'], ['closed', 'closed-none']];
+  const states: [keyof typeof ids, string][] = [['open', 'open'], ['waiting', 'solutions-waiting'], ['accepted', 'accepted'], ['merged', 'accepted'], ['two', 'closed-none'], ['pushed', 'closed-none'], ['paid', 'closed-none'], ['closed', 'closed-none']];
 
   it.each(states)('%s: every field is in the schema, and MCP gives what the web gives', async name => {
     const web = await (await ask(`/bounties/${ids[name]}.json`)).json() as any;

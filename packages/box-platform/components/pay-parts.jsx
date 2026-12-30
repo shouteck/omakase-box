@@ -70,9 +70,9 @@ export function CardTile({ saved, addable = true, declined, last4, onCard, disab
   );
 }
 
-const COPY = { 'wise-email': 'Copy email', wallet: 'Copy address', command: 'Copy command' };
+const COPY = { 'wise-email': 'Copy email', wallet: 'Copy address' };
 
-/** The one action of a way paid by hand: copy the address (or the command), or open the solver's own page. */
+/** The one action of a way paid by hand: copy the address or open the solver's own page. */
 export function ByHandAction({ kind, value, done, onCopy, who, disabled }) {
   const label = COPY[kind];
   if (label === undefined) {
@@ -82,7 +82,7 @@ export function ByHandAction({ kind, value, done, onCopy, who, disabled }) {
   }
   return (
     <button type="button" className={`cp${done ? ' done' : ''}`} disabled={!value || disabled} onClick={() => onCopy(value)} aria-label={`${label} for ${who}`}>
-      {done ? 'Copied' : kind === 'command' ? label : <><span className="wide">{label}</span><span className="narrow">Copy</span></>}
+      {done ? 'Copied' : <><span className="wide">{label}</span><span className="narrow">Copy</span></>}
     </button>
   );
 }

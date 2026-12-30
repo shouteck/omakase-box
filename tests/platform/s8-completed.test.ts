@@ -21,7 +21,7 @@ async function seed(r: Rig, { number, reward, closed = false }: Seed): Promise<s
   return id;
 }
 const pull = (r: Rig, id: string, number: number, author: string, merged: string | null) =>
-  r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, pushed) VALUES (?, ?, ?, ?, ?, ?, ?, 0)`)
+  r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
     .bind(id, number, author, 500 + number, merged === null ? 'open' : 'merged', ago(30), merged).run();
 const accept = (r: Rig, id: string, number: number, at: string) =>
   r.env.DB.prepare(`INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at) VALUES (?, ?, ?, ?, ?)`).bind(id, number, 'c'.repeat(40), number, at).run();
@@ -48,17 +48,18 @@ describe('the completed list: which bounties, in what order, with which words', 
     id.accepted = await seed(r, { number: 2, reward: 10 });
     await pull(r, id.accepted, 2, 'alice', ago(3));
     await accept(r, id.accepted, 2, ago(2));
-    // Merged and counted, no acceptance: the merge time is its completion time.
+    // Merged and not accepted: it says nothing about the deal, so the bounty is open.
     id.merged = await seed(r, { number: 3, reward: 20 });
     await pull(r, id.merged, 3, 'bob', ago(5));
-    // Paid by hand, recorded by the owner, to a merged author.
+    // Paid by hand, the solver's record with no acceptance: the record's time is its completion time.
     id.byHand = await seed(r, { number: 4, reward: 40 });
     await pull(r, id.byHand, 4, 'carol', ago(6));
-    await recordByHand(r.env.DB, id.byHand, 'carol', ago(1), 40);
-    // No reward, one merged author: completed, with no chip, and the author named.
+    await recordByHand(r.env.DB, id.byHand, 'carol', ago(5.5), 40);
+    // No reward, accepted: completed, with no chip, and the author named.
     id.noReward = await seed(r, { number: 5, reward: 0 });
     await pull(r, id.noReward, 5, 'dave', ago(7));
-    // Two counted merges and no choice yet: no name; the chip says what is due.
+    await accept(r, id.noReward, 5, ago(7));
+    // Two merged and neither accepted: open.
     id.twoMerged = await seed(r, { number: 6, reward: 50 });
     await pull(r, id.twoMerged, 6, 'eve', ago(4));
     await pull(r, id.twoMerged, 7, 'frank', ago(3));
@@ -70,15 +71,18 @@ describe('the completed list: which bounties, in what order, with which words', 
     // Paid by Stripe to the solver.
     id.paid = await seed(r, { number: 9, reward: 25 });
     await pull(r, id.paid, 9, 'hank', ago(0.5));
+    await accept(r, id.paid, 9, ago(0.5));
     await charge(r, id.paid, 'paid', 'hank', 9);
     // Disputed by the card's bank, and a payment still charging.
     id.disputed = await seed(r, { number: 10, reward: 15 });
     await pull(r, id.disputed, 10, 'ivy', ago(8));
+    await accept(r, id.disputed, 10, ago(8));
     await charge(r, id.disputed, 'disputed', 'ivy', 10);
     id.charging = await seed(r, { number: 11, reward: 35 });
     await pull(r, id.charging, 11, 'jay', ago(9));
+    await accept(r, id.charging, 11, ago(9));
     await charge(r, id.charging, 'charging', 'jay', 11);
-    // Not completed: closed with nothing accepted, a withdrawn record, a merge that does not count.
+    // Not completed: closed with nothing accepted, a withdrawn record, the poster's own merged pull request.
     id.closedNone = await seed(r, { number: 13, reward: 60, closed: true });
     id.withdrawn = await seed(r, { number: 14, reward: 60 });
     await recordByHand(r.env.DB, id.withdrawn, 'kim', ago(2), 60);
@@ -89,33 +93,33 @@ describe('the completed list: which bounties, in what order, with which words', 
   }, 120000);
   afterAll(() => r.close());
 
-  const completedIds = ['byHand', 'noReward', 'twoMerged', 'refunded', 'paid', 'disputed', 'charging', 'merged', 'accepted'];
+  const completedIds = ['byHand', 'noReward', 'refunded', 'paid', 'disputed', 'charging', 'accepted'];
 
   it('lists exactly the completed bounties, and the open list is only the open one', async () => {
     const answer = (await board(r, '?show=completed&sort=newest')).body;
     expect(answer.bounties.map((b: { id: string }) => b.id).sort()).toEqual(completedIds.map(name => id[name]).sort());
-    expect(answer.completed_total).toBe(9);
-    // Open: the bounty with no solution, the one whose recorded payment was withdrawn (still unpaid), and the one whose only
-    // merged pull request is the poster's own.
-    expect(answer.open_total).toBe(3);
+    expect(answer.completed_total).toBe(7);
+    // Open: the bounty with no solution, the one whose recorded payment was withdrawn (still unpaid), the one whose only
+    // merged pull request is the poster's own, and the two with merged solutions nobody accepted.
+    expect(answer.open_total).toBe(5);
     const open = (await board(r, '')).body;
-    expect(open.bounties.map((b: { id: string }) => b.id).sort()).toEqual([id.open, id.withdrawn, id.notCounted].sort());
-    expect(open.completed_total).toBe(9);
-    expect(open.open_total).toBe(3);
+    expect(open.bounties.map((b: { id: string }) => b.id).sort()).toEqual([id.open, id.withdrawn, id.notCounted, id.merged, id.twoMerged].sort());
+    expect(open.completed_total).toBe(7);
+    expect(open.open_total).toBe(5);
   });
 
-  it('sorts newest by completion: the acceptance time, else the first merge that counts', async () => {
+  it('sorts newest by completion: the acceptance time, else the paid record\'s', async () => {
     const answer = (await board(r, '?show=completed')).body;
-    // Newest first: paid (merged 0.5 days ago), refunded (accepted 1 day ago), accepted (accepted 2 days ago), twoMerged (first merge 4 days ago),
-    // merged (5), byHand (merged 6, its record a day later does not move it), noReward (7), disputed (8), charging (9).
+    // Newest first: paid (accepted 0.5 days ago), refunded (1), accepted (2), byHand (its record, 5.5), noReward (7),
+    // disputed (8), charging (9).
     expect(answer.bounties.map((b: { id: string }) => b.id)).toEqual([
-      id.paid, id.refunded, id.accepted, id.twoMerged, id.merged, id.byHand, id.noReward, id.disputed, id.charging
+      id.paid, id.refunded, id.accepted, id.byHand, id.noReward, id.disputed, id.charging
     ]);
   });
 
   it('sorts by reward on request, newest first within a reward', async () => {
     const answer = (await board(r, '?show=completed&sort=reward')).body;
-    expect(answer.bounties.map((b: { amount: number }) => b.amount)).toEqual([50, 40, 35, 25, 20, 15, 10, 5, 0]);
+    expect(answer.bounties.map((b: { amount: number }) => b.amount)).toEqual([40, 35, 25, 15, 10, 5, 0]);
   });
 
   it('says when each completed bounty completed, and the age in days', async () => {
@@ -123,22 +127,22 @@ describe('the completed list: which bounties, in what order, with which words', 
     const paid = answer.bounties.find((b: { id: string }) => b.id === id.paid);
     expect(paid.completed_at).toBe(new Date(NOW - 0.5 * DAY).toISOString());
     expect(paid.age_days).toBe(0);
-    const twoMerged = answer.bounties.find((b: { id: string }) => b.id === id.twoMerged);
-    expect(twoMerged.age_days).toBe(4);
+    const older = answer.bounties.find((b: { id: string }) => b.id === id.noReward);
+    expect(older.age_days).toBe(7);
   });
 
-  it('names the solver the payment facts name; none while the owner chooses between several', async () => {
+  it('names the solver the payment facts name', async () => {
     const answer = (await board(r, '?show=completed')).body;
     const solver = Object.fromEntries(answer.bounties.map((b: { id: string; solver: string | null }) => [b.id, b.solver]));
     expect(solver).toEqual({
-      [id.paid as string]: 'hank', [id.refunded as string]: 'gina', [id.accepted as string]: 'alice', [id.twoMerged as string]: null, [id.merged as string]: 'bob', [id.byHand as string]: 'carol',
+      [id.paid as string]: 'hank', [id.refunded as string]: 'gina', [id.accepted as string]: 'alice', [id.byHand as string]: 'carol',
       [id.noReward as string]: 'dave', [id.disputed as string]: 'ivy', [id.charging as string]: 'jay'
     });
   });
 
   it.each([
-    ['byHand', 'Paid by hand', 'blue'], ['paid', 'Paid', 'green'], ['twoMerged', 'Payment due', 'blue'], ['refunded', 'Payment due', 'blue'],
-    ['disputed', 'Disputed', ''], ['charging', 'Payment due', 'blue'], ['merged', 'Payment due', 'blue'], ['accepted', 'Payment due', 'blue']
+    ['byHand', 'Paid by hand', 'blue'], ['paid', 'Paid', 'green'], ['refunded', 'Payment due', 'blue'],
+    ['disputed', 'Disputed', ''], ['charging', 'Payment due', 'blue'], ['accepted', 'Payment due', 'blue']
   ])('the chip of %s is %s (%s)', async (name, text, tone) => {
     const item = (await board(r, '?show=completed')).body.bounties.find((b: { id: string }) => b.id === id[name]);
     expect(chipFor(chipOf(item))).toEqual({ text, tone });
@@ -152,7 +156,7 @@ describe('the completed list: which bounties, in what order, with which words', 
 
   it('the chip on the list is the chip the bounty page gives the same bounty, for every completed bounty', async () => {
     const answer = (await board(r, '?show=completed')).body;
-    expect(answer.bounties).toHaveLength(9);
+    expect(answer.bounties).toHaveLength(7);
     for (const item of answer.bounties) {
       const page = await askJson(r, handle, `/api/b/${item.id}/payment`);
       expect(page.status).toBe(200);
@@ -160,7 +164,7 @@ describe('the completed list: which bounties, in what order, with which words', 
     }
   });
 
-  it('a closed bounty is in neither list; a merge that does not count leaves it open; a withdrawn record is open', async () => {
+  it('a closed bounty is in neither list; the poster\'s own merge leaves it open; a withdrawn record is open', async () => {
     const completed = (await board(r, '?show=completed&sort=newest')).body.bounties.map((b: { id: string }) => b.id);
     for (const name of ['closedNone', 'withdrawn', 'notCounted']) expect(completed).not.toContain(id[name]);
     const open = (await board(r, '')).body.bounties.map((b: { id: string }) => b.id);
@@ -172,7 +176,7 @@ describe('the completed list: which bounties, in what order, with which words', 
     const answer = (await board(r, `?show=completed&query=${encodeURIComponent(`Issue #8`)}`)).body;
     expect(answer.count).toBe(1);
     expect(answer.bounties[0].id).toBe(id.refunded);
-    expect(answer.completed_total).toBe(9);
+    expect(answer.completed_total).toBe(7);
     expect((await board(r, '?show=completed&query=%25')).body.count).toBe(0);
   });
 
@@ -205,6 +209,7 @@ describe('the completed list pages, reads only the rows it shows, and makes no G
     for (let n = 0; n < 25; n++) {
       const bounty = await seed(r, { number: 100 + n, reward: 5 + n });
       await pull(r, bounty, 100 + n, `solver-${n}`, ago(n));
+      await accept(r, bounty, 100 + n, ago(n));
     }
   }, 120000);
   afterAll(() => r.close());

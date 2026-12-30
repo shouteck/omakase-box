@@ -18,7 +18,7 @@ describe('BT114: the bounty issue text', () => {
     for (const heading of ['## What is wanted', '## How to answer', '## Reward']) expect(body).toContain(`\n${heading}\n`);
     expect(body).toContain('1. Fork this repository and start from the branch `box-bounty/bt-0123456789ab`.\n2. Open a pull request into that same branch, not the main branch.\n');
     expect(body).toContain('Or let the tool do it: `omakase-box take bt-0123456789ab`, then `omakase-box submit bt-0123456789ab`. To install it: `npx -y omakase-box@latest setup`.');
-    expect(body).toContain('Once a solution is accepted or merged, its solver is owed the full $5. One solution earns it.\n\n[Set up how you get paid](https://omakasebox.dev/me/#get-paid)');
+    expect(body).toContain('Once a solution is accepted, its solver is owed the full $5. One solution earns it.\n\n[Set up how you get paid](https://omakasebox.dev/me/#get-paid)');
   });
 
   it('with no reward: the first line says so and the Reward section says nothing is stated', () => {

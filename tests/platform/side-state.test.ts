@@ -4,8 +4,7 @@ import { sideState } from '../../packages/box-platform/components/side-state.js'
 
 const AT = '2026-12-25T00:00:00.000Z';
 const merged5000 = { number: 5000, state: 'merged', login: 'solver-a', methods: [] };
-const merged5001 = { number: 5001, state: 'merged', login: 'solver-b', methods: [] };
-const bounty = () => ({ poster: 'poster-0', accepted: null, solutions: [{ number: 5000, state: 'merged' }, { number: 5001, state: 'open' }] });
+const bounty = () => ({ poster: 'poster-0', accepted: { pull_request: 5000 } as { pull_request: number } | null, solutions: [{ number: 5000, state: 'merged' }, { number: 5001, state: 'open' }] });
 const payment = (over: Record<string, unknown> = {}) => ({ state: 'owed', owed: { to: 'solver-a', amount: 45, since: AT }, recorded_paid: null, solver_says: null, charge: null, ...over });
 const view = (role: 'owner' | 'payee' | 'other', over: Record<string, unknown> = {}, pay: Record<string, unknown> = {}) => ({
   viewer: role === 'owner' ? 'poster-0' : role === 'payee' ? 'solver-a' : 'someone', role,
@@ -17,9 +16,9 @@ describe('the side card reads one state from the answer', () => {
     ['open, no answer yet', null, 'open', { label: 'Reward', sub: 'For the solution that is accepted.' }],
     ['no reward', view('other'), 'none', {}],
     ['owed, owner', view('owner'), 'owe', { label: 'You owe solver-a', sub: 'Solution #5000 was accepted.' }],
-    ['several merged, owner', view('owner', { payees: [merged5000, merged5001] }, { state: 'owner-decides', owed: { to: null, to_one_of: ['solver-a', 'solver-b'], amount: 45, since: AT } }), 'owe-several', { label: 'You owe one solver', sub: '#5000 and #5001 were merged. Choose one.' }],
+    ['several merged, none accepted, owner', view('owner', { payees: [] }, { state: 'nothing-owed', owed: null }), 'open', { label: 'Reward', sub: 'For the solution that is accepted.' }, { accepted: null }],
     ['owed, others', view('other'), 'owed', { label: 'Owed to solver-a', sub: 'Solution #5000 was accepted.' }],
-    ['several merged, others', view('other', { payees: [merged5000, merged5001] }, { state: 'owner-decides', owed: { to: null, to_one_of: ['solver-a', 'solver-b'], amount: 45, since: AT } }), 'owed-several', { label: 'Owed to one solver', sub: 'poster-0 chooses between #5000 and #5001.' }],
+    ['several merged, none accepted, others', view('other', { payees: [] }, { state: 'nothing-owed', owed: null }), 'open', { label: 'Reward', sub: 'For the solution that is accepted.' }, { accepted: null }],
     ['owed, solver who can receive', view('payee', { payee_ready: true }), 'owed', { label: "You're owed", sub: 'Solution #5000 was accepted.' }],
     ['owed, solver who cannot receive', view('payee'), 'owed-unpayable', { label: "You're owed", sub: 'Add a way to get paid.' }],
     ['paid by Stripe, others', view('other', {}, { recorded_paid: { source: 'stripe', at: AT } }), 'paid', { label: 'Paid to solver-a', sub: '25 December, through Stripe.' }],

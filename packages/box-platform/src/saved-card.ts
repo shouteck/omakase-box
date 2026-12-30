@@ -31,7 +31,7 @@ export async function payFromSavedCard(env: Env, id: string, posterId: number, a
   if (held?.state === 'charging' && now - held.at < STALE_CLAIM_MS) return COMING;
   if (held?.state === 'owner-must-authenticate') return { state: 'confirm', message: 'Finish on Stripe to confirm. Nothing more was charged.' };
   if (await env.DB.prepare("SELECT 1 FROM receipts WHERE bounty_id = ? AND says = 'received'").bind(id).first() !== null) return refuse('The solver has confirmed they got paid. Nothing was charged.');
-  const found = await payFacts(env, id, undefined, amount);
+  const found = await payFacts(env, id, amount);
   if (found === null) return refuse('This bounty is not on Omakase Box. Nothing was charged.');
   // A charge that stopped long ago is the claim's to take over, so it is not a refusal here.
   const decision = decidePay({ ...found.facts, state: held?.state === 'charging' ? null : found.facts.state });

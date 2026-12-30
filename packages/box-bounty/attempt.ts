@@ -8,6 +8,7 @@ import { boardAddress, readBountyView } from './board.js';
 import { BountyRefused } from './errors.js';
 import { api, gitFromGitHub, invalid, isObject, pages, pushOrRefuse, readOnlyApi, refuseIfUnreachable, remoteUrl, signedAccount } from './gh.js';
 import { git, gitOutcome, mergeBase } from './git.js';
+import type { Acceptance } from './record.js';
 import { repositoryAddress } from './repository.js';
 import { publicText } from './format.js';
 import { bountyFacts, ID, loadTaken, takenBounties, type Facts, type Taken } from './take.js';
@@ -166,7 +167,7 @@ export function pullRequestText(id: string, facts: Facts, login: string, board: 
   // The website address comes from this computer's environment: only a plain origin is written. Anything else leaves the link out.
   const link = PLAIN_ORIGIN.test(board) ? [`[See the bounty on Omakase Box](${board}/b/${id}/)`] : [];
   const paragraphs = facts.reward > 0
-    ? [`For the **$${facts.reward}** bounty in ${issue}.`, `Merging or accepting this means @${login} is owed the $${facts.reward}.`, ...link]
+    ? [`For the **$${facts.reward}** bounty in ${issue}.`, `If this is accepted, @${login} is owed the $${facts.reward}.`, ...link]
     : [`For the bounty in ${issue}.`, ...link];
   return { title, body: paragraphs.join('\n\n') };
 }
@@ -302,14 +303,12 @@ function acceptedLine(id: string, view: BountyView | null, poster: string | null
       return `${id} marked as paid; confirm it: ${fact.page}`;
     case 'confirmed': return `${id} paid${amount === null ? '' : ` ${amount}`}; you said you received it`;
     case 'owed': {
-      if (fact.to === null) return `${id} accepted, ${who} owes ${amount ?? 'an amount the website does not state'}`;
-      const to = fact.to.toLowerCase() === solver?.toLowerCase() ? 'you' : solverPayee(fact.to);
+      const to = fact.to !== null && fact.to.toLowerCase() === solver?.toLowerCase() ? 'you' : solverPayee(fact.to);
       const owed = `${id} accepted, ${who} owes ${to}${amount === null ? '' : ` ${amount}`}`;
       return `${owed}${notReady ? '; next: omakasebox.dev/me/#get-paid' : ''}`;
     }
     case 'no-reward': return `${id} accepted; no reward, so nothing is owed`;
     case 'nothing-owed': return `${id} accepted; the website has not read it yet`;
-    case 'owner-decides': return `${id} accepted; ${who} chooses whom to pay`;
   }
 }
 
@@ -368,18 +367,28 @@ function unreadStatus(id: string, error?: BountyRefused): string {
 function pullStatus(id: string, pull: OwnPull, view: BountyView | null, login: string, source: Source | null): string {
   const poster = view?.poster ?? source?.place.poster.login ?? null;
   const who = poster === null ? 'the poster' : `@${poster}`;
-  // A merge into the bounty branch counts as accepted, with or without an accept (BT109).
-  const accepted = pull.state === 'merged' || view?.accepted === pull.number;
+  if (view?.accepted === pull.number) return acceptedLine(id, view, poster, login);
+  if (pull.state === 'merged') return mergedStatus(id, pull.number, view, login, source, who);
   // BT117: the issue is closed on GitHub, and the website names no accepted solution: GitHub says who, if anyone, was accepted.
   // `close` removes the branch, and GitHub then closes the pull request, so this comes before what the pull request says.
-  const closed = !accepted && view?.accepted == null && source !== null && closedOnGitHub(source) ? closedLine(source, view, login) : null;
-  return accepted ? acceptedLine(id, view, poster, login)
-    : closed !== null ? closed
+  const closed = view?.accepted == null && source !== null && closedOnGitHub(source) ? closedLine(source, view, login) : null;
+  return closed !== null ? closed
     : view !== null && view.accepted !== null ? `${id} not accepted, #${view.accepted} was`
     : view?.state === 'closed' ? `${id} closed, nothing accepted`
     : pull.state === 'closed' ? `${id} pull request #${pull.number} closed on GitHub without a merge; nothing accepted`
     : pull.draft ? `${id} draft #${pull.number}; next: omakase-box submit ${id}`
     : `${id} submitted #${pull.number}, waiting for ${who}`;
+}
+
+/** A merged pull request the website does not name as accepted: GitHub's accept comment, if any, then how it stands. */
+function mergedStatus(id: string, number: number, view: BountyView | null, login: string, source: Source | null, who: string): string {
+  if (view !== null && view.accepted !== null) return `${id} not accepted, #${view.accepted} was`;
+  let shown: Acceptance | null = null;
+  try { shown = source === null ? null : acceptanceOf(source.root, source.place); }
+  catch (error) { if (error instanceof BountyRefused) return unreadStatus(id, error); throw error; }
+  if (shown !== null) return shown.solver.toLowerCase() === login.toLowerCase() ? acceptedLine(id, view, source!.place.poster.login, login) : `${id} not accepted, #${shown.n} was`;
+  const closed = view?.state === 'closed' || (source !== null && closedOnGitHub(source));
+  return `${id} submitted #${number}, merged, not accepted yet; ${closed ? 'the bounty is closed' : `waiting for ${who}`}`;
 }
 
 /** `status <id>` with the work folder there (BT109): one line that says how it stands, read from GitHub and the website's

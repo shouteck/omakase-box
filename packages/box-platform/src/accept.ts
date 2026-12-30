@@ -2,8 +2,7 @@
 // payment-comment.ts reads the comments; what they and the pull requests add up to is decided by the module the tool uses
 // too (box-bounty/decisions.ts). The `acceptances` row holds that answer. Nothing here calls a payment provider.
 import { BEFORE_SETUP, RAISED_KEY } from './automatic.js';
-import { answerOf, replacementOf, type Decision } from '../../box-bounty/decisions.js';
-import { pullFacts, type MergeRow } from './merge-counts.js';
+import { answerOf, replacementOf, type Decision, type PullFacts } from '../../box-bounty/decisions.js';
 import { type Db, getMeta, SOLVER_SAID, type Statement } from './store.js';
 import type { Env } from './github.js';
 import { payLine } from './to-do.js';
@@ -15,9 +14,9 @@ import { payLine } from './to-do.js';
 const choiceFixed = (bounty: string): string => `(EXISTS (SELECT 1 FROM charges WHERE bounty_id = ${bounty} AND state IN ('charging', 'owner-paying', 'owner-must-authenticate', 'paid', 'disputed'))
   OR EXISTS (SELECT 1 FROM paid_clicks WHERE bounty_id = ${bounty} AND ${SOLVER_SAID()}))`;
 
-type Row = MergeRow & { number: number; merged_at: string | null };
-
-const pullsOf = async (db: Db, id: string) => (await db.prepare('SELECT number, author, author_id, merged_at, pushed FROM pull_requests WHERE bounty_id = ?').bind(id).all<Row>()).results.map(pullFacts);
+/** The bounty's stored pull requests as facts: the board reads only those into the bounty's own branch. */
+const pullsOf = async (db: Db, id: string): Promise<PullFacts[]> => (await db.prepare('SELECT number, author, author_id FROM pull_requests WHERE bounty_id = ?').bind(id).all<{ number: number; author: string; author_id: number | null }>()).results
+  .map(row => ({ number: row.number, author: { login: row.author, id: row.author_id }, intoBranch: true }));
 
 /** A full refund's marker under `merge_payment_off/<id>`: `refunded/<payment>/<time of the refund>`. */
 interface Refund { readonly marker: string; readonly since: string }

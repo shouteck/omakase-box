@@ -159,13 +159,14 @@ describe('PF71: accepting starts a payment', () => {
     expect(await env.DB.prepare('SELECT pull_number FROM charges WHERE bounty_id = ?').bind(ID).first()).toEqual({ pull_number: 7 });
   });
 
-  it('merge A then accept B pays A only', async () => {
+  it('merge A then accept B pays B only', async () => {
     await open([pull(7, SHA_A), pull(8, SHA_B)]);
     await mergeOn(7, 4); await look();
+    expect(charged()).toHaveLength(0);
     accept(8, SHA_B, 6); await look();
-    expect(await acceptance()).toBeNull();
+    expect(await acceptance()).toEqual({ pull_number: 8 });
     expect(charged()).toHaveLength(1);
-    expect(await env.DB.prepare('SELECT pull_number FROM charges WHERE bounty_id = ?').bind(ID).first()).toEqual({ pull_number: 7 });
+    expect(await env.DB.prepare('SELECT pull_number FROM charges WHERE bounty_id = ?').bind(ID).first()).toEqual({ pull_number: 8 });
   });
 
   it('two merged, then accept one: pays that one', async () => {
@@ -594,13 +595,11 @@ describe('FX3: the website\'s reading of a list, and its record', () => {
     expect(await env.DB.prepare('SELECT pull_number FROM charges WHERE bounty_id = ?').bind(ID).first()).toEqual({ pull_number: 7 });
   });
 
-  it('a merged solution and no record: the comments are read again right before the charge', async () => {
+  it('a merged solution with no accept is not charged', async () => {
     await open([pull(7, SHA_A)]);
     await mergeOn(7, 4);
-    const before = commentRequests();
     await settleCharges(env);
-    expect(commentRequests()).toBeGreaterThan(before);
-    expect(charged()).toHaveLength(1);
+    expect(charged()).toHaveLength(0);
   });
 
   it('a list not read to its end before a charge for a merged solution: nothing is charged', async () => {
@@ -750,12 +749,12 @@ describe('FX3: the website\'s reading of a list, and its record', () => {
     expect([answer.status, answer.body.bounty.accepted.pull_request]).toEqual([200, 7]);
   });
 
-  it('another solution merged earlier, not read yet: the accept is ignored, as by the module', async () => {
+  it('another solution merged earlier, not read yet: the accept stands, as by the module', async () => {
     await open([pull(7, SHA_A), pull(8, SHA_B)]);
     Object.assign(pullOf(7), merge(pullOf(7), 3));
     const answer = await tell(posted(accept(8, SHA_B, 5)));
-    expect([answer.status, answer.body.bounty.accepted]).toEqual([200, null]);
-    expect(await acceptance()).toBeNull();
+    expect([answer.status, answer.body.bounty.accepted.pull_request]).toEqual([200, 8]);
+    expect(await acceptance()).toEqual({ pull_number: 8 });
   });
 
   it('a pull request the website had not seen is read by the call', async () => {
@@ -838,11 +837,11 @@ describe('PF73: an accepted bounty reads as accepted everywhere', () => {
     expect(feedIds((await read('/bounties.json')).body)).not.toContain(ID);
   });
 
-  it('one merge and no acceptance stays merged', async () => {
+  it('one merge and no acceptance is not accepted', async () => {
     await open([pull(7, SHA_A)]);
     await autoOff();
     await mergeOn(7, 4);
-    expect((await detail()).state).toBe('merged');
+    expect(await detail()).toMatchObject({ state: 'closed-none', accepted: null });
   });
 
   it('an accepted, unmerged solution is owed now, and the author is shown as able to take it', async () => {
@@ -898,16 +897,16 @@ describe('LK1: once a solution is owed, only the owed ones are named as paid aut
     expect(await acceptance()).toEqual({ pull_number: 7 });
     expect(await named()).toEqual([SOLVER]);
   });
-  it('a merged A with an open B: only A', async () => {
+  it('a merged, unaccepted A with an open B: both', async () => {
     await three([7, 8]);
     await mergeOn(7, 4);
-    expect(await named()).toEqual([SOLVER]);
+    expect(await named()).toEqual([SOLVER, OTHER]);
   });
-  it('two merged, none accepted, and an open C: the two', async () => {
+  it('two merged, none accepted, and an open C: all three', async () => {
     await three([7, 8, 9]);
     await mergeOn(7, 4);
     await mergeOn(8, 5);
     expect(await acceptance()).toBeNull();
-    expect(await named()).toEqual([SOLVER, OTHER]);
+    expect(await named()).toEqual([SOLVER, OTHER, THIRD]);
   });
 });

@@ -316,7 +316,7 @@ describe('the pages', () => {
     ['open', STATE_IDS.open, ['Reward', 'For the solution that is accepted.', 'Copy prompt', 'Paste it into your coding agent to solve this.'], 1],
     ['solutions waiting', STATE_IDS.waiting, ['Reward', 'For the solution that is accepted.', '#61', 'by example-fern', '#62', 'by example-quill'], 1],
     ['merged', STATE_IDS.merged, ['Paid by hand', 'example-quill hasn\'t confirmed it yet.', '#63', '#64', 'by example-quill'], 0],
-    ['more than one merged', STATE_IDS.moreThanOne, ['Owed to one solver', 'example-mara chooses between #65 and #66.'], 0],
+    ['two merged, none accepted', STATE_IDS.moreThanOne, ['Reward', '#65', '#66', 'Closed. Nothing is owed.'], 0],
     ['closed without a merge', STATE_IDS.closed, ['Reward', 'Closed. Nothing is owed.'], 0],
     ['no reward', STATE_IDS.noReward, ['No reward'], 1]
   ])('a bounty page in state: %s', async (_name, id, phrases, open) => {
@@ -495,8 +495,8 @@ describe('the pages', () => {
   });
 
   // PF31: one payment window, opened from the bounty's card, from Your page and from its own address; closing it records
-  // nothing; more than one merged solution asks whom first; the solver confirms from Your page; Stripe's two cases differ.
-  it('the payment window opens from the card, Your page and #pay; closing records nothing; whom first when two merged', async () => {
+  // nothing; the solver confirms from Your page; Stripe's two cases differ.
+  it('the payment window opens from the card, Your page and #pay; closing records nothing', async () => {
     const db = board.env.DB;
     await db.prepare('DELETE FROM paid_clicks WHERE bounty_id = ?').bind(STATE_IDS.owed).run();
     await db.prepare('DELETE FROM receipts WHERE bounty_id = ?').bind(STATE_IDS.owed).run();
@@ -529,20 +529,6 @@ describe('the pages', () => {
     await expect.poll(() => owner.page.locator('[data-pay-window]').isVisible()).toBe(true);
     await owner.page.keyboard.press('Escape');
     expect(await recordedPaid()).toBe(0);
-
-    // Two merged solutions: whom first, only the people; then that person's ways.
-    await visit(owner.page, `/b/${STATE_IDS.moreThanOne}/`);
-    await owner.page.click('[data-pay]');
-    // Restated (4b): the design's title and line; a tap on a person goes straight on (no radio, no Continue). Restated (S12): "Choose" on their row.
-    await expect.poll(() => owner.page.locator('[data-pay-window]').innerText()).toContain('Who gets the $');
-    const choose = await owner.page.locator('[data-pay-window]').innerText();
-    expect(choose).toContain('One is paid.');
-    expect(choose).toContain('example-fern');
-    expect(choose).toContain('example-rook');
-    expect(choose).not.toContain("I've paid");
-    await owner.page.locator('[data-pay-window]').getByRole('button', { name: 'Choose example-rook' }).click();
-    await expect.poll(() => owner.page.locator('[data-pay-window]').innerText()).toContain('You owe example-rook');
-    await owner.page.click('[data-pay-window] [aria-label=Close]');
     await owner.close();
   });
 
@@ -619,7 +605,7 @@ describe('the pages', () => {
     await db.prepare(`INSERT INTO charges (bounty_id, state, pull_number, solver, account_id, amount, payment_method, payment_intent, at, provider) VALUES (?, 'paid', 68, 'example-quill', 'acct_sample', 45, 'pm_saved', 'pi_sample', ?, NULL)`).bind(STATE_IDS.owed, clock).run();
     await db.prepare(`UPDATE charges SET origin = 'merge' WHERE bounty_id = ?`).bind(STATE_IDS.owed).run();
     const beforeIssue = (await db.prepare('SELECT issue_state, closed_at FROM bounties WHERE id = ?').bind(STATE_IDS.owed).first<{ issue_state: string; closed_at: string | null }>())!;
-    const beforePull = (await db.prepare('SELECT state, merged_at, pushed FROM pull_requests WHERE bounty_id = ? AND number = 68').bind(STATE_IDS.owed).first<{ state: string; merged_at: string | null; pushed: number | null }>())!;
+    const beforePull = (await db.prepare('SELECT state, merged_at FROM pull_requests WHERE bounty_id = ? AND number = 68').bind(STATE_IDS.owed).first<{ state: string; merged_at: string | null }>())!;
     const stranger = await fresh();
     try {
       await visit(stranger.page, `/b/${STATE_IDS.owed}/`);
@@ -630,7 +616,7 @@ describe('the pages', () => {
       await visit(stranger.page, `/b/${STATE_IDS.owed}/`);
       await expect.poll(() => stranger.page.locator('[data-payment]').innerText()).toContain('through Stripe.');
       await db.prepare(`UPDATE bounties SET issue_state = 'open', closed_at = NULL WHERE id = ?`).bind(STATE_IDS.owed).run();
-      await db.prepare(`UPDATE pull_requests SET state = 'open', merged_at = NULL, pushed = NULL WHERE bounty_id = ? AND number = 68`).bind(STATE_IDS.owed).run();
+      await db.prepare(`UPDATE pull_requests SET state = 'open', merged_at = NULL WHERE bounty_id = ? AND number = 68`).bind(STATE_IDS.owed).run();
       for (const provider of [null, 'paypal']) {
         await db.prepare(`UPDATE charges SET origin = 'owner', provider = ? WHERE bounty_id = ?`).bind(provider, STATE_IDS.owed).run();
         await visit(stranger.page, `/b/${STATE_IDS.owed}/`);
@@ -661,42 +647,34 @@ describe('the pages', () => {
       await db.prepare('DELETE FROM charges WHERE bounty_id = ?').bind(STATE_IDS.owed).run();
       await db.prepare('DELETE FROM paid_clicks WHERE bounty_id = ?').bind(STATE_IDS.owed).run();
       await db.prepare('UPDATE bounties SET issue_state = ?, closed_at = ? WHERE id = ?').bind(beforeIssue.issue_state, beforeIssue.closed_at, STATE_IDS.owed).run();
-      await db.prepare('UPDATE pull_requests SET state = ?, merged_at = ?, pushed = ? WHERE bounty_id = ? AND number = 68').bind(beforePull.state, beforePull.merged_at, beforePull.pushed, STATE_IDS.owed).run();
+      await db.prepare('UPDATE pull_requests SET state = ?, merged_at = ? WHERE bounty_id = ? AND number = 68').bind(beforePull.state, beforePull.merged_at, STATE_IDS.owed).run();
       await stranger.close();
     }
   });
 
   // PF31b (owner, 4 November 2026): only a payment made by hand asks the solver to confirm; Stripe's or PayPal's word is
   // the record. A by-hand payment still asks (the test above).
-  it('a solution pushed by hand: the list says so, the poster and that solver read why, and Your page names the one to accept', async () => {
+  it('a merged solution that is not accepted: Your page names it to the poster, and nothing is owed', async () => {
     const db = board.env.DB;
-    const note = '#68 was pushed to the bounty\'s branch by hand, not merged on GitHub. Nothing is owed until the poster accepts it.';
     const clicks = (await db.prepare('SELECT * FROM paid_clicks WHERE bounty_id = ?').bind(STATE_IDS.owed).all<Record<string, string | number>>()).results;
+    const acceptance = (await db.prepare('SELECT * FROM acceptances WHERE bounty_id = ?').bind(STATE_IDS.owed).first<Record<string, string | number>>())!;
+    const restore = (table: string, row: Record<string, string | number>) => db.prepare(`INSERT INTO ${table} (${Object.keys(row).join()}) VALUES (${Object.keys(row).map(() => '?').join()})`).bind(...Object.values(row)).run();
     await db.prepare('DELETE FROM paid_clicks WHERE bounty_id = ?').bind(STATE_IDS.owed).run();
-    await db.prepare('UPDATE pull_requests SET pushed = 1 WHERE bounty_id = ? AND number = 68').bind(STATE_IDS.owed).run();
+    await db.prepare('DELETE FROM acceptances WHERE bounty_id = ?').bind(STATE_IDS.owed).run();
+    board.standin.signInAs = { id: 7100, login: 'example-mara' };
+    const owner = await fresh();
     try {
-      for (const [id, login, told] of [[7100, 'example-mara', true], [7001, 'example-quill', true], [null, null, false]] as const) {
-        if (id !== null) board.standin.signInAs = { id, login };
-        const person = await fresh();
-        try {
-          if (id !== null) {
-            await visit(person.page, '/me/');
-            await person.page.getByRole('link', { name: 'Sign in with GitHub' }).click();
-            await person.page.waitForURL(/\/me\//);
-            await expect.poll(() => person.page.locator('main').innerText()).toContain(login === 'example-mara' ? 'Accept #68 if you use it.' : 'Waiting for example-mara to accept it.');
-          }
-          await visit(person.page, `/b/${STATE_IDS.owed}/`);
-          await expect.poll(() => person.page.locator('main').innerText()).toContain('Pushed by hand');
-          const text = await person.page.locator('main').innerText();
-          expect(text.includes(note)).toBe(told);
-          expect(text).not.toContain('Did you use');
-        } finally {
-          await person.close();
-        }
-      }
+      await visit(owner.page, '/me/');
+      await owner.page.getByRole('link', { name: 'Sign in with GitHub' }).click();
+      await owner.page.waitForURL(/\/me\//);
+      await expect.poll(() => owner.page.locator('main').innerText()).toContain('#68 is merged, not accepted.');
+      await visit(owner.page, `/b/${STATE_IDS.owed}/`);
+      await expect.poll(() => owner.page.locator('main').innerText()).toContain('Closed. Nothing is owed.');
+      expect(await owner.page.locator('[data-pay]').count()).toBe(0);
     } finally {
-      await db.prepare('UPDATE pull_requests SET pushed = 0 WHERE bounty_id = ? AND number = 68').bind(STATE_IDS.owed).run();
-      for (const row of clicks) await db.prepare(`INSERT INTO paid_clicks (${Object.keys(row).join()}) VALUES (${Object.keys(row).map(() => '?').join()})`).bind(...Object.values(row)).run();
+      await owner.close();
+      await restore('acceptances', acceptance);
+      for (const row of clicks) await restore('paid_clicks', row);
     }
   });
 

@@ -86,9 +86,11 @@ function accept(n: number, id = 500 + n): number {
   issue.comments!.push({ id, login: issue.poster, association: 'OWNER', body: `omakase accept ${idOf(n)} #${100 + n} ${sha(100 + n)}`, created_at: now, updated_at: now } as Comment);
   return id;
 }
-function merge(n: number, number = 100 + n): void {
-  const target = issueOf(n).pulls!.find(pull => pull.number === number)!;
+/** Merged on GitHub and, unless `accepted` is false, accepted by the poster at the same moment. */
+function merge(n: number, accepted = true): void {
+  const target = issueOf(n).pulls!.find(pull => pull.number === 100 + n)!;
   Object.assign(target, { state: 'closed', merged: true, merged_at: new Date(r.clock.at).toISOString() });
+  if (accepted && !issueOf(n).comments!.some(comment => comment.body.startsWith('omakase accept'))) accept(n);
 }
 /** The minute runs' payment step, over `minutes`. */
 async function settle(minutes = 30): Promise<void> {
@@ -139,10 +141,7 @@ const DUE_BEFORE = `SELECT b.id, b.amount FROM bounties b
   LEFT JOIN charges c ON c.bounty_id = b.id
   WHERE b.gone_at IS NULL AND b.amount > 0 AND s.payment_method IS NOT NULL AND auto.on_at IS NOT NULL
     AND NOT EXISTS (SELECT 1 FROM meta WHERE key = 'merge_payment_off/' || b.id)
-    AND (EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND p.state = 'merged' AND p.pushed IS 0 AND NOT EXISTS (SELECT 1 FROM bounties own WHERE own.id = p.bounty_id
-        AND CASE WHEN own.poster_id IS NOT NULL AND p.author_id IS NOT NULL THEN own.poster_id = p.author_id ELSE own.poster = p.author COLLATE NOCASE END)
-        AND julianday(p.merged_at) >= julianday((SELECT value FROM meta WHERE key = 'pf52_deployed_at')))
-      OR EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id AND julianday(a.accepted_at) >= julianday((SELECT value FROM meta WHERE key = 'pf52_deployed_at'))))
+    AND EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id AND julianday(a.accepted_at) >= julianday((SELECT value FROM meta WHERE key = 'pf52_deployed_at')))
     AND (c.state IS NULL OR c.state NOT IN ('paid', 'refunded', 'disputed', 'owner-must-authenticate', 'owner-paying', 'solver-not-ready', 'solver-disconnected'))
     AND NOT (c.state = 'charging' AND c.provider IS 'paypal')
     AND (c.at IS NULL OR c.at <= ?)`;
@@ -198,7 +197,7 @@ describe('TD1 rule 1: with the list, the same bounties are charged the same amou
     merge(3);
     issueOf(13).pulls!.push({ number: 213, author: SOLVER.login, state: 'closed', merged: true, merged_at: new Date(r.clock.at).toISOString(), created_at: at(-10) });
     r.standin.accountIds.set(SOLVER.login, SOLVER.id);
-    merge(13);
+    merge(13, false);
     await read();
     await read();
     for (const n of [11, 12]) expect((await post(`/api/b/${idOf(n)}/receipt`, await signIn(solver(n)), { says: 'received' })).status).toBe(200);
@@ -220,8 +219,8 @@ describe('TD1 rule 1: with the list, the same bounties are charged the same amou
     const selected = new Map(before.map(row => [row.id, row.amount]));
     for (const entry of cases) if (entry.due) expect(selected.get(idOf(entry.n)), entry.name).toBe(45);
     // Selected and then not charged is the run's own decision, which has not changed: above the maximum (5), the solver not
-    // ready (6), the same card (7), paid by hand (11), two merged (13). And the listed difference (14).
-    expect([...selected.keys()].sort()).toEqual([1, 2, 3, 5, 6, 7, 8, 11, 12, 13, 14].map(idOf).sort());
+    // ready (6), the same card (7), paid by hand (11). And the listed difference (14). Two merged and none accepted (13) is not selected.
+    expect([...selected.keys()].sort()).toEqual([1, 2, 3, 5, 6, 7, 8, 11, 12, 14].map(idOf).sort());
     expect(await all(`SELECT bounty_id FROM to_do WHERE what = 'pay'`)).toEqual([]);
   });
 });
@@ -471,7 +470,7 @@ describe('TD1 rule 8: the paces of a read', () => {
     await recordRefund(env, (await one<{ payment_intent: string }>('SELECT payment_intent FROM charges'))!.payment_intent, null, r.clock.at);
     expect(await next(1)).toBe(0);
     await refresh(env);
-    expect(await next(1)).toBe(MINUTE);
+    expect(await next(1)).toBe(HOUR); // Accepted and unpaid.
   });
 
   it.each([
@@ -525,7 +524,7 @@ describe('TD1 rule 7: no statement of a minute run reads a whole table that grow
         env.DB.prepare(`INSERT OR IGNORE INTO repositories (name, default_branch, read_at, languages) VALUES (?, 'main', ?, '[]')`).bind(repository, r.clock.at),
         env.DB.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, closed_at, amount, created_at, work_commit, seen_at, details_read_at) VALUES (?, ?, ?, 't', 't', ?, ?, 'closed', ?, 45, ?, 'c', ?, ?)`)
           .bind(id, repository, n, OWNER.login, OWNER.id, at(-5), at(-30), r.clock.at + DAY * 100, r.clock.at),
-        env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, pushed) VALUES (?, 1, ?, ?, 'merged', ?, ?, 0)`).bind(id, SOLVER.login, SOLVER.id, at(-20), at(1)),
+        env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at) VALUES (?, 1, ?, ?, 'merged', ?, ?)`).bind(id, SOLVER.login, SOLVER.id, at(-20), at(1)),
         env.DB.prepare(`INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at) VALUES (?, 1, 'c', 1, ?)`).bind(id, at(1)),
         env.DB.prepare(`INSERT INTO charges (bounty_id, state, pull_number, solver, account_id, amount, payment_intent, at, provider) VALUES (?, 'paid', 1, ?, 'acct_done', 45, ?, ?, ?)`)
           .bind(id, SOLVER.login, `done_${n}`, r.clock.at, n % 2 === 0 ? 'paypal' : null));
@@ -590,7 +589,10 @@ describe('TD1 rule 9: a database from before the list', () => {
     await exec(`INSERT INTO automatic_payment (github_id, maximum, on_at) VALUES (8001, 100, ?)`, at(-100));
     const bounty = (n: number, state: string, closed: string | null) => exec(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, closed_at, amount, created_at, work_commit, seen_at, details_read_at)
       VALUES (?, 'example-org/ledger', ?, 't', 't', 'example-mara', 8001, ?, ?, 45, ?, 'c', ?, ?)`, idOf(n), n, state, closed, at(-200), NOW, read);
-    const merged = (n: number) => exec(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, pushed) VALUES (?, 1, 'example-quill', 7001, 'merged', ?, ?, 0)`, idOf(n), at(1), at(2));
+    const merged = async (n: number) => {
+      await exec(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at) VALUES (?, 1, 'example-quill', 7001, 'merged', ?, ?)`, idOf(n), at(1), at(2));
+      await exec(`INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at) VALUES (?, 1, 'c', 1, ?)`, idOf(n), at(2));
+    };
     await bounty(1, 'open', null);                                    // open
     await bounty(2, 'closed', at(-5)); await merged(2);              // owed
     await bounty(3, 'closed', at(-5)); await merged(3);              // paid by PayPal

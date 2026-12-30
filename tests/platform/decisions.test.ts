@@ -2,11 +2,11 @@
 // the tool's reading and the website's reading, all three from the same GitHub stand-in data.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readChoice } from '../../packages/box-bounty/accept.js';
-import { answerOf, countsAsMerged, decisionOf, mergedByGitHub, type Answer, type PullFacts } from '../../packages/box-bounty/decisions.js';
+import { answerOf, decisionOf, type Answer, type PullFacts } from '../../packages/box-bounty/decisions.js';
 import { useGitHubTransportForTests } from '../../packages/box-bounty/gh.js';
-import { countsSql } from '../../packages/box-platform/src/merge-counts.js';
 import type { StandinIssue, StandinPull } from '../../packages/box-platform/standin/standin.js';
-import { MINUTE, NOW, rig, type Rig, refreshUntilDone } from './support.js';
+import { handle } from '../../packages/box-platform/src/api.js';
+import { askJson, MINUTE, NOW, rig, type Rig, refreshUntilDone } from './support.js';
 
 const REPOSITORY = 'example-org/ledger';
 const ID = 'bt-00000000000a';
@@ -29,7 +29,6 @@ const merged = (number: number, minute: number, over: Partial<StandinPull> = {})
 const byHand = (number: number, minute: number): StandinPull => merged(number, minute, { pushed: true });
 
 const accepted = (number: number, minute: number): Answer => ({ kind: 'accepted', number, commit: SHA, at: at(minute) });
-const sole = (number: number): Answer => ({ kind: 'merged', number });
 const NONE: Answer = { kind: 'none' };
 
 const TABLE: ReadonlyArray<readonly [string, StandinPull[], Said[], Answer]> = [
@@ -44,12 +43,12 @@ const TABLE: ReadonlyArray<readonly [string, StandinPull[], Said[], Answer]> = [
   ['the poster\'s own pull request', [merged(7, 1, { author: OWNER })], [accept(7, 2)], NONE],
   ['a pull request into another branch', [merged(7, 1, { base: { ref: 'main', repo: { full_name: REPOSITORY } } })], [accept(7, 2)], NONE],
   ['an accept that names no solution, then one that does', [open(8)], [accept(99, 1), accept(8, 2)], accepted(8, 2)],
-  ['an accept after another was merged', [merged(7, 1), open(8)], [accept(8, 2)], sole(7)],
-  ['an accept after another was merged, the named one merged later', [merged(7, 1), merged(8, 3)], [accept(8, 2)], { kind: 'choose', numbers: [7, 8] }],
+  ['an accept after another was merged', [merged(7, 1), open(8)], [accept(8, 2)], accepted(8, 2)],
+  ['an accept after another was merged, the named one merged later', [merged(7, 1), merged(8, 3)], [accept(8, 2)], accepted(8, 2)],
   ['an accept before another was merged', [open(7), merged(8, 3)], [accept(7, 2)], accepted(7, 2)],
   ['accept one of two merged', [merged(7, 1), merged(8, 2)], [accept(8, 3)], accepted(8, 3)],
-  ['a sole merge', [merged(7, 1), open(8)], [], sole(7)],
-  ['two merges', [merged(7, 1), merged(8, 2)], [], { kind: 'choose', numbers: [7, 8] }],
+  ['a sole merge', [merged(7, 1), open(8)], [], NONE],
+  ['two merges', [merged(7, 1), merged(8, 2)], [], NONE],
   ['a head pushed by hand, without an accept', [byHand(7, 1)], [], NONE],
   ['a head pushed by hand, with an accept', [byHand(7, 1)], [accept(7, 2)], accepted(7, 2)],
   ['closed unmerged and accepted', [open(7, { state: 'closed' })], [accept(7, 1)], accepted(7, 1)]
@@ -78,44 +77,50 @@ function toTheTool(): void {
 
 /** The module, from facts built straight from the case. */
 function byModule(pulls: StandinPull[], comments: Said[]): Answer {
-  const facts: PullFacts[] = pulls.map(pull => {
-    const head = 'a'.repeat(40);
-    const mergedAt = pull.merged_at ?? null;
-    return {
-      number: pull.number, author: { login: pull.author, id: r.standin.idOf(pull.author) }, intoBranch: pull.base === undefined,
-      mergedAt, byGitHub: mergedByGitHub(mergedAt, mergedAt === null ? null : pull.pushed === true ? head : '9'.repeat(40), head)
-    };
-  });
+  const facts: PullFacts[] = pulls.map(pull => ({ number: pull.number, author: { login: pull.author, id: r.standin.idOf(pull.author) }, intoBranch: pull.base === undefined }));
   const decisions = comments.filter(comment => comment.deleted !== true).flatMap((comment, index) => decisionOf(
     { id: index + 1, body: comment.body, author: { login: comment.login, id: r.standin.idOf(comment.login) }, createdAt: comment.created_at, updatedAt: comment.updated_at! },
     { id: ID, poster: PLACE.poster }) ?? []);
   return answerOf(decisions, facts, PLACE.poster);
 }
 
-/** The website: the row it wrote, else what the rows that count as merged say. */
+/** The website: the row it wrote, and the public bounty must name the same solution. */
 async function byWebsite(pulls: StandinPull[]): Promise<Answer> {
   const row = await r.env.DB.prepare('SELECT pull_number, commit_sha, accepted_at FROM acceptances WHERE bounty_id = ?').bind(ID).first<{ pull_number: number; commit_sha: string; accepted_at: string }>();
-  const numbers = (await r.env.DB.prepare(`SELECT number FROM pull_requests WHERE bounty_id = ? AND ${countsSql()} ORDER BY number`).bind(ID).all<{ number: number }>()).results.map(one => one.number);
-  // The query form and the shared function pick the same rows.
-  const rows = (await r.env.DB.prepare('SELECT number, author, author_id, pushed FROM pull_requests WHERE bounty_id = ? ORDER BY number').bind(ID).all<{ number: number; author: string; author_id: number; pushed: number | null }>()).results;
-  expect(numbers).toEqual(rows.filter(one => countsAsMerged({ author: { login: one.author, id: one.author_id }, intoBranch: true, byGitHub: one.pushed === 0 }, PLACE.poster)).map(one => one.number));
+  const rows = (await r.env.DB.prepare('SELECT number FROM pull_requests WHERE bounty_id = ? ORDER BY number').bind(ID).all<{ number: number }>()).results;
   expect(rows.map(one => one.number)).toEqual(pulls.filter(pull => pull.base === undefined).map(pull => pull.number).sort((a, b) => a - b));
-  if (row !== null) return { kind: 'accepted', number: row.pull_number, commit: row.commit_sha, at: row.accepted_at };
-  if (numbers.length === 0) return { kind: 'none' };
-  return numbers.length === 1 ? { kind: 'merged', number: numbers[0]! } : { kind: 'choose', numbers };
+  const shown = (await askJson(r, handle, `/bounties/${ID}.json`)).body.bounty;
+  expect(shown.accepted?.pull_request ?? null).toBe(row?.pull_number ?? null);
+  expect(shown.state === 'accepted').toBe(row !== null);
+  expect(shown.payment.state).toBe(row === null ? 'nothing-owed' : 'owed');
+  return row === null ? { kind: 'none' } : { kind: 'accepted', number: row.pull_number, commit: row.commit_sha, at: row.accepted_at };
 }
 
+/** One case through the module, the tool and the website. */
+async function oneAnswer(name: string, pulls: readonly StandinPull[], comments: Said[], expected: Answer): Promise<void> {
+  const issue: StandinIssue = { id: ID, repository: REPOSITORY, number: 1, title: 'Fix it', task: 'Fix it.', poster: OWNER, amount: 45, createdAt: at(-10), state: 'open', pulls: [...pulls], comments: comments.filter(comment => comment.deleted !== true) };
+  r.standin.issues = [issue];
+  r.clock.at = NOW + 100 * MINUTE;
+  await refreshUntilDone(r);
+  expect(byModule([...pulls], comments)).toEqual(expected);
+  toTheTool();
+  expect(readChoice(`/case/${name}`, PLACE, null)).toEqual(expected);
+  expect(await byWebsite([...pulls])).toEqual(expected);
+}
+
+// Every combination of two pull requests, each open or merged, the poster's own or a solver's, with no accept or an accept of
+// either one. Only an accept of a solver's pull request answers anything.
+const COMBINATIONS = [null, 7, 8].flatMap(named => [false, true].flatMap(merged7 => [false, true].flatMap(merged8 => [false, true].flatMap(own7 => [false, true].map(own8 => {
+  const one = (number: number, isMerged: boolean, own: boolean) => (isMerged ? merged(number, 1, own ? { author: OWNER } : {}) : open(number, own ? { author: OWNER } : {}));
+  const word = (isMerged: boolean, own: boolean) => `${isMerged ? 'merged' : 'open'}${own ? ', own' : ''}`;
+  const stands = named !== null && !(named === 7 ? own7 : own8);
+  return [`#7 ${word(merged7, own7)}; #8 ${word(merged8, own8)}; ${named === null ? 'no accept' : `#${named} accepted`}`,
+    [one(7, merged7, own7), one(8, merged8, own8)], named === null ? [] : [accept(named, 2)], stands ? accepted(named, 2) : NONE] as const;
+})))));
+
 describe('what is accepted: the module, the tool and the website give one answer', () => {
-  it.each(TABLE)('%s', async (_name, pulls, comments, expected) => {
-    const issue: StandinIssue = { id: ID, repository: REPOSITORY, number: 1, title: 'Fix it', task: 'Fix it.', poster: OWNER, amount: 45, createdAt: at(-10), state: 'open', pulls, comments: comments.filter(comment => comment.deleted !== true) };
-    r.standin.issues = [issue];
-    r.clock.at = NOW + 100 * MINUTE;
-    await refreshUntilDone(r);
-    expect(byModule(pulls, comments)).toEqual(expected);
-    toTheTool();
-    expect(readChoice(`/case/${_name}`, PLACE, null)).toEqual(expected);
-    expect(await byWebsite(pulls)).toEqual(expected);
-  });
+  it.each(TABLE)('%s', oneAnswer);
+  it.each(COMBINATIONS)('%s', oneAnswer);
 });
 
 describe('pf77.sql', () => {

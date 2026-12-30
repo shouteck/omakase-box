@@ -7,7 +7,7 @@ import { settlePayPal } from '../../packages/box-platform/src/paypal-pay.js';
 import { type StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
-import { MINUTE, NOW, recordByHand, rig, type Rig, refreshUntilDone } from './support.js';
+import { accepting, MINUTE, NOW, recordByHand, rig, type Rig, refreshUntilDone } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const OWNER = 'example-mara';
@@ -59,7 +59,7 @@ async function connect(id = SOLVER_ID, login = SOLVER, payer = PAYER): Promise<s
 }
 async function merged(...issues: StandinIssue[]): Promise<void> {
   r.standin.repositories.set(REPOSITORY, { language: 'TypeScript', visibility: 'public' });
-  r.standin.issues = issues.length === 0 ? [issue()] : issues;
+  r.standin.issues = (issues.length === 0 ? [issue()] : issues).map(accepting);
   r.clock.at = NOW + 10 * MINUTE;
   await refreshUntilDone(r);
 }
@@ -305,7 +305,7 @@ describe('both providers on one bounty', () => {
   it('a claim lost to the other provider\'s page is no claim', async () => {
     const owner = await ready();
     await pay(owner);
-    const pull = { number: 7, author: SOLVER, author_id: SOLVER_ID, merged_at: after, association: 'NONE' };
+    const pull = { number: 7, author: SOLVER, author_id: SOLVER_ID, accepted_at: after, association: 'NONE' };
     expect(await claimPage(env, ID, { at: -5, state: 'looked' }, pull, 'acct_x', 45, null, null, NOW)).toBeNull();
     expect(await claimPage(env, ID, { at: -5, state: 'looked' }, pull, PAYER, 45, 'paypal', null, NOW)).not.toBeNull();
   });

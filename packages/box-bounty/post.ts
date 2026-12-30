@@ -2,8 +2,7 @@
 // only then is anything written: the record of a post that is not finished, the ref that holds its commit, the branch and
 // the issue. Posting the same task again finishes it or shows it, and never makes a second bounty.
 import { acceptanceOf } from './accept.js';
-import { readOpenPullRequests } from './collect.js';
-import { mergedSolutions } from './merged-solutions.js';
+import { readWaitingPullRequests } from './collect.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { basename, isAbsolute, relative, resolve } from 'node:path';
@@ -142,13 +141,12 @@ function openBounty(request: Request): OpenBounty | undefined {
   return found === undefined ? undefined : { ...found, reward: listedReward(found.id, request.repository, found.issue.number) ?? found.reward };
 }
 
-/** Whether the open bounty has an accepted or merged solution. What cannot be read is no. */
+/** Whether the open bounty has an accepted solution. What cannot be read is no. */
 function hasAccepted(request: Request, found: OpenBounty): boolean {
   const { root, repository, account } = request;
   const branch = `box-bounty/${found.id}`;
-  const read = (what: () => boolean): boolean => { try { return what(); } catch { return false; } };
-  return read(() => acceptanceOf(root, { id: found.id, repository, number: found.issue.number, poster: { login: account }, branch }) !== null)
-    || read(() => mergedSolutions(root, repository, branch, { login: account, id: undefined }, found.commit ?? undefined).some(solution => !solution.unconfirmed));
+  try { return acceptanceOf(root, { id: found.id, repository, number: found.issue.number, poster: { login: account }, branch }) !== null; }
+  catch { return false; }
 }
 
 /** The same task at another reward: posting again changes nothing, so it is refused, with the solutions that wait. A count
@@ -156,7 +154,7 @@ function hasAccepted(request: Request, found: OpenBounty): boolean {
 function refuseOtherReward(request: Request, found: OpenBounty, standing: number): never {
   const { root, repository } = request;
   let waiting = 0;
-  try { waiting = readOpenPullRequests(root, { repository, branch: `box-bounty/${found.id}` }).length; } catch { /* left out */ }
+  try { waiting = readWaitingPullRequests(root, { repository, branch: `box-bounty/${found.id}`, account: request.account }).length; } catch { /* left out */ }
   const also = waiting === 0 ? '' : ` with ${waiting} ${waiting === 1 ? 'solution' : 'solutions'} waiting`;
   throw new BountyRefused('already-open', `${found.id} is already open for $${standing}${also}; nothing was posted; next: to change the reward, run omakase-box close ${found.id}, then post again`);
 }

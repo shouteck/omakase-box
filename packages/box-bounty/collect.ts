@@ -1,19 +1,19 @@
 import { parseNameStatus } from './publish-plan.js';
-import { isMergedOnGitHub, mergedOf, readStanding } from './accept.js';
+import { bountyPulls, isMergedOnGitHub, posterOf, readStanding } from './accept.js';
+import { samePerson } from './decisions.js';
 import { readRecord } from './board.js';
 import { invalid,isObject,type GitHubPublication,remoteGit,api,pages,number,redact,login,namesGitHubCause,remoteBranchSha } from './gh.js';
 import { NOTHING_RUN,quoteForeign,showPath } from './notice.js';
 import { BountyRefused } from './errors.js';
-import { bountyPulls } from './merged-solutions.js';
 import { dryMergeOnto,git,gitOutcome,mergeBase } from './git.js';
 import type { DryMerge } from './git.js';
 import { loadRecord,saveRecord } from './record.js';
 import type { BountyRecord } from './record.js';
 import type { GitHubReadOptions } from './gh.js';
 
-export function readOpenPullRequests(root: string, publication: Pick<GitHubPublication, 'repository' | 'branch'>, options: GitHubReadOptions = { readOnly: true }) {
+/** The pull requests that wait for the poster's choice: every open one, and every merged one that is not the poster's own. */
+export function readWaitingPullRequests(root: string, publication: Pick<GitHubPublication, 'repository' | 'branch' | 'account' | 'accountId'>, options: GitHubReadOptions = { readOnly: true }) {
   const { repository, branch } = publication;
-  // BT116: one listing of every state; the open ones are answers, the merged ones are read by merged-solutions from the same list.
   const data = bountyPulls(root, repository, branch, options);
   // Every fact a listing line prints except the changed-file names — one
   // pull-request listing read, no per-request file calls yet. When this fact
@@ -22,14 +22,17 @@ export function readOpenPullRequests(root: string, publication: Pick<GitHubPubli
   // per-request `pulls/<n>/files` reads do not run. Any new, re-pushed or
   // collected request — or a moved base — changes the key and pays the
   // full read.
-  const facts: { entry: unknown; n: number; commit: string; author: string; at: string }[] = [];
+  const facts: { entry: unknown; n: number; commit: string; author: string; at: string; merged: boolean }[] = [];
   for (const entry of data) {
     if (!isObject(entry) || !isObject(entry['user'])) return invalid('github-response-invalid', 'GitHub returned an unreadable pull request; next: check gh and rerun the same command');
     if (entry['draft'] === true) continue;
-    if (entry['state'] !== 'open') continue;
+    const merged = typeof entry['merged_at'] === 'string';
+    if (entry['state'] !== 'open' && !merged) continue;
+    const author = login(entry['user']['login']);
+    if (merged && samePerson({ login: author, id: typeof entry['user']['id'] === 'number' ? entry['user']['id'] : null }, posterOf(publication))) continue;
     const n = number(entry['number']);
     if (!isObject(entry['head']) || typeof entry['head']['sha'] !== 'string' || !/^[a-f\d]{40}$/.test(entry['head']['sha'])) return invalid('github-response-invalid', 'GitHub returned an unreadable solution commit; next: check gh and rerun the same command');
-    facts.push({ entry, n, commit: entry['head']['sha'], author: login(entry['user']['login']), at: typeof entry['created_at'] === 'string' ? entry['created_at'] : '' });
+    facts.push({ entry, n, commit: entry['head']['sha'], author, at: typeof entry['created_at'] === 'string' ? entry['created_at'] : '', merged });
   }
   return facts;
 }
@@ -38,16 +41,17 @@ const NONE_OPEN = '  none open; wait for one or close the bounty';
 
 export function listGitHubAnswers(root: string, id: string, record = loadRecord(root, id)): string {
   const { repository, branch } = record.github;
-  const facts = readOpenPullRequests(root, record.github, {});
+  const facts = readWaitingPullRequests(root, record.github, {});
   const lines = [`GitHub answers for ${id} against ${branch}:`];
-  for (const { n, commit, author } of facts) {
+  for (const { n, commit, author, merged } of facts) {
     const files = pages(root, `repos/${repository}/pulls/${n}/files`);
     const names = files.map(file => isObject(file) && typeof file['filename'] === 'string' ? redact(quoteForeign(file['filename'])) : invalid('github-response-invalid', 'GitHub returned unreadable changed files; next: check gh and rerun the same command'));
-    lines.push(`  #${n} by ${author}: ${names.join(', ')}; omakase-box look ${id} ${n} or omakase-box accept ${id} ${n} ${commit}`);
+    lines.push(`  #${n} by ${author}${merged ? ', merged' : ''}: ${names.join(', ')}; omakase-box look ${id} ${n} or omakase-box accept ${id} ${n} ${commit}`);
   }
   if (facts.length === 0) lines.push(NONE_OPEN);
-  record.github.availablePullRequests = facts.map(({ n, commit, at, author }) => ({ n, commit, at, author }));
+  record.github.availablePullRequests = facts.filter(fact => !fact.merged).map(({ n, commit, at, author }) => ({ n, commit, at, author }));
   saveRecord(root, record);
+  record.merged = facts.filter(fact => fact.merged).map(({ n, commit, author }) => ({ n, head: commit.toLowerCase(), author }));
   return lines.join('\n');
 }
 
@@ -56,7 +60,7 @@ const withoutOffers = (id: string, text: string): string => text.split('\n')
   .map(line => line.replace(new RegExp(`; omakase-box look ${id} \\d+ or omakase-box accept ${id} \\d+ [a-f\\d]+$`), ''))
   .join('\n');
 
-/** What `status` shows of one posted bounty, read now: the open pull requests, the acceptance and what waits for one. */
+/** What `status` shows of one posted bounty, read now: the pull requests that wait and the acceptance. */
 export function refreshGitHubStatus(root: string, record: BountyRecord): void {
   const publication = record.github;
   if (publication.state !== 'posted' || publication.issue === null) return;
@@ -65,14 +69,13 @@ export function refreshGitHubStatus(root: string, record: BountyRecord): void {
     if (!publication.body.includes(`<!-- box-bounty:${record.id} -->`)) return invalid('github-issue-mismatch', `the issue is not this bounty's; nothing was read from it; next: omakase-box status`);
     const answers = listGitHubAnswers(root, record.id, record);
     publication.answers = { at: new Date().toISOString(), text: answers };
-    const merged = mergedOf(root, record);
+    const merged = record.merged ?? [];
     // The comments are read only when they can matter: a closed issue, a merged pull request, or an issue with comments.
     const recorded = readRecord(root, record);
     if (recorded !== null || closed || merged.length > 0 || publication.comments !== 0) readStanding(root, record, recorded);
     const accepted = record.accepted;
-    if (accepted === undefined) record.merged = merged;
-    // AC1: with a solution accepted, the listing of open pull requests offers no command and no wait.
-    else publication.answers = { ...publication.answers, text: withoutOffers(record.id, publication.answers.text) };
+    // AC1: with a solution accepted, the listing offers no command and no wait.
+    if (accepted !== undefined) publication.answers = { ...publication.answers, text: withoutOffers(record.id, publication.answers.text) };
     record.landed = accepted !== undefined && (merged.some(solution => solution.n === accepted.n) || isMergedOnGitHub(root, publication.repository, accepted.n));
     publication.unavailableAt = null;
     publication.unavailableReason = null;

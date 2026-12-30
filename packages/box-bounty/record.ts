@@ -33,8 +33,8 @@ export interface BountyRecord {
   /** When GitHub says the issue was opened. */
   postedAt?: string;
   accepted?: Acceptance;
-  /** As `status` read them: merged solutions none of which is accepted, and whether GitHub shows the accepted one merged. */
-  merged?: import('./merged-solutions.js').MergedPull[];
+  /** As `status` read them: the merged solutions, and whether GitHub shows the accepted one merged. */
+  merged?: { readonly n: number; readonly head: string; readonly author: string }[];
   landed?: boolean;
   github: import('./gh.js').GitHubPublication;
 }

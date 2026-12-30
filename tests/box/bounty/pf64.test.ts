@@ -23,7 +23,6 @@ const AUTOMATIC = 'Payment: $5 to @solver1, automatic.';
 const OWNER = `Payment: you owe @solver1 $5. Pay: ${PAGE}`;
 const SEE = `Payment: $5 to @solver1. See ${PAGE}`;
 const PAID = 'Payment: $5 to @solver1, paid.';
-const CHOOSE = `Payment: $5, you choose whom to pay: ${PAGE}`;
 
 /** The website's public detail, the fields the tool reads (feed.ts). `listed`: the solver is in automatic_payment_to; `read`: their pull request is in solution_list. */
 const detail = (automatic: unknown, more: { listed?: boolean; read?: boolean; charge?: string; id?: string; state?: string; to?: string; poster?: string } = {}) => ({ bounty: {
@@ -54,7 +53,6 @@ describe('after a merge, one line', () => {
     ['a dispute on the payment to someone else', detail(true, { charge: 'disputed', state: 'disputed', to: 'fern' }), SEE],
     ['not counted', detail(true, { listed: true, charge: 'not-counted' }), SEE],
     ['the poster\'s own work', detail(true, { listed: true, poster: 'solver1' }), SEE],
-    ['owner decides between several', detail(false, { state: 'owner-decides' }), CHOOSE],
     ['not read', null, SEE], ['about another bounty', detail(false, { id: 'bt-000000000000' }), SEE], ['without the fact', detail('yes'), SEE]
   ])('%s', (_name, answer, line) => { expect(say(checkedPaying(answer, ID, 'solver1', BOARD))).toEqual([line]); });
 
@@ -95,7 +93,6 @@ describe('against a board', { timeout: 180000 }, () => {
       [{ state: 'nothing-owed' }, true, [automatic]],
       [{ state: 'owed', owed: { to: 'solver1', amount: 5 } }, true, [automatic]],
       [{ state: 'owed', owed: { to: 'solver1', amount: 5 } }, false, [`Payment: you owe @solver1 $5. Pay: ${page}`]],
-      [{ state: 'owner-decides' }, false, [`Payment: $5, you choose whom to pay: ${page}`]],
       [{ state: 'recorded', owed: { to: 'solver1', amount: 5 }, recorded_paid: { source: 'paypal' }, charge: { state: 'paid' } }, true, ['Payment: $5 to @solver1, paid.']]
     ];
     for (const [payment, on, lines] of states) {
@@ -135,7 +132,6 @@ describe('against a board', { timeout: 180000 }, () => {
       ['not shown yet: automatic on, this solver read and not among them', answer(null, true, { read: true }), owner],
       ['not shown yet: automatic off', answer(null, false), owner],
       ['not shown yet: the pull request not read', answer(null, true), see],
-      ['not shown yet: the owner would choose', answer(null, false, { state: 'owner-decides' }), see],
       ['not shown yet: reads as paid', answer(null, false, { state: 'recorded', to: 'solver1' }), see],
       ['an old acceptance of another solver', answer({ pull_request: 2 }, true, { listed: true }), see],
       ['no word on what is accepted', answer(undefined, false), see],

@@ -96,7 +96,7 @@ describe('BT105 — accept', { timeout: 60000 }, () => {
   it('the decision the tool reads is the first valid accept, as the website reads it', () => {
     const first = 'a'.repeat(40);
     const second = 'b'.repeat(40);
-    const pull = (number: number): PullFacts => ({ number, author: { login: `solver${number}` }, intoBranch: true, mergedAt: null, byGitHub: false });
+    const pull = (number: number): PullFacts => ({ number, author: { login: `solver${number}` }, intoBranch: true });
     const read = (...decisions: Array<[number, string]>) => answerOf(decisions.map(([number, commit], index): Decision =>
       ({ id: index + 1, at: `2026-01-01T00:0${index}:00Z`, number, commit })), [pull(1), pull(2)], { login: 'owner' });
     expect(read([1, first], [2, second])).toMatchObject({ kind: 'accepted', number: 1, commit: first });
@@ -250,30 +250,21 @@ describe('BT105 — accept', { timeout: 60000 }, () => {
       const answer = recordedAt(g, 1, first);
       const disputed = (body: typeof answer[string]['body']) => ({ [`/bounties/${id}.json`]: { status: 200, body: { bounty: { ...body.bounty, payment: { state: 'disputed' } } } } });
       withBoard(board.url, disputed(answer[`/bounties/${id}.json`]!.body), () => refused(() => acceptBounty(repo, id, 2, second), 'already-accepted'));
-      // Paid for a merge and never recorded: the merged one is named.
-      markMerged(g, 1, first);
-      withBoard(board.url, { [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, payment: { state: 'disputed' } } } } }, () => {
-        for (const [n, sha] of [[1, first], [2, second]] as const) expect(() => acceptBounty(repo, id, n, sha)).toThrow(/^#1 is accepted; nothing was sent$/);
-      });
       expect(commentsOf(g)).toEqual([]);
     });
   }, 120000);
 
-  it('a refunded record: another solution may be accepted, unless the recorded one is merged', async () => {
+  it('a refunded record: another solution may be accepted, also when the recorded one is merged', async () => {
     board ??= await startBoard();
     fixture(g => {
       const { repo, id } = g;
       const first = g.pr('solver');
       const second = g.pr('other');
+      markMerged(g, 1, first);
       withBoard(board.url, recordedAt(g, 1, first, { refunded: true }), () => {
         expect(acceptBounty(repo, id, 2, second).posted).toBe(true);
       });
       expect(commentsOf(g)).toEqual([acceptText(id, 2, second)]);
-      markMerged(g, 1, first);
-      withBoard(board.url, recordedAt(g, 1, first, { refunded: true }), () => {
-        expect(() => acceptBounty(repo, id, 2, second)).toThrow(/^#1 is accepted; nothing was sent$/);
-      });
-      expect(commentsOf(g)).toHaveLength(1);
     });
   }, 120000);
 

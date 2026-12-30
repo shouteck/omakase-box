@@ -5,7 +5,7 @@ import worker from '../../packages/box-platform/src/worker.js';
 import { applyEvent, automaticTo, decidePay, payeeFacts, settleCharges, setStripeReady } from '../../packages/box-platform/src/charge.js';
 import { applyPayPalEvent, settlePayPal } from '../../packages/box-platform/src/paypal-pay.js';
 import { payFromSavedCard } from '../../packages/box-platform/src/saved-card.js';
-import { refreshUntilDone, rig, MINUTE, NOW, type Rig, recordByHand } from './support.js';
+import { accepting, refreshUntilDone, rig, MINUTE, NOW, type Rig, recordByHand } from './support.js';
 import { StripeStandin } from './stripe-standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
@@ -68,7 +68,7 @@ beforeEach(async () => {
   r.standin.accountIds.set(OWNER.login, OWNER.github_id); r.standin.accountIds.set(SOLVER, 7001);
   issue = { id, repository: REPO, number: 12, title: 'Fix it', task: 'Fix it', poster: OWNER.login, amount: 45, createdAt: at(-10), state: 'open',
     pulls: [{ number: 41, author: SOLVER, state: 'closed', merged_at: at(5), created_at: at(2) }] };
-  r.standin.issues.push(issue);
+  r.standin.issues.push(accepting(issue));
 });
 afterEach(async () => { vi.restoreAllMocks(); await stripe.stop(); await paypal.stop(); await r.close(); });
 
@@ -127,7 +127,8 @@ describe('PF52: deployment cutoff and literal merge-time readiness', () => {
     const second = 'bt-00000000000b';
     r.standin.issues.push({ ...issue, id: second, number: 13, pulls: [] }); // Its comments are read before it is charged (PF66).
     await r.env.DB.prepare("INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, amount, created_at, work_commit, seen_at) VALUES (?, ?, 13, 'Next merge', 'Next task', 'owner', 8001, 'closed', 45, ?, ?, ?)").bind(second, REPO, at(0), 'e'.repeat(40), NOW).run();
-    await r.env.DB.prepare("INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, pushed) VALUES (?, 42, 'solver', 7001, 'merged', ?, ?, 0)").bind(second, at(0), at(15)).run();
+    await r.env.DB.prepare("INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at) VALUES (?, 42, 'solver', 7001, 'merged', ?, ?)").bind(second, at(0), at(15)).run();
+    await r.env.DB.prepare('INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at) VALUES (?, 42, ?, 1, ?)').bind(second, 'a'.repeat(40), at(15)).run();
     await fillToDo(r.env.DB, r.clock.at); // Rows written by hand have no line until the daily pass.
     r.clock.at += 3 * MINUTE; await settleCharges(r.env);
     expect(await state()).toMatchObject({ state: 'charging' });
@@ -293,7 +294,7 @@ describe('PF52: approved listed pay on merge', () => {
   });
   it.each(['two', 'self', 'not-ready', 'recorded', 'over-limit'])( 'does not charge: %s', async mode => {
     await card(); await connectedStripe(mode !== 'not-ready');
-    if (mode === 'two') { r.standin.accountIds.set('second', 7002); issue.pulls!.push({ ...issue.pulls![0]!, number: 42, author: 'second' }); }
+    if (mode === 'two') { r.standin.accountIds.set('second', 7002); issue.pulls!.push({ ...issue.pulls![0]!, number: 42, author: 'second' }); delete issue.comments; }
     if (mode === 'self') issue.pulls![0]!.author = OWNER.login;
     if (mode === 'recorded') await r.env.DB.prepare(`INSERT INTO paid_clicks (bounty_id, by_login, to_login, amount, withdrawn, at) VALUES (?, 'solver', 'solver', 45, 0, ?)`).bind(id, at(6)).run();
     await seen();
@@ -301,7 +302,7 @@ describe('PF52: approved listed pay on merge', () => {
     if (mode === 'over-limit') await lower(40);
     await settleTwice(); expect(stripe.charged()).toHaveLength(0); expect(paypal.captures).toHaveLength(0);
     if (mode === 'not-ready') expect(await state()).toMatchObject({ state: 'solver-not-ready' });
-    if (mode === 'two') expect(await state()).toMatchObject({ state: 'owner-decides' });
+    if (mode === 'two') expect(await state()).toBeNull();
     if (mode === 'over-limit') expect((await fact()).payment.charge.words).toContain('above the most the owner lets one bounty be paid automatically');
   });
   it('refuses the renamed poster by numeric id across payment paths', async () => {
@@ -311,10 +312,10 @@ describe('PF52: approved listed pay on merge', () => {
     await settleTwice();
     expect(stripe.charged()).toHaveLength(0); expect(paypal.captures).toHaveLength(0);
     expect((await fact()).automatic_payment_to).toEqual([]);
-    const chosen = await payeeFacts(r.env, id, SOLVER);
+    const chosen = await payeeFacts(r.env, id);
     expect(decidePay({ amount: 45, poster: OWNER.login, ...chosen, state: null })).toMatchObject({ act: 'refuse', words: expect.stringContaining('the solver is the poster') });
     await payFromSavedCard(r.env, id, OWNER.github_id, 45, r.clock.at);
-    expect(await state()).toBeNull(); expect(stripe.charged()).toHaveLength(0);
+    expect(await state()).toMatchObject({ state: 'not-counted' }); expect(stripe.charged()).toHaveLength(0);
   });
   it.each([
     ['stripe', 40, false], ['stripe', 45, true], ['stripe', 50, true]
@@ -357,8 +358,9 @@ describe('PF52: a settled or claimed charge', () => {
     r.standin.issues.push({ ...issue, id: next, number: 13, pulls: [] }); // Its comments are read before it is charged (PF66).
     await r.env.DB.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, amount, created_at, work_commit, seen_at)
       SELECT ?, repository, 13, title, task, poster, poster_id, issue_state, amount, created_at, work_commit, seen_at FROM bounties WHERE id = ?`).bind(next, id).run();
-    await r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, pushed)
-      VALUES (?, 42, 'solver', 7001, 'merged', ?, ?, 0)`).bind(next, at(2), at(5)).run();
+    await r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at)
+      VALUES (?, 42, 'solver', 7001, 'merged', ?, ?)`).bind(next, at(2), at(5)).run();
+    await r.env.DB.prepare('INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at) VALUES (?, 42, ?, 1, ?)').bind(next, 'a'.repeat(40), at(5)).run();
     await fillToDo(r.env.DB, r.clock.at); // Rows written by hand have no line until the daily pass.
     r.clock.at += 3 * MINUTE; await settleCharges(r.env);
     expect(stripe.charged()).toHaveLength(1); expect(stripe.charged()[0]!.metadata.bounty).toBe(next);
@@ -366,9 +368,10 @@ describe('PF52: a settled or claimed charge', () => {
   });
   it('does not let a stale cron refusal overwrite the owner\'s payment', async () => {
     await seen(); await card(); await connectedStripe();
-    await r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, head_sha, pushed)
-      VALUES (?, 42, 'other', 7002, 'merged', ?, ?, ?, 0)`).bind(id, at(2), at(6), 'a'.repeat(40)).run();
-    r.clock.at += 20 * MINUTE; await refreshUntilDone(r);
+    // The accepted solution turns out to be the poster's own account: the run settles it as not counted.
+    await r.env.DB.prepare('UPDATE pull_requests SET author_id = ? WHERE bounty_id = ?').bind(OWNER.github_id, id).run();
+    await r.env.DB.prepare('UPDATE stripe_accounts SET github_id = ?').bind(OWNER.github_id).run();
+    await fillToDo(r.env.DB, r.clock.at); // Rows written by hand have no line until the daily pass.
     const prepare = r.env.DB.prepare;
     let intercepted = false;
     r.env.DB.prepare = sql => {
@@ -377,7 +380,7 @@ describe('PF52: a settled or claimed charge', () => {
       return { ...statement, bind: (...values: (string | number | null)[]) => {
         const bound = statement.bind(...values);
         return { ...bound, run: async () => {
-          if (!intercepted && values[1] === 'owner-decides') { intercepted = true; await prepare(`INSERT INTO charges (bounty_id, state, pull_number, solver, amount, at) VALUES (?, 'paid', 41, 'solver', 45, ?)`).bind(id, r.clock.at).run(); }
+          if (!intercepted && values[1] === 'not-counted') { intercepted = true; await prepare(`INSERT INTO charges (bounty_id, state, pull_number, solver, amount, at) VALUES (?, 'paid', 41, 'solver', 45, ?)`).bind(id, r.clock.at).run(); }
           return bound.run();
         } };
       } };

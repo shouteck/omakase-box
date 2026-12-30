@@ -3,7 +3,6 @@
 // No automatic_payment row: no maximum was ever set, so nothing is paid automatically.
 import type { ChargeState } from './charge-words.js';
 import type { Env } from './github.js';
-import { countsSql } from './merge-counts.js';
 import type { Statement } from './store.js';
 import { DEPLOYED_AT, OWNER_SETUP, payLine } from './to-do.js';
 
@@ -15,7 +14,7 @@ export function notAllowed(amount: number, maximum: number | null): Extract<Char
   return amount > maximum ? 'refused-over-limit' : null;
 }
 
-/** Set on a bounty accepted or merged above the maximum of that time: a higher maximum never reaches back to it. */
+/** Set on a bounty accepted above the maximum of that time: a higher maximum never reaches back to it. */
 export const BEFORE_SETUP = 'before-setup';
 
 export type Setup = { state: 'none' | 'on' | 'off'; maximum: number; chosen: boolean };
@@ -40,9 +39,8 @@ export async function setupOf(env: Env, githubId: number): Promise<Setup> {
   return { state: row.saved === 0 ? 'none' : row.on_at === null ? 'off' : 'on', maximum, chosen };
 }
 
-/** A solution is owed on a bounty `b`: the poster accepted one, or a merge counts. */
-const SOLVED = `(EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id)
-  OR EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND ${countsSql('p')}))`;
+/** A solution is owed on a bounty `b`: the poster accepted one. */
+const SOLVED = `EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id)`;
 
 export const MAXIMUM_WORDS = 'Set the maximum per bounty, in whole dollars from 1 to 100000.';
 export const isMaximum = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 1 && (value as number) <= 100000;
@@ -52,7 +50,7 @@ export const RAISED_KEY = 'maximum_raised/';
 
 /**
  * The owner sets the maximum. `turnOn` also turns automatic payment on (a first setting or a later one keeps the date it went on);
- * without it the maximum alone is written and the date stays as it is. Changing it marks what was already accepted or merged above
+ * without it the maximum alone is written and the date stays as it is. Changing it marks what was already accepted above
  * the old maximum, and removes a refusal the new maximum makes untrue: nothing was charged by it. A raise writes its time.
  */
 export const setMaximum = (env: Env, githubId: number, maximum: number, now: number, turnOn: boolean): Statement[] => [

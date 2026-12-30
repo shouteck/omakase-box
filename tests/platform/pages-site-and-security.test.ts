@@ -193,7 +193,7 @@ describe('the pages', () => {
     await page.click('[data-primary]');
     await page.waitForSelector('[data-stage-tab]');
     const stages = await page.locator('[data-stage-tab]').allInnerTexts();
-    expect(stages.map(text => text.replace(/\s+/g, ' ').trim())).toEqual(['Waiting $90 3 bounties', 'Solutions in $45 1 bounty', 'Payment due $90 2 bounties', 'Paid $45 1 bounty']);
+    expect(stages.map(text => text.replace(/\s+/g, ' ').trim())).toEqual(['Waiting $90 3 bounties', 'Solutions in $90 2 bounties', 'Payment due $45 1 bounty', 'Paid $45 1 bounty']);
     const shown = async () => page.locator('[data-bounty]').evaluateAll(rows => rows.map(row => `${(row as HTMLElement).dataset['stage']} ${(row.querySelector('.b') as HTMLElement).innerText}`));
     await page.click('[data-stage-tab="paid"]');
     expect(await shown()).toEqual(['paid Totals round the wrong way']);

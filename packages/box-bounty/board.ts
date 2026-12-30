@@ -205,13 +205,6 @@ export function tellAccepted(id: string, comment: number, repository: string, nu
   return { listed: true, record: detail === null ? null : recordOf(id, detail, repository, number), detail };
 }
 
-/** Whether the website says this bounty's payment is in dispute. */
-export function websiteDisputed(id: string): boolean {
-  const read = readBountyDetail(id);
-  const bounty = 'failed' in read ? null : read.detail['bounty'];
-  return isObject(bounty) && isObject(bounty['payment']) && bounty['payment']['state'] === 'disputed';
-}
-
 /** The website's record for this issue, or null: not listed, nothing recorded, or no answer. */
 export function websiteRecord(id: string, repository: string, number: number): WebsiteRecord | null {
   const read = readBountyDetail(id);
@@ -231,7 +224,7 @@ const pagePath = (id: string): string => `/b/${id}/`;
 
 // ---- what the board says about a bounty -------------------------------------
 
-const PAYMENT_STATES = ['no-reward', 'nothing-owed', 'owed', 'owner-decides', 'recorded', 'confirmed', 'disputed'] as const;
+const PAYMENT_STATES = ['no-reward', 'nothing-owed', 'owed', 'recorded', 'confirmed', 'disputed'] as const;
 type PaymentState = typeof PAYMENT_STATES[number];
 
 export type BoardFact =
@@ -240,7 +233,7 @@ export type BoardFact =
   | { readonly kind: 'not-listed'; readonly at: string; readonly aboveMaximum?: true }
   | {
     readonly kind: 'listed'; readonly at: string; readonly page: string; readonly solutions: number; readonly payment: PaymentState;
-    readonly amount: number | null; readonly to: string | null; readonly toOneOf: readonly string[]; readonly since: string | null; readonly pullRequest: number | null;
+    readonly amount: number | null; readonly to: string | null; readonly since: string | null; readonly pullRequest: number | null;
     /** The website's record of the acceptance, where the answer is of this very issue. */
     readonly accepted?: WebsiteRecord | null;
     readonly recordedBy: string | null; readonly recordedAt: string | null; readonly solverBy: string | null; readonly solverSays: string | null; readonly solverAt: string | null;
@@ -266,13 +259,11 @@ function factFrom(id: string, detail: Record<string, unknown>, at: string, payee
   const recorded = isObject(payment['recorded_paid']) ? payment['recorded_paid'] : {};
   const says = isObject(payment['solver_says']) ? payment['solver_says'] : {};
   const to = loginOr(owed['to']);
-  const list = Array.isArray(bounty['solution_list']) ? bounty['solution_list'] as unknown[] : [];
-  const pull = list.find(entry => isObject(entry) && to !== null && typeof entry['author'] === 'string' && entry['author'].toLowerCase() === to.toLowerCase() && typeof entry['merged_at'] === 'string');
+  const accepted = isObject(bounty['accepted']) ? countOr(bounty['accepted']['pull_request']) : null;
   return {
     kind: 'listed', at, page: `${boardAddress()}${pagePath(id)}`, solutions, payment: state,
     amount: countOr(owed['amount']), to,
-    toOneOf: Array.isArray(owed['to_one_of']) ? owed['to_one_of'].flatMap(name => loginOr(name) ?? []).slice(0, 10) : [],
-    since: dayOr(owed['since']), pullRequest: isObject(pull) ? countOr(pull['number']) : null,
+    since: dayOr(owed['since']), pullRequest: to === null ? null : accepted,
     recordedBy: loginOr(recorded['by']), recordedAt: dayOr(recorded['at']),
     solverBy: loginOr(says['by']), solverSays: says['word'] === 'received' || says['word'] === 'not-received' ? says['word'] : null, solverAt: dayOr(says['at']),
     paying: checkedPaying(detail, id, payee ?? to, boardAddress()),
@@ -354,7 +345,7 @@ export function closedPayLines(ids: readonly string[], andPaid = false): Readonl
     const detail = jsonOf(replies[index]!);
     const fact = detail === null ? null : factFrom(id, detail, at);
     if (fact?.kind !== 'listed' || fact.amount === null) return;
-    if (fact.paying.way === 'paid' ? !andPaid || fact.to === null : !['owed', 'owner-decides'].includes(fact.payment)) return;
+    if (fact.paying.way === 'paid' ? !andPaid || fact.to === null : fact.payment !== 'owed') return;
     lines.set(id, paymentLine(id, fact.amount, fact.to, fact.paying));
   });
   return lines;
@@ -439,8 +430,8 @@ export function payLine(root: string, record: BountyRecord): string | null {
   if (payment !== null) {
     return paymentLine(record.id, payment.amount, payment.solver, payingOf(root, record));
   }
-  // Nothing accepted here, though the board already saw a merge, or leaves the choice to the owner.
-  if (fact === null || !isOpenStage(record.stage) || !['owed', 'owner-decides'].includes(fact.payment)) return null;
+  // Nothing accepted was read here, though the website says money is owed.
+  if (fact === null || !isOpenStage(record.stage) || fact.payment !== 'owed') return null;
   const amount = fact.amount ?? rewardOf(record);
   return amount === null ? null : paymentLine(record.id, amount, fact.to, fact.paying);
 }

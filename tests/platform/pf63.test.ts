@@ -8,7 +8,7 @@ import { settlePayPal } from '../../packages/box-platform/src/paypal-pay.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
-import { MINUTE, NOW, refreshUntilDone, rig, type Rig } from './support.js';
+import { accepting, MINUTE, NOW, refreshUntilDone, rig, type Rig } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const REPO = 'example-org/ledger';
@@ -43,7 +43,7 @@ async function settle(): Promise<void> { for (let turn = 0; turn < 3; turn++) { 
 async function edit(amount: number): Promise<void> { issue.amount = amount; await read(); }
 /** The issue is deleted on GitHub, and the board reads until it has noticed. */
 async function disappear(): Promise<void> { r.standin.issues.length = 0; await read(); await read(); }
-const merge = () => { issue.pulls![0] = { ...issue.pulls![0]!, state: 'closed', merged_at: new Date(r.clock.at).toISOString() }; };
+const merge = () => { issue.pulls![0] = { ...issue.pulls![0]!, state: 'closed', merged_at: new Date(r.clock.at).toISOString() }; accepting(issue); };
 
 /** One saved method, the maximum set at `approved`, and a solver who can be paid by that provider. */
 async function owned(provider: Provider, approved: number): Promise<void> {

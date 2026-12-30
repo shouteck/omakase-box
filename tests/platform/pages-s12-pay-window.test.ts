@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type LocalBoard, startLocal } from '../../packages/box-platform/src/local.js';
 import { seedStates, STATE_IDS } from '../../packages/box-platform/standin/standin.js';
 import { NOW, SCHEMA } from './support.js';
-import { CARD, choosing, DECLINED, NO_CARD, PAYPAL, person, SPONSOR, STRIPE_LINK, TITLE, view, WALLET, WALLET2, WISE } from './pay-window-fixtures.js';
+import { CARD, DECLINED, NO_CARD, PAYPAL, person, SPONSOR, STRIPE_LINK, TITLE, view, WALLET, WALLET2, WISE } from './pay-window-fixtures.js';
 import { pageEvidence } from './page-evidence.js';
 const evidence = pageEvidence();
 
@@ -144,28 +144,6 @@ describe('the pay window', () => {
     await me.close();
   });
 
-  it('accept first: on a by-hand tab, and with no tab at all', async () => {
-    const accept = 'omakase-box accept bt-000000000001 12 abcdefabcdef';
-    const w = await open(view({ can_pay: false, can_pay_paypal: false, card: null, payees: [person('sam', [SPONSOR], { accept })] }));
-    await ready(w);
-    await w.page.evaluate(() => {
-      Object.defineProperty(navigator, 'clipboard', { value: { writeText: (text: string) => { (window as unknown as { __copied: string }).__copied = text; return Promise.resolve(); } }, configurable: true });
-    });
-    expect(await rowWords(w)).toEqual(['sam Accept it first to pay this way. Copy command']);
-    expect(await foot(w)).toBeNull();
-    await w.pay.getByRole('button', { name: 'Copy command for sam' }).click();
-    expect(await rowWords(w)).toEqual(['sam Accept it first to pay this way. Copied']);
-    expect(await w.page.evaluate(() => (window as unknown as { __copied: string }).__copied)).toBe(accept);
-    expect(await w.pay.innerText()).not.toContain('sponsors');
-    await w.close();
-    const hidden = await open(view({ can_pay: false, can_pay_paypal: false, card: null, payees: [person('sam', [], { accept })] }));
-    await ready(hidden);
-    expect(await rowWords(hidden)).toEqual(['sam Accept it first, then pay. Copy command']);
-    expect(await hidden.pay.getByRole('tab').count()).toBe(0);
-    expect(await foot(hidden)).toBeNull();
-    await hidden.close();
-  });
-
   it('no way to be paid: no tabs, Ask, no foot', async () => {
     const w = await open(view({ can_pay: false, can_pay_paypal: false, card: null, payees: [person('sam', [])] }));
     await ready(w);
@@ -173,25 +151,6 @@ describe('the pay window', () => {
     expect(await w.pay.getByRole('link', { name: 'Ask ↗' }).getAttribute('href')).toBe('https://github.com/acme/app/pull/12');
     expect(await w.pay.getByRole('tab').count()).toBe(0);
     expect(await foot(w)).toBeNull();
-    await w.close();
-  });
-
-  it('choosing: Who gets the $5?, one row each, and Back after choosing', async () => {
-    const w = await open(choosing());
-    await ready(w);
-    expect(await head(w)).toBe('Who gets the $5?');
-    expect(await w.pay.getAttribute('aria-label')).toBe('Who gets the $5?');
-    expect(await w.pay.getByRole('tab').count()).toBe(0);
-    expect(await rowWords(w)).toEqual(['sam Solution #12, merged Choose', 'kim Solution #14, open Choose']);
-    expect(await foot(w)).toBe('One is paid.');
-    await w.pay.getByRole('button', { name: 'Choose sam' }).click();
-    await expect.poll(() => head(w)).toBe('You owe sam $5 Back');
-    expect(await foot(w)).toBe('You pay on Stripe’s page.');
-    w.state.answers = { pay: { json: {}, status: 409 } };
-    await w.pay.getByRole('button', { name: 'Pay ↗' }).click();
-    await expect.poll(() => w.sent).toEqual([{ path: 'pay', body: { to: 'sam' } }]);
-    await w.pay.getByRole('button', { name: 'Back' }).click();
-    await expect.poll(() => head(w)).toBe('Who gets the $5?');
     await w.close();
   });
 
@@ -399,13 +358,12 @@ describe('the pay window', () => {
     expect(await w.page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await w.close();
     // A phone reads the same words as the drawing, and a sentence is never cut off.
-    const accept = 'omakase-box accept bt-000000000001 12 abcdefabcdef';
     const narrow = await open(view({ can_pay: false, can_pay_paypal: false, card: null, payees: [person('sam', [WISE])] }), { width: 390 });
     await ready(narrow);
     expect(await rowWords(narrow)).toEqual(['sam sam@example.com Copy email']);
     await narrow.close();
     for (const methods of [[WISE], []]) {
-      const cut = await open(view({ can_pay: false, can_pay_paypal: false, card: null, payees: [person('sam', methods, { accept })] }), { width: 390 });
+      const cut = await open(view({ can_pay: false, can_pay_paypal: false, card: null, payees: [person('sam', methods)] }), { width: 390 });
       await ready(cut);
       expect(await cut.pay.locator('.rw1 .t').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
       await cut.close();

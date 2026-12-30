@@ -24,7 +24,6 @@ CREATE TABLE IF NOT EXISTS bounties (
   details_read_at INTEGER NOT NULL DEFAULT 0
 , gone_at TEXT);
 CREATE INDEX IF NOT EXISTS bounties_board ON bounties (issue_state, created_at);
--- pushed: 0 merged by GitHub, 1 anything else marked merged, NULL not merged or not read (merge-counts.ts).
 CREATE TABLE IF NOT EXISTS pull_requests (
   bounty_id TEXT NOT NULL,
   number INTEGER NOT NULL,
@@ -34,7 +33,6 @@ CREATE TABLE IF NOT EXISTS pull_requests (
   opened_at TEXT NOT NULL,
   merged_at TEXT,
   head_sha TEXT,
-  pushed INTEGER,
   PRIMARY KEY (bounty_id, number)
 );
 -- People: the GitHub identity and what each chose to publish. No token, no email
@@ -184,4 +182,5 @@ INSERT OR IGNORE INTO migrations (name, applied_at, note) VALUES
   ('pf75.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
   ('pf76.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
   ('pf77.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
-  ('pf78.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board');
+  ('pf78.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
+  ('pf79.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board');

@@ -1,12 +1,12 @@
 // What each due payment waits for, for the owner's Your page and the bounty's own page. Read-only: one set of reads for
 // many bounties (four at most), then the same pure functions a charge run uses. Nothing here writes, claims or calls a provider.
 import { OWNER_SETUP } from './automatic.js';
-import { decisionOf, DUE_CONDITIONS, type DueRow, landedOf, type Merged, payeeOf, RECORDED, routeOf, type Route } from './charge.js';
+import { decisionOf, DUE_CONDITIONS, type DueRow, landedOf, type Owed, payeeOf, RECORDED, routeOf, type Route } from './charge.js';
 import type { ChargeState } from './charge-words.js';
 import type { Env } from './github.js';
 import { stripeOn } from './stripe.js';
 
-export type Need = 'coming' | 'confirm' | 'declined' | 'choose' | 'pay';
+export type Need = 'coming' | 'confirm' | 'declined' | 'pay';
 export type NeedFacts = { need: Need; declined_by: 'card' | null; declined_pays: boolean };
 
 const CONFIRM: readonly string[] = ['owner-must-authenticate', 'owner-paying'];
@@ -17,13 +17,13 @@ type BountyRow = {
   maximum: number; on_at: string | null; customer_id: string | null; payment_method: string | null;
   held_state: string | null; held_method: string | null; held_provider: string | null; held_at: number | null; covered: number; recorded: number;
 };
-type PullRow = Merged & { bounty_id: string; state: string };
+type PullRow = Omit<Owed, 'accepted_at'> & { bounty_id: string };
 type AcceptedRow = { bounty_id: string; pull_number: number; accepted_at: string };
 type PayeeRow = { github_id: number; account_id: string; ready: number; ready_at: string | null };
 
 /**
  * The need of each bounty in `ids`, which the caller has already checked are the owner's and due. A bounty that is not
- * covered by automatic payment, or whose facts cannot tell, is `pay` (or `declined` / `confirm` / `choose` when that is
+ * covered by automatic payment, or whose facts cannot tell, is `pay` (or `declined` / `confirm` when that is
  * what it says), never `coming`.
  */
 export async function dueNeeds(env: Env, ids: readonly string[], now: number): Promise<Map<string, NeedFacts>> {
@@ -38,15 +38,14 @@ export async function dueNeeds(env: Env, ids: readonly string[], now: number): P
     FROM bounties b ${OWNER_SETUP} LEFT JOIN charges c ON c.bounty_id = b.id
     WHERE b.id IN (SELECT value FROM json_each(?))`).bind(list).all<BountyRow>()).results;
   if (bounties.length === 0) return out;
-  const pulls = (await db.prepare(`SELECT bounty_id, number, author, author_id, merged_at, pushed, state FROM pull_requests WHERE bounty_id IN (SELECT value FROM json_each(?)) ORDER BY number`).bind(list).all<PullRow>()).results;
+  const pulls = (await db.prepare(`SELECT bounty_id, number, author, author_id FROM pull_requests WHERE bounty_id IN (SELECT value FROM json_each(?)) ORDER BY number`).bind(list).all<PullRow>()).results;
   const accepted = (await db.prepare('SELECT bounty_id, pull_number, accepted_at FROM acceptances WHERE bounty_id IN (SELECT value FROM json_each(?))').bind(list).all<AcceptedRow>()).results;
   const perBounty = bounties.map(row => {
     const own = pulls.filter(pull => pull.bounty_id === row.id);
     const found = accepted.find(entry => entry.bounty_id === row.id) ?? null;
     const acceptedPull = found === null ? null : own.find(pull => pull.number === found.pull_number) ?? null;
     const landed = landedOf({
-      bounty: { poster: row.poster, poster_id: row.poster_id }, merged: own.filter(pull => pull.state === 'merged'), chosen: undefined,
-      accepted: found === null ? null : { pull_number: found.pull_number, accepted_at: found.accepted_at },
+      accepted: found,
       acceptedPull: acceptedPull === null ? null : { number: acceptedPull.number, author: acceptedPull.author, author_id: acceptedPull.author_id }
     });
     return { row, landed };
@@ -71,13 +70,12 @@ export async function dueNeeds(env: Env, ids: readonly string[], now: number): P
 }
 
 /** The need, in the order that decides it. Pure: the caller read the facts. */
-export function needOf(p: { row: BountyRow; held: { state: ChargeState; payment_method: string | null; provider: string | null; at: number } | null; route: Route | null; landed: readonly Merged[]; solver: { account_id: string; ready: boolean } | null; now: number; covered: boolean; recorded: boolean }): { need: Need; declined_by: 'card' | null } {
+export function needOf(p: { row: BountyRow; held: { state: ChargeState; payment_method: string | null; provider: string | null; at: number } | null; route: Route | null; landed: readonly Owed[]; solver: { account_id: string; ready: boolean } | null; now: number; covered: boolean; recorded: boolean }): { need: Need; declined_by: 'card' | null } {
   const { row, held, route } = p;
   if (held !== null && CONFIRM.includes(held.state)) return { need: 'confirm', declined_by: null };
   if (held?.state === 'charging') return { need: 'coming', declined_by: null };
   // The run no longer tries this bounty: a disconnected solver ends automatic payment for it (TERMINAL_SOLVER in charge.ts). The owner pays by click after they connect.
   if (held?.state === 'solver-disconnected') return { need: 'pay', declined_by: null };
-  if (p.landed.length > 1) return { need: 'choose', declined_by: null };
   if (route !== null && held !== null && DECLINED.includes(held.state) && held.payment_method === route.method) return { need: 'declined', declined_by: 'card' };
   if (p.covered && route !== null) {
     const dueRow = { id: row.id, amount: row.amount, poster: row.poster, poster_id: row.poster_id, on_at: row.on_at, customer_id: row.customer_id, payment_method: row.payment_method, maximum: row.maximum } as DueRow;
@@ -88,7 +86,7 @@ export function needOf(p: { row: BountyRow; held: { state: ChargeState; payment_
 }
 
 /** Whether a new card would make this declined payment come by itself: automatic payment covers it, and the decision with the new card is a charge. Pure. */
-export function replacementPays(p: { row: BountyRow; held: { state: ChargeState; payment_method: string | null; provider: string | null; at: number } | null; landed: readonly Merged[]; solver: { account_id: string; ready: boolean } | null; now: number; recorded: boolean }): boolean {
+export function replacementPays(p: { row: BountyRow; held: { state: ChargeState; payment_method: string | null; provider: string | null; at: number } | null; landed: readonly Owed[]; solver: { account_id: string; ready: boolean } | null; now: number; recorded: boolean }): boolean {
   const { row, landed } = p;
   if (row.covered !== 1 || p.solver?.ready !== true) return false;
   const route: Route = { method: 'replacement', useStripe: true };

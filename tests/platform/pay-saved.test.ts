@@ -3,7 +3,7 @@ import { handle } from '../../packages/box-platform/src/api.js';
 import { settleCharges } from '../../packages/box-platform/src/charge.js';
 import { settlePayPal } from '../../packages/box-platform/src/paypal-pay.js';
 import type { Env } from '../../packages/box-platform/src/github.js';
-import { refreshUntilDone, rig, MINUTE, NOW, type Rig } from './support.js';
+import { accepting, refreshUntilDone, rig, MINUTE, NOW, type Rig } from './support.js';
 import { StripeStandin } from './stripe-standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
@@ -58,7 +58,7 @@ beforeEach(async () => {
   r.standin.accountIds.set(OWNER.login, OWNER.github_id); r.standin.accountIds.set(SOLVER, 7001);
   issue = { id, repository: REPO, number: 12, title: 'Fix it', task: 'Fix it', poster: OWNER.login, amount: 45, createdAt: at(-10), state: 'open',
     pulls: [{ number: 41, author: SOLVER, state: 'closed', merged_at: at(5), created_at: at(2) }] };
-  r.standin.issues.push(issue);
+  r.standin.issues.push(accepting(issue));
 });
 afterEach(async () => { await stripe.stop(); await paypal.stop(); await r.close(); });
 
@@ -141,7 +141,7 @@ describe('pay-saved: the owner\'s click on the saved card (Stripe only)', () => 
 describe('/api/me: how a you_owe payment is sent', () => {
   const me = async (token?: string) => (await (await get('/api/me', token ?? await session())).json() as { you_owe: { id: string; via: string | null; ways: { way: string; value?: string }[] }[] }).you_owe;
   /** The owner accepted the one solution (automatic payment off), so the bounty owes its author. */
-  const accepted = async () => r.env.DB.prepare('INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at) VALUES (?, 41, ?, 9001, ?)').bind(id, 'a'.repeat(40), at(3)).run();
+  const accepted = async () => r.env.DB.prepare('INSERT OR REPLACE INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at) VALUES (?, 41, ?, 9001, ?)').bind(id, 'a'.repeat(40), at(3)).run();
   it('names the ways (Stripe, public and owner-only kinds) with no method value, and a paid row leaves the list', async () => {
     await cardOnly(); await connectedStripe(); await seen(); await accepted();
     await r.env.DB.prepare(`INSERT INTO methods (github_id, login, position, kind, value, chain, visibility) VALUES (7001, 'solver', 0, 'paypal', 'https://paypal.me/solver', NULL, 'everyone')`).run();

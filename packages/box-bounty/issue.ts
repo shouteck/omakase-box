@@ -41,7 +41,7 @@ export function renderBountyIssue(input: {
     '## Reward',
     '',
     ...(reward > 0 ? [
-      `Once a solution is accepted or merged, its solver is owed the full $${reward}. One solution earns it.`,
+      `Once a solution is accepted, its solver is owed the full $${reward}. One solution earns it.`,
       ...(board === '' ? [] : ['', `[Set up how you get paid](${board}/me/#get-paid)`])
     ] : ['No reward is stated.']),
     '',

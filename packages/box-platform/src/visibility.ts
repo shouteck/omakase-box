@@ -15,24 +15,23 @@ export const same = (a: string | null, b: string | null): boolean => a !== null 
 export const currentReceipt = (record: PaidEvent | null, receipt: Receipt | null): Receipt | null =>
   record !== null && receipt !== null && receipt.says === 'received' && receipt.record_at === record.at ? receipt : null;
 
-export type MergedAuthor = { number: number; author: string; author_id: number | null };
+export type Solver = { number: number; author: string; author_id: number | null };
 export type PaymentFacts = {
   amount: number; poster: string;
   /** PF61: the poster's GitHub ID as GitHub gave it; null on an older row, which then confirms nobody as owner. */
   poster_id: number | null;
-  merged: readonly MergedAuthor[];
+  solvers: readonly Solver[];
   record: PaidEvent | null;
   receipt: Receipt | null;
 };
 
-/** The one merged author of a rewarded bounty. More than one: the owner decides, and nobody is named until a record names one
-    of them (the record names a login among this bounty's own merged authors: a name match, not a permission). */
-export function payeePull(facts: Pick<PaymentFacts, 'amount'> & { merged: readonly (Pick<MergedAuthor, 'number' | 'author'> & { author_id?: number | null })[]; record?: PaidEvent | null }) {
+/** The one solver of a rewarded bounty: the accepted one, or the one a recorded payment names (a login among this
+    bounty's own authors: a name match, not a permission). */
+export function payeePull(facts: Pick<PaymentFacts, 'amount'> & { solvers: readonly (Pick<Solver, 'number' | 'author'> & { author_id?: number | null })[]; record?: PaidEvent | null }) {
   if (facts.amount === 0) return null;
-  const recorded = facts.merged.find(pull => same(pull.author, facts.record?.to ?? null));
+  const recorded = facts.solvers.find(pull => same(pull.author, facts.record?.to ?? null));
   if (recorded !== undefined) return recorded;
-  if (facts.merged.length === 1) return facts.merged[0]!;
-  return null;
+  return facts.solvers.length === 1 ? facts.solvers[0]! : null;
 }
 export const payeeOf = (facts: Parameters<typeof payeePull>[0]): string | null => payeePull(facts)?.author ?? null;
 

@@ -16,8 +16,8 @@ const providerError = path => (path === 'pay-paypal' ? "PayPal didn't open. Noth
 const upToNext = text => (typeof text === 'string' ? text.split(' Next:')[0] : null);
 const postJson = (path, body) => timedFetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
-/** What the window shows, from the payment answer and the person chosen: one state, never a pile of flags. */
-function windowState(view, chosen) {
+/** What the window shows, from the payment answer: one state, never a pile of flags. */
+function windowState(view) {
   if (view === null) return { kind: 'reading' };
   const owner = view.role === 'owner' && view.recorded === null;
   const known = view.payee ?? view.payment.owed?.to ?? null;
@@ -27,8 +27,8 @@ function windowState(view, chosen) {
   // On its way: the run charges it by itself. No window, no pay button.
   if (view.needs === 'coming') return { kind: 'on-its-way' };
   if (view.recorded !== null) return { kind: 'done' };
-  const payee = view.payee ?? chosen;
-  if (payee === null || payee === undefined) return { kind: 'choose' };
+  const payee = view.payee;
+  if (payee === null || payee === undefined) return { kind: 'nothing' };
   const person = view.payees.find(entry => entry.login === payee);
   return { kind: 'pay', person: person ?? { login: payee, methods: [] } };
 }
@@ -41,7 +41,6 @@ export default function PayWindow({ id, open, onClose, onChange }) {
   const session = useRef(null);
   const [view, setView] = useState(null);
   const [failed, setFailed] = useState(false);
-  const [chosen, setChosen] = useState(null);
   const [tab, setTab] = useState(null);
   const [ticked, setTicked] = useState(true);
   const [busy, setBusy] = useState(null);
@@ -99,9 +98,9 @@ export default function PayWindow({ id, open, onClose, onChange }) {
   // Nothing to pay and a recorded payment have no window: the page shows its own state.
   useEffect(() => {
     if (!open || view === null) return;
-    const { kind } = windowState(view, chosen);
+    const { kind } = windowState(view);
     if (kind === 'done' || kind === 'nothing' || kind === 'on-its-way') { if (ref.current?.open) ref.current.close(); onClose(); }
-  }, [open, view, chosen]);
+  }, [open, view]);
   // Coming back from a provider's page with the browser's Back shows this page as it was left.
   useEffect(() => {
     const restored = event => { if (event.persisted) { sending.current = false; setBusy(null); } };
@@ -110,18 +109,18 @@ export default function PayWindow({ id, open, onClose, onChange }) {
   }, []);
 
   const closed = () => {
-    setView(null); setFailed(false); setChosen(null); setTab(null); setTicked(true); setNote(null); setCopied(null);
+    setView(null); setFailed(false); setTab(null); setTicked(true); setNote(null); setCopied(null);
     onClose();
   };
   const paying = busy === 'saved';
   const close = () => { if (!paying) ref.current?.close(); };
 
-  const state = windowState(view, chosen);
+  const state = windowState(view);
   const person = state.kind === 'pay' ? state.person : null;
   const who = state.kind === 'finish' ? state.who : person?.login ?? null;
   const amount = view?.payment.owed?.amount ?? view?.amount;
-  const stripeOk = person !== null && (view.payee !== null ? view.can_pay : person.can_pay === true);
-  const paypalOk = person !== null && (view.payee !== null ? view.can_pay_paypal : person.can_pay_paypal === true);
+  const stripeOk = person !== null && view.can_pay;
+  const paypalOk = person !== null && view.can_pay_paypal;
   const tabs = state.kind === 'finish' ? TABS.filter(t => t.key === 'stripe')
     : person === null ? []
       : TABS.filter(t => (t.key === 'stripe' && stripeOk) || (t.key === 'paypal' && paypalOk) || person.methods.some(method => t.ways.includes(method.kind)));
@@ -142,7 +141,7 @@ export default function PayWindow({ id, open, onClose, onChange }) {
       setBusy(null);
     };
     try {
-      const response = await postJson(address(path), path === 'authenticate' ? {} : { to: view.payee === null ? person.login : undefined });
+      const response = await postJson(address(path), {});
       const body = await response.json();
       if (!response.ok) failure();
       else if (body.url) window.location.href = body.url; // Leaving: it stays busy.
@@ -203,21 +202,11 @@ export default function PayWindow({ id, open, onClose, onChange }) {
     </div>
   );
   const finishOnPage = path => <button type="button" className="cp" disabled={off} onClick={() => toProvider(path)}>{path === 'authenticate' ? 'Finish ↗' : 'Pay ↗'}</button>;
-  const accept = key => <ByHandAction kind="command" value={person.accept} done={copied === key} onCopy={text => copy(key, text)} who={person.login} disabled={off} />;
 
   let rows = null;
   let foot = null;
   if (failed && view === null) {
     rows = <div className="rw1"><div className="m"><div className="t whole" role="alert">Couldn’t load. Close it and try again.</div></div></div>;
-  } else if (state.kind === 'choose') {
-    rows = view.payees.map(payee => (
-      <div className="rw1" key={payee.login}>
-        {face(payee.login)}
-        <div className="m"><div className="n">{payee.login}</div><div className="t">Solution #{payee.number}, {payee.state === 'merged' ? 'merged' : payee.state === 'closed' ? 'closed' : 'open'}</div></div>
-        <button type="button" className="cp" aria-label={`Choose ${payee.login}`} onClick={() => setChosen(payee.login)}>Choose</button>
-      </div>
-    ));
-    foot = <span className="hint1">One is paid.</span>;
   } else if (state.kind === 'finish') {
     const action = finishOnPage('authenticate');
     // With nobody named, the bounty's title stands alone.
@@ -229,20 +218,14 @@ export default function PayWindow({ id, open, onClose, onChange }) {
     );
     foot = <span className="hint1">Stripe asks you to confirm it.</span>;
   } else if (state.kind === 'pay' && current === null) {
-    // No tab to stand in: accept first when that is what opens the ways, otherwise there is none yet.
-    rows = person.accept !== undefined
-      ? row('accept', 'Accept it first, then pay.', accept('accept'), true)
-      : row('none', 'No way to be paid yet', person.url ? <a className="cp" href={person.url} target="_blank" rel="noopener noreferrer">Ask ↗</a> : null, true);
+    // No tab to stand in: there is no way yet.
+    rows = row('none', 'No way to be paid yet', person.url ? <a className="cp" href={person.url} target="_blank" rel="noopener noreferrer">Ask ↗</a> : null, true);
   } else if (byHand) {
-    if (person.accept !== undefined) {
-      rows = row('accept', 'Accept it first to pay this way.', accept(current.key), true);
-    } else {
-      rows = person.methods.filter(method => current.ways.includes(method.kind)).map((method, index) => {
-        const key = `${current.key}-${index}`;
-        return row(key, addressOf(method), <ByHandAction kind={method.link ? 'link' : method.kind} value={method.value} done={copied === key} onCopy={text => copy(key, text)} who={person.login} disabled={off} />);
-      });
-      foot = <span className="hint1">It shows as paid once {person.login} confirms.</span>;
-    }
+    rows = person.methods.filter(method => current.ways.includes(method.kind)).map((method, index) => {
+      const key = `${current.key}-${index}`;
+      return row(key, addressOf(method), <ByHandAction kind={method.link ? 'link' : method.kind} value={method.value} done={copied === key} onCopy={text => copy(key, text)} who={person.login} disabled={off} />);
+    });
+    foot = <span className="hint1">It shows as paid once {person.login} confirms.</span>;
   } else if (oneClick && current.key === 'paypal') {
     rows = row('paypal', view.title, finishOnPage('pay-paypal'));
     foot = <span className="hint1">You approve it on PayPal’s page.</span>;
@@ -271,8 +254,8 @@ export default function PayWindow({ id, open, onClose, onChange }) {
     );
   }
 
-  const heading = state.kind === 'choose' ? `Who gets the $${amount}?` : who !== null ? `You owe ${who}` : null;
-  const label = state.kind === 'choose' ? heading : who !== null ? `Pay ${who}` : state.kind === 'finish' ? `Pay $${amount}` : 'Pay';
+  const heading = who !== null ? `You owe ${who}` : null;
+  const label = who !== null ? `Pay ${who}` : state.kind === 'finish' ? `Pay $${amount}` : 'Pay';
 
   return (
     <dialog ref={ref} className="pc-dialog pw" data-pay-window aria-label={label} onClose={closed}
@@ -285,9 +268,8 @@ export default function PayWindow({ id, open, onClose, onChange }) {
             <div className="hd">
               <div>
                 {heading !== null ? <div className="soft">{heading}</div> : null}
-                {state.kind !== 'choose' ? <div className="a" aria-live="polite">${amount}</div> : null}
+                <div className="a" aria-live="polite">${amount}</div>
               </div>
-              {view.payee === null && chosen !== null && state.kind === 'pay' ? <button type="button" className="lnk" disabled={off} onClick={() => { setChosen(null); setTab(null); setNote(null); }}>Back</button> : null}
             </div>
             {current !== null ? <PayTabs tabs={tabs} current={current.key} onPick={key => { setTab(key); setCopied(null); }} panel={PANEL} disabled={paying} /> : null}
           </>

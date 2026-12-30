@@ -147,7 +147,7 @@ export default function PaymentCard({ id, b, amount, state, issue, onView }) {
         {coming ? <p data-on-its-way className="soft sm" style={{ marginTop: 12 }}>{`$${amount} on its way`}</p> : null}
         {owes && !coming ? (
           <button type="button" data-pay onClick={openWindow} className="btn w f">
-            <span>{side.kind === 'owe' ? `Pay $${amount}` : 'Choose who to pay'}</span>
+            <span>{`Pay $${amount}`}</span>
           </button>
         ) : null}
         {side.kind === 'open' || side.kind === 'none' ? (

@@ -7,7 +7,7 @@ import { settlePayPal } from '../../packages/box-platform/src/paypal-pay.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
-import { MINUTE, NOW, refreshUntilDone, rig, type Rig } from './support.js';
+import { accepting, MINUTE, NOW, refreshUntilDone, rig, type Rig } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const [REPO, ID, HOUR] = ['example-org/ledger', 'bt-00000000000a', 60];
@@ -45,7 +45,7 @@ async function saved(rail: 'stripe' | 'paypal'): Promise<void> {
 async function merged(...pulls: { id: number; login: string }[]): Promise<void> {
   issue = { id: ID, repository: REPO, number: 1, title: 'Fix it', task: 'Fix it.', poster: OWNER.login, amount: 45, createdAt: at(-30), state: 'closed', closedAt: at(0),
     pulls: (pulls.length === 0 ? [SOLVER] : pulls).map((who, index) => ({ number: 7 + index, author: who.login, state: 'closed' as const, merged_at: at(0), created_at: at(-20) })) };
-  r.standin.issues = [issue];
+  r.standin.issues = [accepting(issue)];
   r.clock.at += 20 * MINUTE;
   await refreshUntilDone(r);
 }
@@ -81,15 +81,12 @@ describe.each(['stripe'] as const)('PF66 through %s: an automatic charge reads t
     expect(taken()).toBe(1);
     expect((await row())!.state).toBe('paid');
   });
-  it('GitHub not answering is not a yes: the charge waits, and goes once GitHub answers', async () => {
+  it('a recorded accept is the owner\'s word: it is charged with no comment read, also while GitHub does not answer', async () => {
     await saved(rail); await merged();
-    const api = r.env.GITHUB_API;
     Object.assign(r.env, { GITHUB_API: 'http://127.0.0.1:9' });
-    await minute();
-    expect(taken()).toBe(0);
-    Object.assign(r.env, { GITHUB_API: api });
-    await later(6); await minute();
+    await minute(); await later(6); await minute();
     expect(taken()).toBe(1);
+    expect((await row())!.state).toBe('paid');
   });
 
 });
@@ -185,20 +182,5 @@ describe('PF66: one page at Stripe at a time', () => {
     expect((await ask(`/api/b/${ID}/payment`)).body.can_authenticate).toBe(false);
     expect((await click('authenticate')).status).toBe(409);
     expect(openPages()).toEqual([]);
-  });
-  it('choosing another merged author closes the first one\'s page', async () => {
-    await merged(SOLVER, SECOND);
-    const first = pageOf((await click('pay', { to: SOLVER.login })).body.url);
-    const second = pageOf((await click('pay', { to: SECOND.login })).body.url);
-    expect(openPages()).toEqual([second]);
-    expect(stripe.sessions.get(first)!.account).not.toBe(stripe.sessions.get(second)!.account);
-  });
-  it('an old page that cannot be closed stops the new one', async () => {
-    await merged(SOLVER, SECOND);
-    await click('pay', { to: SOLVER.login });
-    stripe.expireRefused = true;
-    const refused = await click('pay', { to: SECOND.login });
-    expect(refused).toMatchObject({ status: 409, body: { error: expect.stringContaining('could not be closed') } });
-    expect(openPages()).toHaveLength(1);
   });
 });

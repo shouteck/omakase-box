@@ -50,7 +50,7 @@ describe('a minute\'s run at 6 reads', { timeout: 120000 }, () => {
   const merge = (pull: StandinPull) => Object.assign(pull, { state: 'closed', merged_at: new Date(r.clock.at).toISOString() });
   const row = (n: number) => r.env.DB.prepare('SELECT * FROM bounties WHERE id = ?').bind(idOf(n)).first<Record<string, unknown>>();
   const accepted = async (n: number) => (await r.env.DB.prepare('SELECT pull_number FROM acceptances WHERE bounty_id = ?').bind(idOf(n)).first<{ pull_number: number }>())?.pull_number ?? null;
-  const merged = async () => (await r.env.DB.prepare(`SELECT COUNT(*) AS n FROM pull_requests WHERE state = 'merged' AND pushed = 0`).first<{ n: number }>())!.n;
+  const merged = async () => (await r.env.DB.prepare(`SELECT COUNT(*) AS n FROM pull_requests WHERE state = 'merged'`).first<{ n: number }>())!.n;
   const listed = async () => (await askJson(r, handle, '/api/board')).body.open_total as number;
 
   // @guards BD3
