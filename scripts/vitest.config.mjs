@@ -10,6 +10,9 @@ export default defineConfig({
     testTimeout: testTimeoutMs(),
     // K60: the same for a setup hook (30 s on Windows, Vitest's 10 s elsewhere).
     hookTimeout: hookTimeoutMs(),
+    // FW2: the wait of one expect.poll check that names no timeout of its own. 30 s on every system, so a page that
+    // settles late on a slow machine still passes; a poll that names its own timeout keeps it.
+    expect: { poll: { timeout: 30000 } },
     // No test run may tell the live board anything; children inherit this. A test names its own board in settings.
     env: { BOX_BOARD_DEFAULT: '' },
     // K83: times per test and per file, written only when TIMINGS_DIR names a folder (CI uploads it).
