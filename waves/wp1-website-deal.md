@@ -30,6 +30,7 @@ the reward, who is accepted, what is owed and paid.
 
 ## Changed expectations
 
+- pf5.test.ts::no command sends the website anything but reads, except the telling of an accept: the bounty and the comment — post now tells the website too, so the test is retitled and names both calls
 - bt19.test.ts::reads the whole journey as one document that agrees with the text view — allowed, a pull request seen — the status document is version 10
 - bt99.test.ts::the values lines are derived, including the open stage list and the one closed source list — the status document is version 10
 - pf5.test.ts::says what it said before for another issue with the same id, and when the website is not reachable — without an answer the line is "Omakase Box could not be reached."

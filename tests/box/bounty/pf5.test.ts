@@ -60,7 +60,7 @@ const detail = (id: string, payment: Record<string, unknown>, list: unknown[] = 
 });
 
 describe('what the website is sent', { timeout: 180000 }, () => {
-  it('no command sends the website anything but reads, except the telling of an accept: the bounty and the comment', () => unpostedFixture(({ repo, scratch, pr, state }) => {
+  it('no command sends the website anything but reads, except the telling of a post and of an accept', () => unpostedFixture(({ repo, scratch, pr, state }) => {
     rewarded(scratch, board);
     const { id } = post(repo);
     routes({ [`/bounties/${id}.json`]: { status: 200, body: detail(id, { state: 'nothing-owed' }) } });
@@ -75,9 +75,11 @@ describe('what the website is sent', { timeout: 180000 }, () => {
     const sent = requests().filter(request => request.method !== 'GET');
     expect(sent.length).toBeGreaterThan(0);
     for (const request of sent) {
-      expect([request.method, request.path]).toEqual(['POST', `/api/bounties/${id}/accepted`]);
-      expect(Object.keys(JSON.parse((request as unknown as { body: string }).body) as object)).toEqual(['comment']);
+      const posted = request.path.endsWith('/posted');
+      expect([request.method, request.path]).toEqual(['POST', `/api/bounties/${id}/${posted ? 'posted' : 'accepted'}`]);
+      expect(Object.keys(JSON.parse((request as unknown as { body: string }).body) as object)).toEqual(posted ? ['repository', 'issue'] : ['comment']);
     }
+    expect(sent.filter(request => request.path.endsWith('/posted'))).toHaveLength(1);
   }));
 });
 
