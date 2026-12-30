@@ -395,7 +395,8 @@ export function closedPayLines(ids: readonly string[], andPaid = false): { reado
 }
 
 // Before `status` prints: reads what is not fresh, stalest first, and keeps
-// checked facts for the renderer, which reads only what is kept. Every bounty asked in the call keeps its fact. The website is
+// checked facts for the renderer, which reads only what is kept. Every bounty asked in the call keeps its fact,
+// unless one is kept and still fresh. The website is
 // read before GitHub, so what it returns keeps the same answers again, with the
 // accepted solver the GitHub read found. The bounties in `amountsFor` are asked in the same one child: their amounts are
 // the command's, so they are asked whether or not their payment facts are fresh, and nothing of them is kept past it.
@@ -404,17 +405,18 @@ export function readBoardFacts(root: string, onlyId?: string, amountsFor: readon
   if (!boardOn()) return nothing;
   try {
     const now = Date.now();
+    const fresh = (fact: BoardFact | null): boolean => fact?.kind === 'listed' && now - Date.parse(fact.at) < READ_FRESH_MS;
     const stale = boardScope(root)
       .filter(record => onlyId === undefined || record.id === onlyId)
       .map(record => ({ id: record.id, github: record.github, fact: storedFact(root, record.id) }))
-      .filter(({ fact }) => fact === null || fact.kind !== 'listed' || now - Date.parse(fact.at) >= READ_FRESH_MS)
+      .filter(({ fact }) => !fresh(fact))
       .sort((a, b) => (a.fact?.at ?? '').localeCompare(b.fact?.at ?? ''))
       .slice(0, READS_PER_COMMAND);
     const ids = [...new Set([...stale.map(({ id }) => id), ...amountsFor])];
     if (ids.length === 0) return nothing;
     const at = new Date(now).toISOString();
     const answers = readDetails(ids);
-    const asked = boardScope(root).filter(record => ids.includes(record.id));
+    const asked = boardScope(root).filter(record => ids.includes(record.id) && !fresh(storedFact(root, record.id)));
     const factsFor = (payee: (id: string) => string | null) => asked.map(({ id, github }): { id: string; fact: BoardFact } => {
       const reply = answers[ids.indexOf(id)]!;
       if ('failed' in reply) return { id, fact: { kind: 'unreachable', at, reason: reply.failed } };
