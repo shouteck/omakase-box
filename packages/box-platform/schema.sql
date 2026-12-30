@@ -150,7 +150,6 @@ CREATE TABLE IF NOT EXISTS to_do (
 CREATE INDEX IF NOT EXISTS to_do_due ON to_do (what, due_at);
 CREATE INDEX IF NOT EXISTS bounties_repository ON bounties (repository);
 CREATE INDEX IF NOT EXISTS bounties_gone ON bounties (id) WHERE gone_at IS NOT NULL;
-CREATE INDEX IF NOT EXISTS bounties_seen ON bounties (seen_at) WHERE gone_at IS NULL;
 CREATE INDEX IF NOT EXISTS repositories_read ON repositories (read_at);
 CREATE INDEX IF NOT EXISTS repositories_no_languages ON repositories (read_at) WHERE languages IS NULL;
 CREATE INDEX IF NOT EXISTS charges_state ON charges (state, at);

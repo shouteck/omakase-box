@@ -24,8 +24,16 @@ the minute run finds its work, and that a payment due after an accept starts at 
 - Automatic payment applies when everything was in place as the solution was accepted or merged. A solution accepted
   above the maximum of that time is treated like a merged one: raising the maximum does not charge it, and it stays owed
   for the poster to pay.
+- An accept made before its poster last raised their maximum is not paid by itself either, also when the website reads it
+  only after the raise: it stays owed for the poster to pay with one click. A raise writes its time (meta
+  `maximum_raised/<id of the owner>`), and recording an earlier accept marks the bounty in the same batch. Neither the
+  amount nor the old maximum is compared, so an accept within the old maximum, in the minute of a raise, is left to one
+  click too. Merges are handled by the next change.
 - `migrations/pf78.sql` creates the table and the indexes the minute run's other questions use. It goes on before the
   deploy and older code is unaffected by it.
+
+The full search's one statement for what it did not return reads the bounties table: it runs every 15 minutes, and an
+index on `seen_at` would add a row written for every issue at every full search. The rule 7 test allows it by name.
 
 The sandbox run script and the board rehearsal, which have the board read at once, bring the `read` lines forward.
 
@@ -56,7 +64,7 @@ Changed test setup, with the same expectations:
 - pf52-migration.test.ts: its setup applies pf78. pf75-backup.test.ts: a table taken out of the schema takes its indexes with it.
 - stripe-standin.ts: the saved session's card can be set. standin.ts: an issue can be without the label.
 
-Added: accept.test.ts, one test for the maximum; td1.test.ts.
+Added: accept.test.ts, five tests for the maximum; td1.test.ts.
 
 ## Done when
 
