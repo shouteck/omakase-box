@@ -90,7 +90,8 @@ async function comingBack(db: Db, listed: Listed, held: Held | undefined, now: n
 /** PF74: an owed bounty whose issue no longer says it, but can still be read, is never charged by itself. */
 const rewardRemoved = (db: Db, id: string): Statement => db.prepare(`INSERT OR IGNORE INTO meta (key, value) VALUES ('merge_payment_off/' || ?, '${REWARD_REMOVED}')`).bind(id);
 
-async function admittedPoster(env: Env, github: GitHub, listed: Listed, held: Held | undefined, now: number): Promise<boolean> {
+/** `remember`: whether a branch not confirmed is noted, so the next runs do not ask again for a while. */
+async function admittedPoster(env: Env, github: GitHub, listed: Listed, held: Held | undefined, now: number, remember = true): Promise<boolean> {
   if (held !== undefined) return true;
   const association = listed.issue['author_association'];
   if (typeof association === 'string' && APPROVERS.has(association)) return true;
@@ -100,10 +101,10 @@ async function admittedPoster(env: Env, github: GitHub, listed: Listed, held: He
     const key = `member_branch_miss:${listed.repository.toLowerCase()}#${listed.issue['number']}`;
     const misses = await getMetas(env.DB, [key]);
     if (Number(misses.get(key) ?? 0) > now) return false;
-    const rememberMiss = () => env.DB.batch([
+    const rememberMiss = async () => { if (remember) await env.DB.batch([
       env.DB.prepare("DELETE FROM meta WHERE key GLOB 'member_branch_miss:*' AND CAST(value AS INTEGER) <= ?").bind(now),
       metaStatement(env.DB, key, String(now + MEMBER_BRANCH_RETRY_MS))
-    ]);
+    ]); };
     let status: number;
     try {
       status = (await github.get(`/repos/${listed.repository}/branches/${encodeURIComponent(format.value.branch)}`)).status;
@@ -161,10 +162,13 @@ const rewardTooLow = (env: Env, listed: Listed, held: Held | undefined, promised
  * the reward its block states, is not listed. Equal is listed. A bounty held or listed before stays listed, whatever the
  * owner later does to the maximum or the reward.
  */
+/** PF68: above the maximum. Equal is not. */
+const exceeds = (reward: number, maximum: number): boolean => reward > maximum;
+
 const aboveMaximum = (listed: Listed, held: Held | undefined, maximum: number | undefined, promised: boolean): boolean => {
   if (held !== undefined || maximum === undefined || promised) return false;
   const format = readFormat(listed.issue['body'] as string);
-  return format.kind === 'present' && format.value.reward.amount > maximum;
+  return format.kind === 'present' && exceeds(format.value.reward.amount, maximum);
 };
 
 /** PF68: the author's numeric GitHub id, or null when it is not a number. */
@@ -182,6 +186,12 @@ async function maximumsOf(db: Db, ids: readonly number[], fallback: number): Pro
     .bind(...unique).all<{ github_id: number; maximum: number | null }>();
   for (const row of results) maximums.set(row.github_id, row.maximum ?? fallback);
   return maximums;
+}
+
+/** Whether this poster's bounty at this reward would be listed, as far as the maximum goes: the listing's maximum and its
+    comparison. It writes nothing and reads nothing of GitHub. */
+export async function mayPost(db: Db, posterId: number, reward: number, fallback: number): Promise<boolean> {
+  return !exceeds(reward, (await maximumsOf(db, [posterId], fallback)).get(posterId) ?? fallback);
 }
 
 /** PF68: whether one issue is above its author's maximum now, by one statement. Held issues are never asked. */
@@ -207,7 +217,7 @@ function aboveMaximumStatements(db: Db, listed: Listed, now: number): Statement[
 const aboveMaximumForget = (db: Db, listed: Listed): Statement => db.prepare('DELETE FROM meta WHERE key = ?').bind(aboveMaximumKey(listed.repository, listed.id));
 
 /** False when the issue may not hold this id, or states no reward: a row already stored for it is removed. */
-async function storeIssue(env: Env, github: GitHub, listed: Listed, now: number): Promise<boolean> {
+async function storeIssue(env: Env, github: GitHub, listed: Listed, now: number, remember = true): Promise<boolean> {
   const db = env.DB;
   const held = await db.prepare(`SELECT id, repository, issue_number, gone_at, amount FROM bounties b WHERE id = ?`).bind(listed.id).first<Held>();
   const back = await comingBack(db, listed, held ?? undefined, now);
@@ -215,7 +225,7 @@ async function storeIssue(env: Env, github: GitHub, listed: Listed, now: number)
     await log(db, now, 'id-claimed-by-another-issue', listed.issue['html_url'] as string);
     return false;
   }
-  if (!await admittedPoster(env, github, listed, held ?? undefined, now)) return false;
+  if (!await admittedPoster(env, github, listed, held ?? undefined, now, remember)) return false;
   if (rewardTooLow(env, listed, held ?? undefined, held === null ? await getMeta(db, promiseKey(listed.repository, listed.id)) : null)) {
     const removed = await removeBounty(db, listed.id, 'readable', now);
     await log(db, now, 'reward-below-minimum', listed.issue['html_url'] as string);
@@ -453,6 +463,26 @@ async function readIssueAgain(env: Env, github: GitHub, id: string, repository: 
     return !removed;
   }
   return await storeIssue(env, github, listed, now);
+}
+
+/** The label the search asks for. */
+const LABEL = 'box-bounty';
+const labelled = (issue: Record<string, unknown>): boolean => Array.isArray(issue['labels']) && issue['labels'].some(label => record(label) && label['name'] === LABEL);
+
+/**
+ * One issue named to the website (posted-call.ts), listed as the minute run would list it: what the search asks of an
+ * issue, then its repository, then storeIssue. An issue that is not this id's bounty in this repository changes nothing.
+ * The repository is read only for such an issue, so a name alone adds no repository to the ones the runs read.
+ */
+export async function listNamedIssue(env: Env, github: GitHub, id: string, repository: string, number: number, now: number): Promise<void> {
+  const answer = await github.get(`/repos/${repository}/issues/${number}`);
+  if (answer.status === 404 || answer.status === 410) return;
+  if (answer.status !== 200) throw new GitHubUnavailable(`GitHub answered ${answer.status} about an issue`);
+  const listed = readIssue(answer.json);
+  if ('refused' in listed || listed.id !== id || listed.repository.toLowerCase() !== repository.toLowerCase() || !labelled(listed.issue)) return;
+  const known = !unlisted(env, listed.repository) && await env.DB.prepare('SELECT 1 AS held FROM repositories WHERE name = ?').bind(listed.repository).first() !== null;
+  if (!known && !await readRepository(env, github, listed.repository, now)) return;
+  await storeIssue(env, github, listed, now, false);
 }
 
 export type RefreshResult = { readonly requests: number; readonly state: 'done' | 'budget-spent' | 'github-unavailable'; readonly reason?: string };

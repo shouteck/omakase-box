@@ -2,6 +2,7 @@
 // filtered here on the server. No unfiltered record ever leaves this file.
 import { accountResponse } from './account.js';
 import { acceptedCall } from './accepted-call.js';
+import { allowedCall, postedCall } from './posted-call.js';
 import { applyEvent, payingIds } from './charge.js';
 import { applyPayPalEvent } from './paypal-pay.js';
 import { PayPalUnavailable, webhookHolds } from './paypal.js';
@@ -258,7 +259,10 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (url.pathname === '/api/paypal/webhook' && request.method === 'POST') return paypalWebhook(request, env, now);
   const told = /^\/api\/bounties\/([^/]+)\/accepted$/.exec(url.pathname);
   if (told !== null && request.method === 'POST') return acceptedCall(request, env, decodeURIComponent(told[1]!), now);
+  const posted = /^\/api\/bounties\/([^/]+)\/posted$/.exec(url.pathname);
+  if (posted !== null && request.method === 'POST') return postedCall(request, env, decodeURIComponent(posted[1]!), now);
   if (request.method !== 'GET' && request.method !== 'HEAD') return json(405, { error: 'Read-only. Next: use GET.' });
+  if (url.pathname === '/api/posting-allowed') return allowedCall(env, url.searchParams);
   if (url.pathname === '/bounties.json') return feedResponse(request, env, now);
   if (url.pathname === '/llms.txt') return llmsResponse(request);
   if (url.pathname === '/openapi.json') return openapiResponse(request);

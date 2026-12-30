@@ -27,7 +27,7 @@ import type { BountyTask } from './solving.js';
 import type { PostResult } from './post.js';
 import { readAccountBounties } from './rebuild.js';
 import { isOpenStage,listRecords,loadRecord } from './record.js';
-import { aboveMaximum,boardAddress,boardFact,closedPayLines,paymentOf,payingOf,readBoardFacts,onTheWebsite,rewardOf } from './board.js';
+import { aboveMaximum,boardAddress,boardFact,closedPayLines,dealUnknown,paymentOf,payingOf,readBoardFacts,onTheWebsite,rewardOf } from './board.js';
 import { notAccepted } from './accept.js';
 import { bountyAge,nextStep } from './render.js';
 import { CLOSE_FOREIGN_FIELDS,LOOK_FOREIGN_FIELDS,STATUS_FOREIGN_FIELDS,TAKE_FOREIGN_FIELDS,TASK_FOREIGN_FIELDS } from './untrusted.js';
@@ -64,6 +64,8 @@ const githubEntry = (publication: GitHubPublication): JsonObject => ({
 
 // One bounty entry — the full fact set either view knows, so `status --json` is `status --full`'s facts without the prose.
 const bountyEntry = (repoRoot: string, record: BountyRecord): JsonObject => {
+  // With no usable answer from the website, every fact of the deal is null.
+  const unknown = dealUnknown(repoRoot, record);
   const payment = paymentOf(record);
   const way = payingOf(repoRoot, record)?.way ?? 'unknown';
   const board = boardFact(repoRoot, record);
@@ -79,7 +81,7 @@ const bountyEntry = (repoRoot: string, record: BountyRecord): JsonObject => {
     lastActivityAt: age.lastActivityAt,
     // The commit the bounty branch was posted at.
     baseCommit: record.github.commit,
-    reward: rewardOf(record),
+    reward: unknown ? null : rewardOf(record),
     accepted: record.accepted === undefined ? null : { ...record.accepted },
     // The payment fact (BT36): null unless the website says this is owed; the tool keeps no payment record — `owed` is the amount,
     // `solver` whom to pay.
@@ -96,8 +98,8 @@ const bountyEntry = (repoRoot: string, record: BountyRecord): JsonObject => {
       note: 'The tool records no payment. Payment shown here is Omakase Box’s word, not provider verification.'
     },
     github: githubEntry(record.github),
-    notAccepted: notAccepted(record).map(waiting => ({ ...waiting })),
-    next: nextStep(record, aboveMaximum(repoRoot, record)),
+    notAccepted: unknown ? null : notAccepted(record).map(waiting => ({ ...waiting })),
+    next: nextStep(record, aboveMaximum(repoRoot, record), unknown),
     corrupt: false
   };
 };
@@ -147,15 +149,18 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
   try { repository = repositoryIdentity(repoRoot); } catch { /* an unreadable remote set is null, not a refusal — the decision above already read what it could */ }
   const closed = (account?.closed ?? []).filter(entry => !records.some(held => held.id === entry.id));
   const paying = closedPayLines(closed.slice(0, 5).map(entry => entry.id));
+  const down = paying.down || records.some(record => dealUnknown(repoRoot, record));
+  const asked = boardAddress() !== '' && (onTheWebsite(listed).length > 0 || closed.length > 0);
   return {
-    schema: 'box-bounty/status@9',
+    schema: 'box-bounty/status@10',
     repository,
     acting: actingOn(repoRoot),
     // PF5: the board's address, and what it has not been told yet and why.
-    board: { address: boardAddress() === '' ? null : boardAddress() },
+    // `answered`: false when the website gave no usable answer, null when it was not asked.
+    board: { address: boardAddress() === '' ? null : boardAddress(), answered: asked ? !down : null },
     bounties,
     // Closed bounties named from the listing alone; `payment` is the website's line while money is owed.
-    closed: closed.map(entry => ({ id: entry.id, title: entry.title, closedAt: entry.closedAt, issue: entry.issue, payment: paying.get(entry.id) ?? null })),
+    closed: closed.map(entry => ({ id: entry.id, title: entry.title, closedAt: entry.closedAt, issue: entry.issue, payment: paying.lines.get(entry.id) ?? null })),
     // BT43, additive: which fields hold a stranger's words, and whose.
     foreignFields: STATUS_FOREIGN_FIELDS
   };

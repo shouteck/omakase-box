@@ -14,7 +14,14 @@ const server = createServer((request, response) => {
     appendFileSync(join(folder, 'requests.jsonl'), `${JSON.stringify({ method: request.method, path: request.url, body, headers: request.headers })}\n`);
     let routes = {};
     try { routes = JSON.parse(readFileSync(join(folder, 'routes.json'), 'utf8')); } catch { routes = {}; }
-    const route = routes[request.url] ?? { status: 404, body: { error: 'no' } };
+    // A route named with `*` for the bounty id answers any id; `$ID`, `$REPOSITORY` and `$ISSUE` in its answer are the call's.
+    const asked = /bt-[a-f\d]{12}/.exec(request.url)?.[0];
+    let route = routes[request.url] ?? (asked === undefined ? undefined : routes[request.url.replace(asked, '*')]) ?? (request.url.startsWith('/api/posting-allowed?') ? routes['/api/posting-allowed'] ?? { status: 200, body: { allowed: true } } : { status: 404, body: { error: 'no' } });
+    if (asked !== undefined && !route.silent && route.body !== undefined && typeof route.body !== 'string') {
+      let sent = {};
+      try { sent = JSON.parse(body); } catch { sent = {}; }
+      route = { ...route, body: JSON.parse(JSON.stringify(route.body).replaceAll('$ID', asked).replaceAll('$REPOSITORY', String(sent.repository)).replaceAll('$ISSUE', String(sent.issue))) };
+    }
     // A silent route takes the request and never answers it.
     if (route.silent) return;
     // A route may make a folder and a file before it answers: a test uses it to make the checkout folder between the board read and the take's mkdir.

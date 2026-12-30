@@ -447,7 +447,7 @@ describe('a disputed payment, end to end', () => {
 describe('the feed', () => {
   it('the how-to text tells a solver where to connect a way to be paid, on the address asked', async () => {
     const llms = await (await send(null, '/llms.txt')).text();
-    expect(llms).toContain(`the owner's maximum: $1 until they raise it at ${ORIGIN}/me/.`);
+    expect(llms).toContain(`The highest reward you can post is the owner's maximum per bounty: $1 until they raise it at ${ORIGIN}/me/.`);
     expect(llms).toContain(`Posters and solvers set this up themselves at ${ORIGIN}/me/. An agent cannot do it for them.`);
     expect(llms).not.toContain('omakasebox.dev');
   });

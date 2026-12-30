@@ -4,7 +4,7 @@
 // public answers only: the tool holds no session and needs none. Connecting a way to be paid is a person's step there.
 import { tmpdir } from 'node:os';
 import { acceptanceOf, issueStateOf, type Place } from './accept.js';
-import { boardAddress, readBountyView } from './board.js';
+import { boardAddress, boardUnreachable, readBountyView, UNREACHABLE_LINE, websiteDown } from './board.js';
 import { BountyRefused } from './errors.js';
 import { api, gitFromGitHub, invalid, isObject, pages, pushOrRefuse, readOnlyApi, refuseIfUnreachable, remoteUrl, signedAccount } from './gh.js';
 import { git, gitOutcome, mergeBase } from './git.js';
@@ -320,6 +320,9 @@ const placeTaken = (taken: Taken, poster: string): Place => ({ id: taken.id, rep
 /** Where to read the acceptance of a bounty from: the work folder, or without one the website's names for it. */
 interface Source { readonly root: string; readonly place: Place }
 
+/** How the work stands on GitHub alone. */
+const unanswered = (stands: string): string => `${stands}. ${UNREACHABLE_LINE}`;
+
 /** A closed issue whose website answer names no accepted solution (BT117): the acceptance GitHub shows for the bounty.
     This pull request's solver accepted is said so; another's is named as the accepted one; none is nothing accepted. */
 function closedLine({ root, place }: Source, view: BountyView | null, solver: string): string {
@@ -350,6 +353,7 @@ function takenStatus(taken: Taken, view: BountyView | null): string {
   if (view?.accepted != null) return `${id}: #${view.accepted} was accepted`;
   const issue = issueNow(taken);
   if (issue === null) return unreadStatus(id);
+  if (websiteDown(id)) return unanswered(issue === 'open' ? `${id} no pull request, issue open; next: omakase-box submit ${id}` : `${id} no pull request, issue closed`);
   let shown;
   try { shown = acceptanceOf(workspace, placeTaken(taken, view?.poster ?? taken.poster)); }
   catch (error) { if (error instanceof BountyRefused) return unreadStatus(id, error); throw error; }
@@ -360,13 +364,18 @@ function takenStatus(taken: Taken, view: BountyView | null): string {
 /** `status <id>` when GitHub could not be read: no claim about the stage. A sign-in refusal keeps its own next step. */
 function unreadStatus(id: string, error?: BountyRefused): string {
   const signIn = error !== undefined && (error.reason === 'github-not-signed-in' || error.reason.startsWith('github-cli-'));
-  return `${id}: GitHub could not be read; next: ${signIn ? error.message.slice(error.message.lastIndexOf('; next: ') + '; next: '.length) : `omakase-box status ${id}`}`;
+  return `${id}: GitHub could not be read; ${websiteDown(id) ? 'Omakase Box could not be reached; ' : ''}next: ${signIn ? error.message.slice(error.message.lastIndexOf('; next: ') + '; next: '.length) : `omakase-box status ${id}`}`;
 }
 
 /** The solver's line for a pull request. */
 function pullStatus(id: string, pull: OwnPull, view: BountyView | null, login: string, source: Source | null): string {
   const poster = view?.poster ?? source?.place.poster.login ?? null;
   const who = poster === null ? 'the poster' : `@${poster}`;
+  if (websiteDown(id)) {
+    const stands = pull.draft && pull.state === 'open' ? `draft #${pull.number}; next: omakase-box submit ${id}`
+      : `pull request #${pull.number} ${pull.state === 'open' ? 'is open on GitHub' : pull.state === 'merged' ? 'is merged on GitHub' : 'is closed on GitHub without a merge'}`;
+    return unanswered(`${id} ${stands}`);
+  }
   if (view?.accepted === pull.number) return acceptedLine(id, view, poster, login);
   if (pull.state === 'merged') return mergedStatus(id, pull.number, view, login, source, who);
   // BT117: the issue is closed on GitHub, and the website names no accepted solution: GitHub says who, if anyone, was accepted.
@@ -414,6 +423,8 @@ export function attemptStatus(id: string): string {
 export function submittedStatus(id: string): string | null {
   if (!ID.test(id)) return null;
   const view = readBountyView(id);
+  // Without the work folder, only the website names the repository.
+  if (websiteDown(id)) throw boardUnreachable();
   if (view === null || view.repository === null) return null;
   const login = signedAccount(tmpdir());
   const pull = ownPull(tmpdir(), view.repository, id, login);

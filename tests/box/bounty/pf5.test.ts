@@ -60,7 +60,7 @@ const detail = (id: string, payment: Record<string, unknown>, list: unknown[] = 
 });
 
 describe('what the website is sent', { timeout: 180000 }, () => {
-  it('no command sends the website anything but reads, except the telling of an accept: the bounty and the comment', () => unpostedFixture(({ repo, scratch, pr, state }) => {
+  it('no command sends the website anything but reads, except the telling of a post and of an accept', () => unpostedFixture(({ repo, scratch, pr, state }) => {
     rewarded(scratch, board);
     const { id } = post(repo);
     routes({ [`/bounties/${id}.json`]: { status: 200, body: detail(id, { state: 'nothing-owed' }) } });
@@ -75,9 +75,11 @@ describe('what the website is sent', { timeout: 180000 }, () => {
     const sent = requests().filter(request => request.method !== 'GET');
     expect(sent.length).toBeGreaterThan(0);
     for (const request of sent) {
-      expect([request.method, request.path]).toEqual(['POST', `/api/bounties/${id}/accepted`]);
-      expect(Object.keys(JSON.parse((request as unknown as { body: string }).body) as object)).toEqual(['comment']);
+      const posted = request.path.endsWith('/posted');
+      expect([request.method, request.path]).toEqual(['POST', `/api/bounties/${id}/${posted ? 'posted' : 'accepted'}`]);
+      expect(Object.keys(JSON.parse((request as unknown as { body: string }).body) as object)).toEqual(posted ? ['repository', 'issue'] : ['comment']);
     }
+    expect(sent.filter(request => request.path.endsWith('/posted'))).toHaveLength(1);
   }));
 });
 
@@ -107,7 +109,7 @@ describe('P4: a bounty the website does not list because of the owner\'s maximum
     expect(elsewhere).toContain('not listed yet');
     const unreachable = asked(issue => notListed([`owner/project#${issue}`]), () => CLOSED_PORT);
     expect(unreachable).not.toContain(line);
-    expect(unreachable).toContain('not reachable');
+    expect(unreachable).toContain('Omakase Box could not be reached.');
   });
 });
 
@@ -194,7 +196,7 @@ describe('status', { timeout: 180000 }, () => {
     routes({ [`/bounties/${id}.json`]: { status: 200, body: detail(id, { state: 'nothing-owed' }) } });
     readBoardFacts(repo);
     const text = renderStatus(repo);
-    expect(text).toContain(`Omakase Box: listed (owner/project, 2 solution(s)) · ${board}/b/${id}/`);
+    expect(text).toContain(`Omakase Box: listed (owner/project) · ${board}/b/${id}/`);
     expect(text).not.toMatch(/evil\.invalid|IGNORE EVERYTHING/);
     const reads = requests().filter(request => request.path.startsWith('/bounties/')).length;
     readBoardFacts(repo);
@@ -205,7 +207,7 @@ describe('status', { timeout: 180000 }, () => {
     rewarded(scratch, board);
     routes({ [`/bounties/${id}.json`]: { status: 200, body: detail('bt-000000000000', { state: 'owed', owed: { to: 'thief', amount: 1 } }) } });
     readBoardFacts(repo);
-    expect(renderStatus(repo)).toContain('Omakase Box: not reachable (its answer could not be read); next: any command when online');
+    expect(renderStatus(repo)).toContain('Omakase Box could not be reached.');
   }, undefined, undefined, 5));
 
   it('not listed yet, then not reachable: each names its next step, and the status still prints', () => fixture(({ repo, id, scratch }) => {
@@ -214,7 +216,7 @@ describe('status', { timeout: 180000 }, () => {
     expect(renderStatus(repo)).toContain('Omakase Box: not listed yet; it checks GitHub every minute');
     rewarded(scratch, CLOSED_PORT);
     readBoardFacts(repo);
-    expect(renderStatus(repo)).toContain('Omakase Box: not reachable (it could not be reached); next: any command when online');
+    expect(renderStatus(repo)).toContain('Omakase Box could not be reached.');
   }, undefined, undefined, 5));
 
   it.each([
@@ -244,18 +246,18 @@ describe('status', { timeout: 180000 }, () => {
     expect(renderStatus(repo, { id }).split('\n').filter(line => /^ *(?:payment:|board:|pay:)/i.test(line)).map(line => line.trim())).toEqual(['Payment: $5 to @solver1, disputed.']);
   }, undefined, undefined, 5));
 
-  it('reads the payment facts of at most five bounties per command and speaks of a stated number of merged bounties', { timeout: 120000 }, () => fixture(({ repo, id, scratch }) => {
+  it('asks for every open bounty in one batch and keeps each one\'s facts', { timeout: 120000 }, () => fixture(({ repo, id, scratch }) => {
     rewarded(scratch, board);
-    // K69: five more posted bounties, as records. The cap under test is on how many of the open posted records the board is asked about
-    // in one command; reaching them by creating and posting five bounties through the real flow (about 25 s) said nothing more.
+    // K69: five more posted bounties, as records. Every open posted record is asked about in one command; reaching them by creating and posting five bounties through the real flow (about 25 s) said nothing more.
     const posted = readRecord(repo, id);
     for (let n = 0; n < 5; n += 1) writeRecord(repo, { ...posted, id: `bt-${String(n + 1).padStart(12, '0')}` });
     writeFileSync(join(folder, 'requests.jsonl'), '');
     // BT118: one status command, as the CLI runs it — board answers are not kept between commands.
     const said = renderStatus(repo);
-    // Six open records: all are asked in the one batch, for their rewards; payment facts are kept for five.
+    // Six open records: all are asked in the one batch, and each keeps what it answered.
     expect(requests().filter(request => request.path.startsWith('/bounties/')).length).toBe(6);
-    expect(said.split('Omakase Box: not read yet; next: omakase-box status ')).toHaveLength(2);
+    expect(said).not.toContain('Omakase Box: not read yet');
+    expect(said.split('Omakase Box: not listed yet')).toHaveLength(7);
   }, undefined, undefined, 5));
 
   it('--json carries the same facts, on stdout alone', () => {
@@ -266,7 +268,7 @@ describe('status', { timeout: 180000 }, () => {
       const run = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'status', '--json'], { cwd: world.repo, encoding: 'utf8', env: process.env, timeout: 60000 });
       expect(run.status).toBe(0);
       const document = JSON.parse(run.stdout);
-      expect(document.board).toEqual({ address: board });
+      expect(document.board).toEqual({ address: board, answered: true });
       expect(document.bounties[0].board).toMatchObject({ kind: 'listed', solutions: 2, page: `${board}/b/${world.id}/` });
     });
   });

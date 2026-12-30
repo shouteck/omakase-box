@@ -211,6 +211,7 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       else {
         say(`${result.record.id} — posted — ${result.record.github.issue!.url}`);
         if (result.notIncluded > 0) say(notIncludedLine(result.notIncluded));
+        if (result.website !== null) say(result.website);
         say(`next: omakase-box status ${result.record.id}`);
       }
       if (jsonRequested) printDocument(postDocument(result, out, notices));

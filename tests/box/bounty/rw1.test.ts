@@ -186,12 +186,12 @@ function statusCountingCalls(repo: string): { rewards: Map<string, unknown>; cal
 
 describe('RW1: status asks the website once for all the open bounties', () => {
   // @guards PY2
-  it('a website that accepts connections and never answers: one call, and every reward is the issue\'s', { timeout: 180000 }, () => postedFixture(({ bare, repo, id, state, update }) => {
+  it('a website that accepts connections and never answers: one call, and no reward is stated', { timeout: 180000 }, () => postedFixture(({ bare, repo, id, state, update }) => {
     const bounties = twelve(bare, id, state, update, n => 10 + n);
     writeFileSync(join(folder, 'routes.json'), JSON.stringify(Object.fromEntries(bounties.map(bounty => [`/bounties/${bounty.id}.json`, { silent: true }]))));
     setBoardAddress(board);
     const { rewards, calls } = statusCountingCalls(repo);
-    expect(rewards).toEqual(new Map(bounties.map((bounty, n) => [bounty.id, 10 + n])));
+    expect(rewards).toEqual(new Map(bounties.map(bounty => [bounty.id, null])));
     expect(calls).toBe(1);
   }, posted));
 

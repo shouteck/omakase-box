@@ -295,6 +295,7 @@
   "packages/box-platform/src/payments.ts": "not pinned",
   "packages/box-platform/src/paypal-pay.ts": "not pinned",
   "packages/box-platform/src/paypal.ts": "not pinned",
+  "packages/box-platform/src/posted-call.ts": "not pinned",
   "packages/box-platform/src/query.ts": "not pinned",
   "packages/box-platform/src/refresh.ts": "not pinned",
   "packages/box-platform/src/saved-card.ts": "not pinned",

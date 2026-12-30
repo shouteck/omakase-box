@@ -89,7 +89,7 @@ const resource=endpoint.split('?')[0];
 // never leaves in a response (K22: the stand-ins must agree key-for-key).
 const publicPr=pr=>{const{files,...rest}=pr;return{state:'open',...rest};};
 let result;
-if(endpoint==='user') result={login:'owner'};
+if(endpoint==='user') result={login:'owner',id:8001};
 else if(endpoint==='repos/owner/project') result={full_name:'owner/project',private:false,visibility:'public',permissions:{push:true},default_branch:'main',html_url:'https://github.com/owner/project'};
 else if(endpoint==='graphql'&&input.query&&input.query.includes('pullRequest')){const pr=state.prs.find(pr=>pr.number===input.variables.number);if(!pr)fail();result={data:{repository:{pullRequest:{body:pr.body??'',userContentEdits:{nodes:[]}}}}}}
 else if(endpoint==='graphql'&&(input.query||'').includes('userContentEdits')){const aliased=[...input.query.matchAll(/(i\d+):issue\(number:(\d+)\)/g)].map(m=>[m[1],Number(m[2])]);const repository={};for(const [alias,number] of aliased.length?aliased:[['issue',input.variables.number]]){if(!state.issues.some(issue=>issue.number===number))fail();repository[alias]={userContentEdits:{nodes:[],pageInfo:{hasNextPage:false}}};}result={data:{repository}}}

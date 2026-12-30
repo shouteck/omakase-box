@@ -243,6 +243,7 @@ export class Standin {
       node_id: `I_${issue.repository}#${issue.number}`,
       author_association: issue.association === null ? undefined : issue.association ?? 'OWNER',
       number: issue.number, title: `[box bounty ${issue.id}] ${issue.title}`, body: issue.rawBody ?? bodyOf(issue),
+      labels: issue.unlabelled === true ? [] : [{ name: 'box-bounty' }],
       updated_at: issue.updatedAt ?? [issue.createdAt, issue.closedAt, ...(issue.comments ?? []).map(comment => comment.updated_at ?? comment.created_at)]
         .reduce<string>((latest, at) => at !== undefined && Date.parse(at) > Date.parse(latest) ? at : latest, issue.createdAt),
       state: issue.state ?? 'open', closed_at: issue.closedAt ?? null, user: { login: issue.poster, id: this.idOf(issue.poster) }
