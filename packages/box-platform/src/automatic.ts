@@ -47,12 +47,19 @@ const SOLVED = `(EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id)
 export const MAXIMUM_WORDS = 'Set the maximum per bounty, in whole dollars from 1 to 100000.';
 export const isMaximum = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 1 && (value as number) <= 100000;
 
+/** meta `maximum_raised/<github_id>`: when the owner last raised their maximum, as ISO. An accept made before it is never paid by itself (accept.ts). */
+export const RAISED_KEY = 'maximum_raised/';
+
 /**
  * The owner sets the maximum. `turnOn` also turns automatic payment on (a first setting or a later one keeps the date it went on);
  * without it the maximum alone is written and the date stays as it is. Changing it marks what was already accepted or merged above
- * the old maximum, and removes a refusal the new maximum makes untrue: nothing was charged by it.
+ * the old maximum, and removes a refusal the new maximum makes untrue: nothing was charged by it. A raise writes its time.
  */
 export const setMaximum = (env: Env, githubId: number, maximum: number, now: number, turnOn: boolean): Statement[] => [
+  // Before the maximum is written: a raise is over the row's value, or over the default when there is none.
+  env.DB.prepare(`INSERT INTO meta (key, value) SELECT '${RAISED_KEY}' || CAST(?1 AS INTEGER), ?2
+    WHERE ?3 > COALESCE((SELECT maximum FROM automatic_payment WHERE github_id = ?1), ?4)
+    ON CONFLICT (key) DO UPDATE SET value = excluded.value`).bind(githubId, new Date(now).toISOString(), maximum, defaultMaximum(env)),
   env.DB.prepare(`INSERT OR IGNORE INTO meta (key, value) SELECT 'merge_payment_off/' || b.id, '${BEFORE_SETUP}' FROM bounties b
     JOIN automatic_payment auto ON auto.github_id = b.poster_id
     WHERE b.poster_id = ? AND auto.on_at IS NOT NULL AND b.amount > auto.maximum
