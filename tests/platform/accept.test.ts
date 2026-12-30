@@ -239,6 +239,20 @@ describe('PF71: accepting starts a payment', () => {
     expect(charged()).toHaveLength(0);
   });
 
+  // What pays by itself is what was in place when the solution was accepted.
+  it('accepted above the maximum, then the maximum raised: not charged by itself, and one click still pays', async () => {
+    await open([pull(7, SHA_A)]);
+    const token = await signIn(OWNER_ID, OWNER);
+    expect((await post('/api/me/pay', token, { maximum: 40 })).status).toBe(200);
+    accept(7, SHA_A, 3); await look(); await look();
+    expect(await acceptance()).toEqual({ pull_number: 7 });
+    expect((await post('/api/me/pay', token, { maximum: 100 })).status).toBe(200);
+    await look(); await look();
+    expect(charged()).toHaveLength(0);
+    expect((await post(`/api/b/${ID}/pay-saved`, token, { amount: 45 })).body).toMatchObject({ state: 'paid' });
+    expect(charged()).toMatchObject([{ amount: 4500 }]);
+  });
+
   it('reward edited on the issue: the posted reward is charged, once', async () => {
     await open([pull(7, SHA_A)]);
     board().amount = 50;
