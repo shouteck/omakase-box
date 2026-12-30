@@ -149,6 +149,8 @@ if (squash) {
   console.log(`Squash merged pull request #${pr.number} into ${pr.base.ref} as ${landing}`);
   await git(poster, 'fetch', '-q', bare, pr.base.ref);
   await git(poster, 'merge', '-q', '--ff-only', 'FETCH_HEAD');
+  assert.match(await post('status', id), /#\d+ by solver, merged:/);
+  await post('accept', id, String(submitted.pullRequest.number), pr.head.sha);
   const status = await post('status', id);
   assert.match(status, /accepted: #\d+ by @solver, merged on GitHub/);
   assert.match(status, new RegExp(`next: omakase-box close ${id}`));

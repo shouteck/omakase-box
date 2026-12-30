@@ -97,7 +97,7 @@ describe('BT61: setup --json', { timeout: 120000 }, () => {
     expect(typo.status).toBe(2);
     expect(typo.stderr).toBe('');
     const refusal = JSON.parse(typo.stdout) as Doc;
-    expect(refusal['schema']).toBe('box-bounty/refusal@1');
+    expect(refusal['schema']).toBe('box-bounty/refusal@2');
     expect(refusal).toMatchObject({ command: 'setup', refused: 'usage', exitCode: 2 });
     expect(refusal['message']).toBe('omakase-box help lists the commands');
 

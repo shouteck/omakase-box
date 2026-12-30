@@ -72,7 +72,7 @@ it('5. --json is an ordinary option on every command (BT61 retired json-not-supp
     const run = bounty(dir, [command, '--json']);
     expect([2, 3], `${command}: ${run.stdout}${run.stderr}`).toContain(run.status);
     expect(run.stderr, command).toBe('');
-    expect((JSON.parse(run.stdout) as { schema: string }).schema).toBe('box-bounty/refusal@1');
+    expect((JSON.parse(run.stdout) as { schema: string }).schema).toBe('box-bounty/refusal@2');
   }
   // With no command there is nothing to document: --json there is the usage error.
   const overview = spawnSync(process.execPath, [CLI_DIST, '--json'], { cwd: dir, encoding: 'utf8', env: process.env });

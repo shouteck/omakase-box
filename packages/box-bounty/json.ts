@@ -10,7 +10,7 @@
 // Every document is built from the same typed facts the text views read —
 // the record, the settings, the GitHub refresh — never by parsing the text.
 // Building one starts no process the text read would not start: the GitHub
-// refresh, the merged-solution scan and the once-only
+// refresh, the pull request listing and the once-only
 // notices all run for `omakase-box status` in its text form too, and the
 // repository's one `git config` read is shared through the command pins.
 // What a text view prints as a line — an owner's notice, a merge
@@ -148,7 +148,7 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
   const closed = (account?.closed ?? []).filter(entry => !records.some(held => held.id === entry.id));
   const paying = closedPayLines(closed.slice(0, 5).map(entry => entry.id));
   return {
-    schema: 'box-bounty/status@8',
+    schema: 'box-bounty/status@9',
     repository,
     acting: actingOn(repoRoot),
     // PF5: the board's address, and what it has not been told yet and why.
@@ -213,12 +213,12 @@ export function splitNext(message: string): { readonly message: string; readonly
   return at < 0 ? { message, next: null } : { message: message.slice(0, at), next: message.slice(at + '; next: '.length) };
 }
 
-/** `box-bounty/refusal@1`: what a refusal or a usage error is under --json. `refused` is the name the text view prints
+/** `box-bounty/refusal@2`: what a refusal or a usage error is under --json. `refused` is the name the text view prints
     (`<command> refused (<name>)`), or "usage" for a usage error (exit 2) and "failed" for an unexpected failure (exit 1);
     `usage` holds the usage lines of a usage error and is null otherwise. */
 export function refusalDocument(command: string, refused: string, message: string, exitCode: number, usage: readonly string[] | null = null): JsonObject {
   const split = splitNext(message);
-  return { schema: 'box-bounty/refusal@1', command, refused, message: split.message, next: split.next, exitCode, usage: usage === null ? null : [...usage] };
+  return { schema: 'box-bounty/refusal@2', command, refused, message: split.message, next: split.next, exitCode, usage: usage === null ? null : [...usage] };
 }
 
 // ---- BT61: one document per command ---------------------------------------

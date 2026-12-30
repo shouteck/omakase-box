@@ -19,7 +19,7 @@ Older issues can have no block. An issue's author can edit its body, so this is 
 
 Version 4 is the only version read; any other reads as invalid. `post` writes the block once and nothing rewrites it.
 The block says nothing about how the bounty stands: GitHub does. The poster's accept comment names the accepted
-solution, and with no accept comment exactly one solution merged into the bounty branch is it. The issue stays open
+solution. The issue stays open
 after an accept until the poster closes the bounty, so an open issue may already have an accepted solution and then
 takes no other. A closed issue says the poster is finished, not who was accepted.
 

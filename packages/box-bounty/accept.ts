@@ -1,4 +1,4 @@
-// BT105: `accept`. Accepting is final in the tool, as merging is. It names the one solution the owner pays for and leaves the issue, the
+// BT105: `accept`. Accepting is final in the tool. It names the one solution the owner pays for and leaves the issue, the
 // branch and the pull requests as they are (AC1): merging is a separate step, and `close` ends the bounty. The state is not kept on this computer: it is the poster's own comment on the issue, read each time.
 // What the comments and pull requests add up to is decided by decisions.ts, which the website uses too.
 import { requireBlock } from './rebuild.js';

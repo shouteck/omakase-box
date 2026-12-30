@@ -306,7 +306,7 @@ What it cannot see: a payment that fails, a Stripe or PayPal webhook that never 
 
 Kept as they were written. A board deployed since PF37 uses "Applying a migration" above, which names these files too.
 
-### Updating a board deployed before pay on merge
+### Updating a board deployed before automatic payment
 
 Once only, in this order, before deploying the new code. Skipping the first command breaks every refresh, because the new code writes columns the old database lacks.
 
@@ -360,9 +360,9 @@ node node_modules/wrangler/bin/wrangler.js d1 execute open-bounty-board --remote
 
 Then build and deploy as in step 4. Nobody is charged for anything new: the old repository switches and limits are read no more, and an owner with a saved card has bounties paid automatically only after they set the maximum on their page. The old tables and columns stay in the database.
 
-## Pay on merge (optional)
+## Automatic payment (optional)
 
-Without a Stripe key the board works as before: its pages say pay on merge is not set up, and solvers are paid by hand. Turning it on takes real payments, so only you can do it, and it is only ever your own Stripe account:
+Without a Stripe key the board works as before: its pages say automatic payment is not set up, and solvers are paid by hand. Turning it on takes real payments, so only you can do it, and it is only ever your own Stripe account:
 
 1. Finish your Stripe account's activation, and set up Connect so that merchants collect payments directly. A new platform has Accounts v1 off, and the board does not need it on.
 2. In Stripe's dashboard, under Developers, add a webhook endpoint at `<your board's address>/api/stripe/webhook`. Listen to events on connected accounts: `account.updated`, `account.application.deauthorized`, `payment_intent.succeeded`, `checkout.session.completed`, `charge.refunded`, `charge.dispute.created`, `charge.dispute.closed`.
@@ -390,7 +390,7 @@ Move to a restricted key if Stripe offers one with Write on Accounts v2. These a
 
 ## Paying through PayPal (optional)
 
-Without PayPal's keys the board works as before, and its pages say PayPal is not set up. Taking real payments is the owner's to turn on. The board holds nothing: the money goes straight to the account the merged author connected.
+Without PayPal's keys the board works as before, and its pages say PayPal is not set up. Taking real payments is the owner's to turn on. The board holds nothing: the money goes straight to the account the accepted solver connected.
 
 1. For a board that already has a database, run `migrations/pf13.sql` once, then `schema.sql`, before deploying this code.
 2. Open a PayPal Business account, and create a live REST app on PayPal's developer dashboard.

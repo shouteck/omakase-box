@@ -37,7 +37,7 @@ export type ChargeFacts = {
   on_at: string | null;
   /** `limit`: the poster's maximum for one bounty. Null: never set. */
   card: { payment_method: string; customer: string; limit: number | null } | null;
-  /** The account tied to the merged author's GitHub id. Never read from anything a solver wrote. */
+  /** The account tied to the accepted author's GitHub id. Never read from anything a solver wrote. */
   solver: { account_id: string; ready: boolean } | null;
   /** The owner has already said they paid, by hand. */
   recorded: boolean;

@@ -18,7 +18,7 @@ does not list the bounty or cannot be reached, it is the issue's.
 GitHub issues carry the [versioned public format](BOUNTY-FORMAT.md) for readers
 that use none of this tool's code. The block's reward is the amount the owner
 had set when the bounty was posted — at least $1, the least the tool posts — and the
-merged solution earns the whole reward. `status` compares the issue body's
+accepted solution earns the whole reward. `status` compares the issue body's
 block with the local record and reports absent, invalid, matching, or changed
 metadata. The issue block never overrides the record. Older issues without a
 block remain readable.
@@ -171,9 +171,9 @@ later without breaking `@1`.
 - `box-bounty/close@2`: `outcome`
 - `box-bounty/look@3`: `kind`, `files[].change`, `tooLarge.reason`
 - `box-bounty/post@2`: `outcome`
-- `box-bounty/refusal@1`: `refused`
+- `box-bounty/refusal@2`: `refused`
 - `box-bounty/setup@1`: `action`
-- `box-bounty/status@8`: `bounties[].board.kind`, `bounties[].board.payment`, `bounties[].github.lifecycle`, `bounties[].github.state`, `bounties[].github.unavailable.reason`, `bounties[].stage`, `bounties[].waiting.for`, `bounties[].waiting.reason`
+- `box-bounty/status@9`: `bounties[].board.kind`, `bounties[].board.payment`, `bounties[].github.lifecycle`, `bounties[].github.state`, `bounties[].github.unavailable.reason`, `bounties[].stage`, `bounties[].waiting.for`, `bounties[].waiting.reason`
 - `box-bounty/submit@1`: `outcome`
 - `box-bounty/take@2`: `outcome`
 
@@ -182,7 +182,7 @@ later without breaking `@1`.
 What the text view prints as lines — an acting-on notice, a merge
 recognised, an explanation — goes to standard error under
 `--json` for those four, unchanged; standard output carries the document alone. A refusal
-is one document, `box-bounty/refusal@1` (below), with the exit code it always had. `--full` adds
+is one document, `box-bounty/refusal@2` (below), with the exit code it always had. `--full` adds
 nothing to a document — it already carries the full facts.
 
 ### Every command, and a refusal, as data (BT61)
@@ -190,7 +190,7 @@ nothing to a document — it already carries the full facts.
 Since BT61 every command takes `--json` and prints exactly one document on standard output and nothing else there. Without `--json` not one
 character of any command's output changes (a snapshot test pins it). Exit codes are unchanged.
 
-**A refusal or a usage error is a document too**, `box-bounty/refusal@1`, with standard error empty:
+**A refusal or a usage error is a document too**, `box-bounty/refusal@2`, with standard error empty:
 `{schema, command, refused, message, next, exitCode, usage}`. `refused` is the name the text view prints
 (`<command> refused (<name>)`), `"usage"` for a usage error (exit 2) or `"failed"` for an unexpected failure (exit 1).
 `message` and `next` are split mechanically at the last `; next: ` every refusal carries (BT40), so a program reads the
@@ -219,7 +219,7 @@ quote, a newline, a control character, a bidi override and a forged-schema fragm
 text appears only under a listed field. A test (`bt61-agreement.test.ts`) maps every labelled line a mutating command prints
 (`next:`, `github:`, `reward:` ...) to a field the same document carries, and fails when one is missing.
 
-`status --json` (`status@8`) prints `{schema, repository, acting, board,
+`status --json` (`status@9`) prints `{schema, repository, acting, board,
 bounties, closed}` and each bounty carries `id, title, stage, createdAt,
 openedAt, lastActivityAt, baseCommit, reward, payment, board, owed_now,
 github, accepted, notAccepted, next, corrupt`.
@@ -228,7 +228,7 @@ from GitHub (with an id, that bounty, open or closed). `closed` lists the closed
 ones by `id, title, closedAt, issue, payment` from one listing, `payment` being
 the website's line while money is owed on one of the five most recent.
 `reward` is `null` when neither the website nor the issue states one.
-`payment` on a bounty is `{owed, solver}` on a merged bounty whose bound
+`payment` on a bounty is `{owed, solver}` on an accepted bounty whose bound
 reward is above $0, or `null`. A file that no longer reads is listed with
 `corrupt: true` and every fact `null`. `github`, when present, names the
 repository, branch, bound commit, issue number and URL, the issue's `state`
@@ -417,7 +417,7 @@ The tool does not pay, does not know whether payment was made, holds no money
 and does not protect the solver: posting a solution does not guarantee the
 reward, and payment — if any — is the owner's to make by hand.
 
-**Payment.** A merged bounty whose bound reward is above $0 owes it: `status <id>`
+**Payment.** An accepted bounty whose bound reward is above $0 owes it: `status <id>`
 shows the payment line and `status --json` carries `payment: {owed, solver}`. The
 tool records no payment; whether it was paid is the website's word where the board
 is on, and otherwise not known: `payment` is filled only when the website says it is owed. Nothing about it is posted to the issue, and the
@@ -430,16 +430,16 @@ a website the tool does two things and needs no account or credential for any
 of them:
 
 - **`status` says what the board shows.** For open posted bounties and the
-  five most recently merged rewarded ones, `status` reads
+  five most recently accepted rewarded ones, `status` reads
   `/bounties/<id>.json` (all of a command's listed bounties in one batch under
   one deadline, for their rewards; the payment facts of at most five of them a
   command, stalest first, kept five minutes) and prints one line each: `board: listed (…) · <page>`, `board:
   not listed yet`, `Not listed: above your maximum per bounty. Change it: omakasebox.dev/me` (the website names this
   bounty's issue as over the owner's maximum; no `next:` then says to wait for a solution, and `--json` `next` is null
   while no pull request is there), or `board: not reachable (<reason>); next: any command when
-  online`; for a merged one, the payment line. `status --json` carries the
+  online`; for an accepted one, the payment line. `status --json` carries the
   board's facts under each bounty's `board` and who pays as
-  `owed_now.way` (`automatic`, `owner`, `choose`, `paid` or `unknown`), and the document's `board` names the address.
+  `owed_now.way` (`automatic`, `owner`, `paid` or `unknown`), and the document's `board` names the address.
 - **The payment line reads the board once.** When a rewarded bounty has an
   accepted solution, the tool reads the bounty (`/bounties/<id>.json`) to tell whether the
   board charges the owner's saved method. It reads nothing of the solver.
@@ -541,40 +541,29 @@ flags, and the sentence that nothing was run.
 a fact — a GitHub-shaped login, nothing more. Accepting is a decision, not a consequence — `accept` is always the agent's
 call.
 
-Merges are read from GitHub. A pull request into the bounty branch, not the
-poster's own, that GitHub marks merged with a merge commit other than its head
-is a solution; one whose merge commit is the head was not merged by anyone (its
-commits were pushed by hand) and counts only when the poster accepts it; one
-whose head the commit the issue names already contains is not named as maybe merged. With one solution merged
-and no accept comment, the bounty is accepted: `status` shows it and writes
-nothing, and `accept` or `close` sends the accept comment; `close` then closes the issue.
-Accepting another is then `already-accepted`. Two or more merged and none accepted chooses nobody:
-`close` refuses `merged-unchosen` until `accept` names one. The poster's accept
-comments are read in order, unedited ones only: the first accept that is not
-ignored stands. Accepting is final, as merging is. The poster's
-comment asks for the acceptance; the website's record of it is final. One case
-changes the record: after the payment for it is refunded in full, and before any
-other payment or a solver's "I got paid", a later accept naming another solution
-takes its place, unless the recorded one is merged. An accept is ignored
-when it names no solution (a pull request into the bounty branch, not the
-poster's own), or when at its time another solution had merged and the named one
-had not. A standing accept decides over merges; the commit it names is kept and
-decides nothing. The tool and the website decide this with one module
-(`box-bounty/decisions.ts`). If GitHub cannot be read, `accept` and `close`
-write nothing and refuse by the reason.
+A pull request into the bounty branch, not the poster's own, is a solution, open or merged. Merging, on GitHub or with
+Git, is the poster's own work with the code and decides nothing: `status` lists a merged solution that is not accepted
+like any other that waits for the choice, says it is merged, and names `accept` as its next step. One closed without a
+merge cannot be accepted. The poster's accept comments are read in order, unedited ones only: the first accept that is
+not ignored stands. Accepting is final. The poster's comment asks for the acceptance; the website's record of it is
+final. One case changes the record: after the payment for it is refunded in full, and before any other payment or a
+solver's "I got paid", a later accept naming another solution takes its place. An accept is ignored when it names no
+solution (a pull request into the bounty branch, not the poster's own). The commit it names is kept and decides nothing.
+The tool and the website decide this with one module (`box-bounty/decisions.ts`). If GitHub cannot be read, `accept` and
+`close` write nothing and refuse by the reason.
 
-A bounty is open while its issue is open and nothing is accepted, accepted when the accept comment stands
-or one solution was merged, and closed when its issue is closed. An accepted bounty whose issue is still open stays in
+A bounty is open while its issue is open and nothing is accepted, accepted when the accept comment stands,
+and closed when its issue is closed. An accepted bounty whose issue is still open stays in
 the `status` list with its accepted and payment lines, and its next step is `close <id>`. A bounty closed with nothing
-accepted can still be accepted, so work pushed by hand
-and then closed over can still be paid. Every copy of the project reads the same
+accepted can still be accepted, so a solution merged
+before the bounty was closed can still be accepted and paid. Every copy of the project reads the same
 record: the website's accepted solution where it has one, and else the issue,
 its pull requests and the poster's comments.
 
 ### Finishing the branch
 
 `close` ends the bounty: the poster is finished. It closes the issue and removes the bounty branch. It works after an
-accept, after a merge on GitHub, or with nothing accepted, when nothing is owed. It never waits for a payment and never
+accept or with nothing accepted, when nothing is owed. It never waits for a payment and never
 changes what is owed. With a solution accepted it records the acceptance as `accept` does if that is still needed, closes
 the issue, then handles the branch; a stop in between is finished by running `close` again. Its first line is
 `Closed: <id>.`, or `Closed already: <id>.` when the issue was already closed. When the pull request is open and not marked merged, the accepted commit is in `HEAD` or the main
@@ -638,7 +627,7 @@ the text with `\r\n` read as `\n`, trimmed, and exactly equal.
   Another reward refuses `already-open`: `<id> is already open for $<n>`, then
   ` with 2 solutions waiting` for its open pull requests (left out when it cannot
   be read), and `next: to change the reward, run omakase-box close <id>, then post
-  again`. With an accepted or merged solution, whatever the reward, it refuses
+  again`. With an accepted solution, whatever the reward, it refuses
   `already-open`: `<id> has an accepted solution and is not closed yet`, `next:
   omakase-box close <id>, then post again`. A closed issue does not count. If the
   list cannot be read, nothing is posted.

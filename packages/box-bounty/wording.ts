@@ -12,7 +12,7 @@ import { HOW_TO } from './how-to.js';
 
 // How to choose a reward (0.4.1, poster friction 8): a basis, never an amount — the tool never suggests a figure; the agent or the owner names it (BT103).
 export const PRICING_BASIS = 'about what you would pay a person for the time a capable solver needs to understand, change and test the work';
-export const PRICING_LINE = `how to choose a reward: ${PRICING_BASIS}. Only the solution you accept or merge is paid, so a solver weighs the reward against that time and the other attempts; one below what the work is worth may draw none. Each bounty names its own reward; a posted bounty keeps it.`;
+export const PRICING_LINE = `how to choose a reward: ${PRICING_BASIS}. Only the solution you accept is paid, so a solver weighs the reward against that time and the other attempts; one below what the work is worth may draw none. Each bounty names its own reward; a posted bounty keeps it.`;
 
 // What `omakase-box setup` installs and writes (PF16). The npm name replaces the address once the owner publishes.
 export const INSTALL_SPEC = 'omakase-box';
