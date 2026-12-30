@@ -19,9 +19,6 @@ const EXPECTED = [
   'github-write packages/box-bounty/attempt.ts openPullRequest', // BT115: submit opens the one pull request
   'board-send packages/box-bounty/board.ts tellAccepted', // the tool tells the website about an accept, and only that
   'git-push packages/box-bounty/attempt.ts pushBranch', // BT115: submit pushes the solver's branch, never forced
-  // GraphQL queries: they pass a payload but only read; listed so the set-aside is visible
-  'graphql-read packages/box-bounty/github-bounty.ts askEdits', // BT118: the same question for all listed issues at once
-  'graphql-read packages/box-bounty/github-bounty.ts editedByOther'
 ].sort();
 
 describe('BT82: the exits', () => {

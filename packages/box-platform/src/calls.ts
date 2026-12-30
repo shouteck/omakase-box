@@ -35,7 +35,7 @@ const FRESHNESS = {
 const entryFields = (posterSays: Schema): Record<string, Schema> => ({
   id: text(),
   poster_says: posterSays,
-  reward: object({ amount: whole(), currency: text(), issue_amount: whole('Only when the issue now states another reward than the one first listed. Nothing is paid automatically while they differ.') }, ['issue_amount']),
+  reward: object({ amount: whole('The reward the bounty was first listed with. Editing the issue does not change it.'), currency: text() }),
   automatic_payment: flag('True when the poster has automatic payment on and it covers this reward. Not a promise.'),
   poster: text(),
   repository: object({ name: text(), language: textOrNull(), url: text() }),

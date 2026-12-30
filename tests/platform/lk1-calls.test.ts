@@ -56,7 +56,7 @@ beforeAll(async () => {
   );
   await refreshUntilDone(r);
   await recordByHand(r.env.DB, ids.paid, 'solver-71', at(-1), 25);
-  // A provider's record, and a reward the issue has since changed: the fields only they bring.
+  // A provider's record, for the fields only it brings, and an issue whose reward was edited after it was listed.
   await r.env.DB.prepare(`INSERT INTO charges (bounty_id, state, pull_number, solver, account_id, amount, payment_method, at) VALUES (?, 'declined', 41, 'solver-41', 'acct_1', 25, 'pm_1', ?)`).bind(ids.merged, NOW).run();
   r.standin.issues[1]!.amount = 30;
   r.clock.at += 20 * MINUTE;
@@ -133,7 +133,7 @@ describe('real answers', () => {
   it('covers the states and the parts that come and go', async () => {
     const read = async (name: keyof typeof ids) => (await (await ask(`/bounties/${ids[name]}.json`)).json() as any).bounty;
     for (const name of ['open', 'accepted', 'merged', 'two', 'closed'] as const) expect((await read(name)).state).toBe(states.find(([key]) => key === name)![1]);
-    expect((await read('waiting')).reward.issue_amount).toBe(30);
+    expect((await read('waiting')).reward).toEqual({ amount: 25, currency: 'USD' });
     expect((await read('accepted')).accepted).not.toBeNull();
     expect((await read('merged')).payment.charge).not.toBeNull();
     expect((await read('paid')).payment.recorded_paid).not.toBeNull();

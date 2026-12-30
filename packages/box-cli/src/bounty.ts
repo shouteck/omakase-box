@@ -287,9 +287,9 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       const acceptRoot = resolveRepoRoot(repoPath(parsed), subcommand);
       if (id === undefined || n === undefined || commit === undefined || extra.length > 0) usageError('omakase-box accept <id> <n> <commit> [--repo <path>]');
       sayActingOn(acceptRoot);
-      const result = acceptBounty(acceptRoot, id, Number(n), commit, { ...(parsed.values['--reward'] === undefined ? {} : { reward: parsed.values['--reward'] }) });
+      const result = acceptBounty(acceptRoot, id, Number(n), commit);
       for (const line of result.lines) say(line);
-      if (jsonRequested) printDocument(acceptDocument({ id, n: result.n, commit: result.commit, solver: result.solver, posted: result.posted, amount: result.amount ?? null, recorded: result.recorded }, result.lines, notices));
+      if (jsonRequested) printDocument(acceptDocument({ id, n: result.n, commit: result.commit, solver: result.solver, posted: result.posted, amount: result.amount, recorded: result.recorded }, result.lines, notices));
     } else if (subcommand === 'close') {
       const parsed = parse('close');
       const [id, ...extraIds] = commandIds(parsed);

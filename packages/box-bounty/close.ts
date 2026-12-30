@@ -4,7 +4,7 @@
 import { acceptanceFor, acceptedLines, checkAccept, mergedOf, recordAcceptance, setIssueState, standingAccept } from './accept.js';
 import { checkSolutionTree } from './collect.js';
 import { BountyRefused } from './errors.js';
-import { boundAmount } from './format.js';
+import { rewardOf } from './board.js';
 import { api, apiOnce, invalid, isObject, recoverIssue, remoteBranchSha, remoteGit, signedAccount } from './gh.js';
 import { gitOutcome } from './git.js';
 import { mainBranch, notYours } from './github-bounty.js';
@@ -98,17 +98,17 @@ export interface AcceptResult {
   readonly commit: string;
   readonly solver: string;
   readonly posted: boolean;
-  readonly amount: number | undefined;
+  readonly amount: number;
   readonly recorded: boolean | null;
   readonly lines: readonly string[];
 }
 
 /** Records the acceptance. Never touches a branch. */
-export function acceptBounty(root: string, id: string, n: number, commit: string, options: { readonly reward?: string } = {}): AcceptResult {
-  const { record, solver, pending } = checkAccept(root, id, n, commit, options.reward);
+export function acceptBounty(root: string, id: string, n: number, commit: string): AcceptResult {
+  const { record, solver, pending } = checkAccept(root, id, n, commit);
   const { posted, website } = recordAcceptance(root, id, pending);
   return {
-    n, commit: pending.head, solver, posted, amount: boundAmount(record), recorded: website.recorded,
+    n, commit: pending.head, solver, posted, amount: rewardOf(record), recorded: website.recorded,
     lines: [...acceptedLines(record, n, solver, website), `next: omakase-box close ${id}`]
   };
 }

@@ -66,16 +66,15 @@ describe('BT117: two copies of one project', { timeout: 180000 }, () => {
     });
   }, solver));
 
-  it('a reward another account edited refuses a merge without --reward on the copy that posted it', () => postedFixture(world => {
+  it('a reward another account edited holds nothing: accept on the copy that posted it is written', () => postedFixture(world => {
     const issue = world.state().issues[0]!;
     const read = readFormat(issue.body);
     if (read.kind !== 'present') throw new Error('the fixture issue has no format block');
     const body = issue.body.slice(0, read.start) + renderFormat({ ...read.value, reward: { amount: 25, currency: 'USD' } });
     world.update({ issues: [{ ...issue, body, editedBy: ['collaborator'] }] });
     const head = git(world.repo, ['rev-parse', 'HEAD']);
-    refused(() => acceptOnly(world.repo, world.id, 1, { commit: headOfPull(world, 1)! }), 'reward-edited');
+    expect(acceptOnly(world.repo, world.id, 1, { commit: headOfPull(world, 1)! }).posted).toBe(true);
     expect(git(world.repo, ['rev-parse', 'HEAD'])).toBe(head);
-    expect(world.state().comments).toEqual([]);
   }, { ...solver, reward: 5 }));
 });
 

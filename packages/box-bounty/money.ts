@@ -5,12 +5,6 @@
 import { BountyRefused } from './errors.js';
 import { MINIMUM_REWARD_USD } from './format.js';
 
-// The whole-dollar check for an amount at or above 0 (`accept --reward`), named by its flag when it is not.
-export function wholeDollars(flag: string, value: string): number {
-  if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))) throw new BountyRefused('reward-amount-invalid', `${flag} "${value}" is not a whole dollar amount at or above 0; nothing changed; next: pass a whole dollar amount at or above 0`);
-  return Number(value);
-}
-
 // The reward a bounty names (BT60): no bounty is posted without one. The tool never suggests an amount: the minimum is a
 // rule, and what to set is the owner's word.
 export function namedReward(value: string | undefined): number {

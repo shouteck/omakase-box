@@ -65,14 +65,6 @@ describe('BT119 — accept refuses before it writes, and finishes the branch', {
     expect(comments(g)).toHaveLength(1);
   }));
 
-  it('a reward another account may have edited: nothing is accepted until the amount is stated', () => fixture(g => {
-    const sha = g.pr('solver');
-    g.update({ issues: g.state().issues.map(entry => ({ ...entry, editedBy: ['stranger'] })) });
-    expect(() => acceptBounty(g.repo, g.id, 1, sha)).toThrow(/--reward/);
-    expect(comments(g)).toEqual([]);
-    expect(issue(g).state).toBe('open');
-  }, 'Repair app', undefined, 5));
-
   it('the branch stays while the accepted pull request is not marked merged', () => fixture(g => {
     const sha = g.pr('solver');
     g.update({ markDelay: 1000 });

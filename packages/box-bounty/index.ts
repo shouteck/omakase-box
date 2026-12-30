@@ -74,7 +74,8 @@ export type { BountyTask, DiscoveredBounty, DiscoverResult } from './solving.js'
 export { loadTaken } from './take.js';
 export { attemptStatus, submittedStatus, submitTaken, submitTakenResult, takenOverview } from './attempt.js';
 export type { Taken, TakeResult } from './take.js';
-export { paymentOf, paymentLine } from './pay.js';
+export { paymentLine } from './pay.js';
+export { paymentOf } from './board.js';
 export { GIT_LEAST } from './git.js';
 export { GH_LEAST } from './gh.js';
 export { metaGet, metaSet } from './board.js';

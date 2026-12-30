@@ -381,7 +381,6 @@ describe('what is owed stays', () => {
   });
 
   it.each([
-    ['the reward lowered under the minimum', issue({ amount: 1 })],
     ['the block removed', issue({ rawBody: 'no block any more' })]
   ])('%s: the page stays with the locked reward, and nothing is charged by itself', async (_name, edited) => {
     await ownerOn();
@@ -395,6 +394,19 @@ describe('what is owed stays', () => {
     expect(await bountyRow()).toMatchObject({ gone_at: null, amount: 45, title: 'Secret title words' });
     await settleCharges(env);
     expect(s.charged(account)).toHaveLength(0);
+  });
+
+  it('the reward lowered in the issue: the page stays with the locked reward, which is charged, once', async () => {
+    await ownerOn();
+    const account = await solverReady();
+    await merged();
+    Object.assign(r.env, { ALLOW_ZERO_FOR_TESTING: '0' });
+    r.standin.issues = [issue({ amount: 0 })];
+    await env.DB.prepare(`UPDATE bounties SET issue_state = 'open' WHERE id = ?`).bind(ID).run();
+    await nextRead();
+    expect(await bountyRow()).toMatchObject({ gone_at: null, amount: 45, title: 'Secret title words' });
+    await settleCharges(env);
+    expect(s.charged(account)).toMatchObject([{ amount: 4500 }]);
   });
 
   it('nothing merged or accepted: removed as before', async () => {

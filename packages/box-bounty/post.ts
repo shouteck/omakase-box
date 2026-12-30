@@ -7,7 +7,7 @@ import { mergedSolutions } from './merged-solutions.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { basename, isAbsolute, relative, resolve } from 'node:path';
-import { boardAddress } from './board.js';
+import { boardAddress, listedReward, rewardOf } from './board.js';
 import { BountyRefused } from './errors.js';
 import { canonicalFolder } from './folder.js';
 import { formatFor, readFormat } from './format.js';
@@ -112,8 +112,9 @@ function unfinishedPost(request: Request): BountyRecord | undefined {
   const held = listRecords(request.root).flatMap(entry => entry.record ?? []).filter(record => record.stage === 'posting'
     && record.github.repository === request.repository && record.github.account === request.account
     && record.content !== undefined && sameTask(record.content.task.text) === sameTask(request.task.text)).at(-1);
-  if (held !== undefined && held.reward?.amount !== request.reward) {
-    invalid('post-unfinished', `This task has an unfinished post for $${held.reward?.amount}; nothing was posted; next: omakase-box post --task <file> --reward ${held.reward?.amount}, or omakase-box close ${held.id}`);
+  const amount = held === undefined ? request.reward : rewardOf(held);
+  if (held !== undefined && amount !== request.reward) {
+    invalid('post-unfinished', `This task has an unfinished post for $${amount}; nothing was posted; next: omakase-box post --task <file> --reward ${amount}, or omakase-box close ${held.id}`);
   }
   return held;
 }
@@ -121,7 +122,7 @@ function unfinishedPost(request: Request): BountyRecord | undefined {
 export interface OpenBounty {
   readonly id: string;
   readonly issue: { readonly number: number; readonly url: string };
-  /** Null when its format block cannot be read. */
+  /** The website's where it lists the bounty, else the issue's; null when neither states one. */
   readonly reward: number | null;
   readonly commit: string | null;
 }
@@ -137,7 +138,8 @@ function openBounty(request: Request): OpenBounty | undefined {
     const format = readFormat(entry['body']);
     return [{ id, issue: issueNumber(entry, request.repository), reward: format.kind === 'present' ? format.value.reward.amount : null, commit: format.kind === 'present' ? format.value.workCommit : null }];
   });
-  return open.sort((a, b) => b.issue.number - a.issue.number)[0];
+  const found = open.sort((a, b) => b.issue.number - a.issue.number)[0];
+  return found === undefined ? undefined : { ...found, reward: listedReward(found.id, request.repository, found.issue.number) ?? found.reward };
 }
 
 /** Whether the open bounty has an accepted or merged solution. What cannot be read is no. */

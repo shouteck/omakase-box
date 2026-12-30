@@ -1,7 +1,7 @@
 // Everything that knows who is asking: sign-in, sessions, methods, and the one
 // answer that may carry an owner-only method. The feed and MCP never come here.
 import { isMaximum, MAXIMUM_WORDS, setMaximum, setupOf, turnOff, turnOn } from './automatic.js';
-import { authenticationPage, openPayPage, payOffer, readPayPage, rewardWords, setStripeReady } from './charge.js';
+import { authenticationPage, openPayPage, payOffer, readPayPage, setStripeReady } from './charge.js';
 import { payFromSavedCard } from './saved-card.js';
 import type { Env } from './github.js';
 import { finishOrder, openPayPalPage, paypalOffer } from './paypal-pay.js';
@@ -16,7 +16,7 @@ import { freePage } from './free-page.js';
 import { dueNeeds } from './needs.js';
 import { FROM_LISTED, readBounty, stateOf } from './query.js';
 import { LOGIN } from './refresh.js';
-import { GONE_TITLE, isGone, REWARD_CHANGED, rewardFact, SOLUTION } from './store.js';
+import { GONE_TITLE, isGone, SOLUTION } from './store.js';
 import { ownerOnlyAllowed, payeeOf, payeePull, roleOf, same } from './visibility.js';
 
 const SESSION_COOKIE = '__Host-board_session';
@@ -283,7 +283,7 @@ async function debtsOf(env: Env, login: string, now: number) {
 const OWN_MAX = 200;
 // A charge that failed on the card: the owner's card, so the owner's to fix. Said in red on their page.
 const CARD_FAILED = new Set(['declined', 'stripe-refused', 'owner-must-authenticate']);
-type OwnRow = { id: string; title: string; repository: string; issue_number: number; issue_state: string; amount: number; changed: number | null; created_at: string; solutions: number };
+type OwnRow = { id: string; title: string; repository: string; issue_number: number; issue_state: string; amount: number; created_at: string; solutions: number };
 
 /** How a recorded payment was initiated, separately from its provider. */
 const paidBy = (source: string, origin: string | null | undefined): string => {
@@ -297,7 +297,7 @@ const paidBy = (source: string, origin: string | null | undefined): string => {
  * pay on merge pays goes from merged to paid, and is due only when the charge did not go through. Listed repositories only.
  */
 async function bountiesOf(env: Env, viewer: Viewer, now: number) {
-  const read = (await env.DB.prepare(`SELECT b.id, b.title, b.repository, b.issue_number, b.issue_state, b.amount, ${REWARD_CHANGED} AS changed, b.created_at,
+  const read = (await env.DB.prepare(`SELECT b.id, b.title, b.repository, b.issue_number, b.issue_state, b.amount, b.created_at,
       (SELECT COUNT(*) FROM pull_requests p WHERE p.bounty_id = b.id AND ${SOLUTION}) AS solutions
     ${FROM_LISTED} WHERE b.poster_id = ? ORDER BY b.created_at DESC, b.id LIMIT ?`).bind(viewer.github_id, OWN_MAX + 1).all<OwnRow>()).results;
   // The private rule at render, once per repository: one gone private leaves with all its bounties, as the debts do.
@@ -320,7 +320,7 @@ async function bountiesOf(env: Env, viewer: Viewer, now: number) {
     const payment = paymentOf(input);
     const charge = payment.charge !== null && payment.charge.state !== 'looked' ? payment.charge : null;
     if (payment.state === 'owed' || payment.state === 'owner-decides') {
-      const note = (row.changed === null ? null : `${rewardWords(row.amount, row.changed)} You choose which to pay.`) ?? (charge?.state === 'refunded' ? null : charge?.words) ?? (payment.state === 'owner-decides' ? 'More than one solution was merged. You choose whom to pay.' : null);
+      const note = (charge?.state === 'refunded' ? null : charge?.words) ?? (payment.state === 'owner-decides' ? 'More than one solution was merged. You choose whom to pay.' : null);
       return { ...base, stage: 'due', merged: payment.owed!.to, merged_one_of: payment.owed!.to === null ? (payment.owed as { to_one_of?: readonly string[] }).to_one_of ?? [] : undefined, note, card_failed: charge !== null && CARD_FAILED.has(charge.state) };
     }
     if (payment.state === 'recorded' || payment.state === 'confirmed') {
@@ -485,7 +485,6 @@ async function paymentView(env: Env, id: string, viewer: Viewer | null, now: num
     // PF31b: only a payment the owner recorded by hand asks the solver; Stripe's or PayPal's word is the record itself.
     can_answer: role === 'payee' && (facts.record === null ? paymentOf(input).owed !== null : !byProvider(facts.record)),
     amount: facts.amount,
-    reward_changed: await rewardFact(env.DB, id, facts.amount),
     can_authenticate: role === 'owner' && input.charge?.provider !== 'paypal' && input.charge?.state === 'owner-must-authenticate' && facts.record === null && !onWay,
     needs: needs?.need ?? null, declined_by: needs?.declined_by ?? null,
     ...offered, card

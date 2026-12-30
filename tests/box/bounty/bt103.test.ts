@@ -38,7 +38,6 @@ const refusalOf = (action: () => unknown): BountyRefused => {
 };
 
 describe('BT103: the reward a bounty states', () => {
-  // @guards D4
   it('3. bad amounts are refused by name and write nothing', () => unpostedFixture(world => {
     rewardNext(10);
     const before = draftIds(world);

@@ -3,11 +3,10 @@
 // What the comments and pull requests add up to is decided by decisions.ts, which the website uses too.
 import { requireBlock } from './rebuild.js';
 import { BountyRefused } from './errors.js';
-import { boardAddress, readBountyDetail, tellAccepted, websiteDisputed, websiteRecord, type Told, type WebsiteRecord } from './board.js';
+import { boardAddress, readBountyDetail, rewardOf, tellAccepted, websiteDisputed, websiteRecord, type Told, type WebsiteRecord } from './board.js';
 import { acceptText, answerOf, decisionOf, samePerson, type Account, type Answer, type Decision } from './decisions.js';
-import { boundAmount } from './format.js';
 import { api, invalid, isObject, login, pagesOnce, readOnlyApi, signedAccount } from './gh.js';
-import { checkedPaying, paymentLine, requireStatedReward, type Paying } from './pay.js';
+import { checkedPaying, paymentLine, type Paying } from './pay.js';
 import { solverPayee } from './untrusted.js';
 import { bountyPulls, mergedSolutions, mergedWords, posterOf, pullFacts, type MergedSolution } from './merged-solutions.js';
 import { loadRecord, type Acceptance, type BountyRecord } from './record.js';
@@ -137,8 +136,7 @@ export interface Website { readonly recorded: boolean | null; readonly told?: To
  */
 export function acceptedLines(record: BountyRecord, n: number, solver: string, website: Website = { recorded: null }): string[] {
   const id = record.id;
-  const amount = boundAmount(record);
-  const paid = amount !== undefined && amount > 0;
+  const amount = rewardOf(record);
   const board = boardAddress();
   const { told } = website;
   const lines = [`Accepted: #${n} by ${solverPayee(solver)}.`];
@@ -146,7 +144,7 @@ export function acceptedLines(record: BountyRecord, n: number, solver: string, w
   if (held !== null && held.number !== n) return [...lines, `The website has #${held.number} as accepted.`];
   const pending = told?.listed === true && held === null;
   if (pending) lines.push('The website has not recorded it yet; it will follow by itself.');
-  if (!paid) return lines;
+  if (amount <= 0) return lines;
   if (board === '') return [...lines, paymentLine(id, amount, solver, undefined)];
   const paying: Paying = pending ? { way: 'unknown', board }
     : told?.listed === true && told.detail !== null ? payingFrom(told.detail, id, n, solver, board)
@@ -236,15 +234,14 @@ function tell(id: string, { repository, number, n }: PendingAcceptance, comment:
 
 /**
  * Every refusal of `accept`, before anything changes. The poster's account, a readable block,
- * this bounty's pull request at its present commit, a stated reward where needed, and no other solution accepted. A closed
- * bounty with nothing accepted can still be accepted.
+ * this bounty's pull request at its present commit, and no other solution accepted. A closed bounty with nothing accepted can
+ * still be accepted.
  */
-export function checkAccept(root: string, id: string, n: number, commit: string, reward: string | undefined): { record: BountyRecord; solver: string; pending: PendingAcceptance } {
+export function checkAccept(root: string, id: string, n: number, commit: string): { record: BountyRecord; solver: string; pending: PendingAcceptance } {
   const { record, repository, number, poster, branch } = postedRecord(root, id);
   requireBlock(id, record.github);
   if (signedAccount(root) !== poster) throw new BountyRefused('accept-not-yours', `${id} was posted by ${poster}; nothing was sent; next: sign in as ${poster}`);
   const { head, solver } = readSolution(root, id, record, repository, n, commit);
-  requireStatedReward(record, reward, `omakase-box accept ${id} ${n} ${commit}`);
   const place = placeOf(record);
   const recorded = recordedFor(place);
   let standing = standingOn(root, place, recorded);
@@ -281,7 +278,7 @@ export function mergeMeaningLine(root: string, record: BountyRecord, attempt: { 
   }
   if (record.github.issue !== null && closedUnmerged(root, record.github.repository, record.github.branch, attempt.n)
     && issueStateOf(root, record.github.repository, record.github.issue.number) === 'closed') return '';
-  const amount = boundAmount(record) ?? 0;
+  const amount = rewardOf(record);
   const owed = amount > 0 ? ` (you then owe ${solverPayee(attempt.author ?? null)} $${amount})` : '';
   return `next: omakase-box accept ${record.id} ${attempt.n} ${attempt.commit.slice(0, 7)}${owed}`;
 }

@@ -74,7 +74,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Job.** For the agent (or owner): accept the chosen solution, or end the bounty. Merging is Git's job.
 
-**Commands and options.** `omakase-box accept <id> <n> <commit> [--reward]` (`close.ts` `acceptBounty`, `accept.ts`), `omakase-box close [<id>]` (`close.ts` `closeBounty`), the merge rule (`merged-solutions.ts`), the branch rule (`close.ts` `finishBranch`, `close` only).
+**Commands and options.** `omakase-box accept <id> <n> <commit>` (`close.ts` `acceptBounty`, `accept.ts`), `omakase-box close [<id>]` (`close.ts` `closeBounty`), the merge rule (`merged-solutions.ts`), the branch rule (`close.ts` `finishBranch`, `close` only).
 
 **Inputs and outputs.** Reads the issue, the poster's comments, the pull requests, the branch and the current checkout. Writes the accept comment (the only comment `accept` or `close` writes), the issue's open or closed state, and, `close` only, the bounty branch.
 
@@ -82,7 +82,6 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Guarantees.**
 - D3. Merges are read from GitHub (`merged-solutions.ts`; `bt117-merged.test.ts`, `bt116.test.ts`): a merged pull request into the bounty branch whose merge commit is not its head is a solution; one whose merge commit is the head counts only when the poster accepts it; a head the commit the issue names contains and the poster's own pull request are never solutions. A read GitHub does not answer writes nothing and refuses by name.
-- D4. A reward another account edited is not accepted on the record's word: `accept` refuses `reward-edited` until `--reward` states the amount it shows (`accept.ts` `checkAccept`; `bt102.test.ts`, `bt103.test.ts`) — hard stop 3.
 - D5. `accept` records the choice and leaves the issue, the branch and the pull requests alone; `close` closes the issue, then handles the branch, and a second run finishes a stop between the two. Neither waits for a payment or changes what is owed (`accept.ts` `recordAcceptance`, `close.ts` `closeBounty`; `ac1.test.ts`).
 - D6. `close` pushes to the bounty branch only an accepted commit the poster merged (in `HEAD` or the main branch) that contains its tip, never forced, while the pull request is open, and then keeps the branch until it is marked merged. In every other case it pushes nothing, and removes the branch only when its tip is the commit the issue names or an ancestor of it, or is in `HEAD`, the main branch or GitHub's default branch, on condition the tip is still the one checked (`close.ts` `finishBranch`; `pc1.test.ts`, `bt51.test.ts`, `ap1-accept.test.ts`).
 - D7. `accept` changes nothing in the poster's checkout (no merge; the working tree, index, `HEAD` and branch as they were) and touches no branch on GitHub (`close.ts` `acceptBounty`; `ap1-accept.test.ts`, `pc1.test.ts`).
@@ -104,7 +103,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Guarantees.**
 - PY1. There is no usual reward (BT110). Each bounty names its own reward with `post --reward` and no other money flag exists (`args.ts` `reward-agent-set`; `bt103.test.ts`).
-- PY2. The bound amount is the one the issue states (`boundAmount` reads the block in `record.github.body`; `bt11.test.ts`).
+- PY2. A bounty has one reward: the amount the website read when it first listed it. Editing the issue afterwards changes nothing that is shown, owed, charged or accepted; to offer another reward the poster closes the bounty and posts again. A repository that stops being public has left the site, so a bounty listed after it is public again is a new listing. Until the website lists a bounty, or when it cannot be reached, the tool states the amount in the issue (`board.ts` `rewardOf`, `refresh.ts`, `charge.ts`; `rw1.test.ts` in `tests/box/bounty` and `tests/platform`).
 - PY3. A post states the reward named on the command, and never less than the minimum; with none it is refused by name and changes nothing (`money.ts` `namedReward`; `bt103.test.ts`).
 - PY4. Only the accepted solution earns the reward; a payment line names that pull request's author.
 - PY5. The tool never moves money: no transfer, no link opened. Nothing about payment is read from a solver's text (`bt11b.test.ts`).
@@ -129,7 +128,6 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 - M7. A file that does not read as a record is a named corrupt fact (`record.ts` `asRecord`); a stopped post written by an earlier version still finishes (`bt119.test.ts`).
 - M8. The issue's format block is written once, by `post`, and never rewritten.
 - M13. A bounty this copy has no record of is rebuilt from its GitHub issue only when the account signed in here opened it, it names this repository and `box-bounty/<id>`; anything else records nothing. The commit the issue names is fetched with the branch when this copy lacks it, as a try (`github-bounty.ts` `checkBounty`; `bt102.test.ts`).
-- M14. `accept` refuses `reward-edited` when another account may have edited the issue or reward, until `--reward` states the amount it shows (`pay.ts` `rewardDoubts`, `accept.ts` `checkAccept`; `bt102.test.ts`) — hard stop 3. A usual reward on this machine that differs from the issue is no reason to wait (BT103).
 - M15. A closed issue with nothing accepted is `closed`, and an open issue says nothing of whether a solution is accepted; no comment or block says otherwise, and `accept` still works on it with every other check (`rebuild.ts`, `accept.ts`; `bt102.test.ts`).
 - M17. Running `accept` or `close` again posts no second accept comment (`accept.ts` `recordAcceptance`; `bt102.test.ts`).
 

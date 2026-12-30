@@ -3,13 +3,13 @@
 //
 // Anyone can open an issue and copy the marker and the format block into it, so a bounty is refused unless its issue was
 // opened by the account now signed in. `look` compares a solution from where the work left the bounty branch. What GitHub is never
-// trusted for: the owner's permission (this machine's settings decide), a solution (each pull request is collected through
-// `answerGitHub`, with every check), and a reward another account may have touched (`editedByOther`: the owner confirms).
+// trusted for: the owner's permission (this machine's settings decide) and a solution (each pull request is collected through
+// `answerGitHub`, with every check).
 
 import { BountyRefused } from './errors.js';
 import { readFormat } from './format.js';
 import { api,invalid,isObject,pages,remoteBranchSha,signedAccount } from './gh.js';
-import { atCommandStart, gitOutcome } from './git.js';
+import { gitOutcome } from './git.js';
 import { bountyIssueTitle } from './issue.js';
 import { githubRemotes } from './repository.js';
 import { requireRepository } from './repository.js';
@@ -31,8 +31,6 @@ export interface GitHubBounty {
   readonly postedAt: string;
   /** Null when no block states it. */
   readonly reward: number | null;
-  /** An account other than the poster's edited the issue, or may have. */
-  readonly editedByOther: boolean;
   readonly issue: { readonly number: number; readonly url: string; readonly title: string; readonly body: string; readonly state: 'open' | 'closed'; readonly comments: number | null };
 }
 
@@ -45,49 +43,6 @@ export function mainBranch(root: string, repository: string): { readonly name: s
     if (refs.length > 0) return { name, refs };
   }
   return null;
-}
-
-const EDITS = 'userContentEdits(first:100){nodes{editor{login}} pageInfo{hasNextPage}}';
-const unreadHistory = (): BountyRefused => new BountyRefused('github-response-invalid', 'GitHub returned an unreadable issue history; nothing was recorded; next: check gh and rerun the same command');
-
-/** Issues `status` asked about in one query. A query GitHub did not answer, or an issue it left out, is a failed read. */
-const asked = new Map<string, unknown>();
-atCommandStart(() => asked.clear());
-const issueKey = (root: string, repository: string, number: number): string => `${root}\n${repository}\n${number}`;
-
-export const forgetEdits = (root: string, repository: string, number: number): void => { asked.delete(issueKey(root, repository, number)); };
-
-export function askEdits(root: string, repository: string, numbers: readonly number[]): void {
-  const [owner, name] = repository.split('/');
-  for (let from = 0; from < numbers.length; from += 100) {
-    const chunk = numbers.slice(from, from + 100);
-    let found: unknown = null;
-    let failure = unreadHistory();
-    try {
-      const data = api(root, 'graphql', { query: `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){${chunk.map(number => `i${number}:issue(number:${number}){${EDITS}}`).join(' ')}}}`, variables: { owner, name } });
-      found = isObject(data) && isObject(data['data']) ? data['data']['repository'] : null;
-    } catch (error) {
-      if (!(error instanceof BountyRefused)) throw error;
-      failure = error;
-    }
-    for (const number of chunk) asked.set(issueKey(root, repository, number), isObject(found) && isObject(found[`i${number}`]) ? found[`i${number}`] : failure);
-  }
-}
-
-// An editor GitHub does not name, or more edits than one read returns, counts as another account.
-export function editedByOther(root: string, repository: string, number: number, account: string): boolean {
-  const [owner, name] = repository.split('/');
-  let issue = asked.get(issueKey(root, repository, number));
-  if (issue instanceof BountyRefused) throw issue;
-  if (issue === undefined) {
-    const data = api(root, 'graphql', { query: `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issue(number:$number){${EDITS}}}}`, variables: { owner, name, number } });
-    const repo = isObject(data) && isObject(data['data']) ? data['data']['repository'] : null;
-    issue = isObject(repo) ? repo['issue'] : null;
-  }
-  if (!isObject(issue)) throw unreadHistory();
-  const edits = issue['userContentEdits'];
-  return !isObject(edits) || !Array.isArray(edits['nodes']) || !isObject(edits['pageInfo']) || edits['pageInfo']['hasNextPage'] !== false
-    || edits['nodes'].some(edit => !isObject(edit) || !isObject(edit['editor']) || edit['editor']['login'] !== account);
 }
 
 const time = (value: unknown): string | undefined => typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : undefined;
@@ -109,7 +64,6 @@ export function checkBounty(root: string, id: string, issue: Issue): GitHubBount
   const commit = format.kind === 'present' ? format.value.workCommit : remoteBranchSha(root, repository, branch) ?? refuse(`issue ${number} carries no readable format block and ${branch} is gone`);
   const url = `https://github.com/${repository}/issues/${number}`;
   if (repository.toLowerCase() !== requireRepository(root).toLowerCase() || issue['html_url'] !== url) return refuse(`issue ${number} names another repository than this copy's remote`);
-  const edited = editedByOther(root, repository, number, account);
   const prefix = bountyIssueTitle(id, '');
   const issueTitle = typeof issue['title'] === 'string' ? issue['title'] : id;
   return {
@@ -120,7 +74,6 @@ export function checkBounty(root: string, id: string, issue: Issue): GitHubBount
     ...(format.kind === 'present' ? { createdAt: format.value.createdAt, reward: format.value.reward.amount }
       : { createdAt: time(issue['created_at']) ?? new Date(0).toISOString(), reward: null, noBlock: true as const }),
     postedAt: time(issue['created_at']) ?? (format.kind === 'present' ? format.value.createdAt : new Date(0).toISOString()),
-    editedByOther: edited,
     issue: { number, url, title: issueTitle, body, state: issue['state'] === 'open' ? 'open' : 'closed', comments: typeof issue['comments'] === 'number' ? issue['comments'] : null }
   };
 }

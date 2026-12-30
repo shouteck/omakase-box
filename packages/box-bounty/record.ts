@@ -36,8 +36,6 @@ export interface BountyRecord {
   /** As `status` read them: merged solutions none of which is accepted, and whether GitHub shows the accepted one merged. */
   merged?: import('./merged-solutions.js').MergedPull[];
   landed?: boolean;
-  /** An account other than the poster's may have edited the issue. */
-  editedByOther?: boolean;
   github: import('./gh.js').GitHubPublication;
 }
 

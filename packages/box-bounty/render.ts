@@ -11,7 +11,7 @@ import { solverPayee } from './untrusted.js';
 import { GIT_LEAST } from './git.js';
 import { GH_LEAST } from './gh.js';
 import { refreshGitHubStatus } from './collect.js';
-import { aboveMaximum,boardLine,closedPayLines,payLine,readBoardFacts } from './board.js';
+import { aboveMaximum,boardLine,closedPayLines,payLine,readBoardFacts,rewardOf } from './board.js';
 import { listRecords,loadRecord } from './record.js';
 import { readAccountBounties,type ClosedBounty } from './rebuild.js';
 import type { BountyRecord,ListedBounty } from './record.js';
@@ -102,7 +102,7 @@ const ageClause = (record: BountyRecord): string => {
 // the bounty is finished.
 export const nextStep = (record: BountyRecord, unlisted = false): string | null => {
   const id = record.id;
-  if (record.stage === 'posting') return `omakase-box post --task ${record.content?.task.file === 'standard input' ? '-' : '<file>'} --reward ${record.reward?.amount}, or omakase-box close ${id}`;
+  if (record.stage === 'posting') return `omakase-box post --task ${record.content?.task.file === 'standard input' ? '-' : '<file>'} --reward ${rewardOf(record)}, or omakase-box close ${id}`;
   const open = record.github.issueState !== 'closed';
   const accepted = record.accepted;
   // Once accepted, what is owed is on the payment line; the issue is the poster's to close, merged or not.

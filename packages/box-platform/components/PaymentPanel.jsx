@@ -48,7 +48,7 @@ function chargeNote(view) {
   }
 }
 
-export default function PaymentCard({ id, b, amount, changed, state, issue, onView }) {
+export default function PaymentCard({ id, b, amount, state, issue, onView }) {
   const [view, setView] = useState(null);
   const [error, setError] = useState(null);
   const [paying, setPaying] = useState(false);
@@ -142,7 +142,6 @@ export default function PaymentCard({ id, b, amount, changed, state, issue, onVi
         {side.label && amount > 0 ? <div className="soft sm">{side.label}</div> : null}
         {amount > 0 ? <div className="amt" data-standing>${amount}</div> : <div className="text-base font-medium" data-standing>No reward</div>}
         {side.sub && amount > 0 ? <div className="soft sm">{side.sub}</div> : null}
-        {changed ? <p data-reward-changed className="soft sm" style={{ marginTop: 12 }}>The issue now says ${changed.issue}. {b.poster} decides which to pay.</p> : null}
         {note ? <p data-charge-why className="soft sm" style={{ marginTop: 12 }}>{note}</p> : null}
 
         {coming ? <p data-on-its-way className="soft sm" style={{ marginTop: 12 }}>{`$${amount} on its way`}</p> : null}
