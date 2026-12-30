@@ -7,7 +7,7 @@ import type { Env } from './github.js';
 import { issueOf, paypal, paypalOn, PayPalUnavailable } from './paypal.js';
 import { stripeOn } from './stripe.js';
 import { isGone } from './store.js';
-import { DAY_MS, WATCH_MS } from './to-do.js';
+import { DAY_MS, WATCH_MS, pictureLine } from './to-do.js';
 
 type Row = { state: string; provider: string | null; account_id: string | null; amount: number | null; payment_intent: string | null; at: number };
 type Order = Record<string, unknown>;
@@ -33,7 +33,8 @@ async function recordCapture(env: Env, id: string, capture: string, now: number)
   await env.DB.batch([
     env.DB.prepare(`UPDATE charges SET state = 'paid', payment_intent = ?, at = ? WHERE bounty_id = ? AND state IN ('owner-paying', 'charging') AND provider = 'paypal'`).bind(capture, now, id),
     env.DB.prepare(`INSERT INTO to_do (bounty_id, what, due_at) SELECT bounty_id, 'refund', ? FROM charges WHERE bounty_id = ? AND state = 'paid' AND provider = 'paypal'
-      ON CONFLICT (bounty_id, what) DO UPDATE SET due_at = excluded.due_at`).bind(now + DAY_MS, id)
+      ON CONFLICT (bounty_id, what) DO UPDATE SET due_at = excluded.due_at`).bind(now + DAY_MS, id),
+    pictureLine(env.DB, now, 'b.id = ?', [id])
   ]);
 }
 
@@ -175,7 +176,10 @@ const captureOfLinks = (resource: Record<string, unknown>): string | null => {
 export async function applyPayPalEvent(env: Env, event: Event, now: number): Promise<void> {
   const resource = event.resource ?? {};
   const rowFor = (paymentId: string) => env.DB.prepare(`SELECT bounty_id FROM charges WHERE payment_intent = ? AND provider = 'paypal'`).bind(paymentId).first<{ bounty_id: string }>();
-  const move = (from: 'paid' | 'disputed', to: 'paid' | 'disputed', capture: string) => env.DB.prepare(`UPDATE charges SET state = ?, at = ? WHERE payment_intent = ? AND provider = 'paypal' AND state = ?`).bind(to, now, capture, from).run();
+  const move = (from: 'paid' | 'disputed', to: 'paid' | 'disputed', capture: string) => env.DB.batch([
+    pictureLine(env.DB, now, `b.id IN (SELECT bounty_id FROM charges WHERE payment_intent = ? AND provider = 'paypal' AND state = ?)`, [capture, from]),
+    env.DB.prepare(`UPDATE charges SET state = ?, at = ? WHERE payment_intent = ? AND provider = 'paypal' AND state = ?`).bind(to, now, capture, from)
+  ]);
   const disputed = ((resource['disputed_transactions'] as { seller_transaction_id?: unknown }[] | undefined) ?? [])
     .map(entry => entry.seller_transaction_id).filter((id): id is string => typeof id === 'string');
   if (event.event_type === 'CHECKOUT.ORDER.APPROVED' && typeof resource['id'] === 'string') {

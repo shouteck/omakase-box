@@ -1231,16 +1231,21 @@ describe('S5 rule 2: the solver says they got paid by hand', () => {
 });
 
 describe('S5 rule 2: the record and the run\'s claim exclude each other, in both orders', () => {
-  /** The database as the receipt sees it: `beforeWrite` runs just before the record's one statement, as another request would. */
+  /** The database as the receipt sees it: `beforeWrite` runs just before the batch that writes the record, as another request would. */
   const between = (beforeWrite: () => Promise<void>): Rig['env'] => {
     const db = env.DB;
+    const record = new Set<unknown>();
     return { ...env, DB: { prepare: (sql: string) => {
       const statement = db.prepare(sql);
       if (!sql.includes('INSERT INTO paid_clicks')) return statement;
       return { bind: (...values: unknown[]) => {
         const bound = statement.bind(...(values as never[]));
-        return { run: async () => { await beforeWrite(); return bound.run(); }, first: async () => { await beforeWrite(); return bound.first(); } };
+        record.add(bound);
+        return bound;
       } };
+    }, batch: async (statements: Parameters<typeof db.batch>[0]) => {
+      if (statements.some(one => record.has(one))) await beforeWrite();
+      return db.batch(statements);
     } } } as unknown as Rig['env'];
   };
   const receiptVia = async (wrapped: Rig['env'], token: string, says: unknown) => {

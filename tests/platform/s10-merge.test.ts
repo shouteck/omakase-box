@@ -214,6 +214,7 @@ describe('read from GitHub', () => {
     r = await rig('standin-read', schemaFileAt('e7aa201e'));
     await r.env.DB.batch(readFileSync(new URL('../../packages/box-platform/migrations/pf78.sql', import.meta.url), 'utf8').replace(/^--.*$/gm, '').split(';').filter(sql => sql.trim()).map(sql => r.env.DB.prepare(sql)));
     await r.env.DB.batch(readFileSync(new URL('../../packages/box-platform/migrations/pf80.sql', import.meta.url), 'utf8').replace(/^--.*$/gm, '').split(';').filter(sql => sql.trim()).map(sql => r.env.DB.prepare(sql)));
+    await r.env.DB.batch(readFileSync(new URL('../../packages/box-platform/migrations/pf81.sql', import.meta.url), 'utf8').replace(/^--.*$/gm, '').split(';').filter(sql => sql.trim()).map(sql => r.env.DB.prepare(sql)));
     Object.assign(r.env, { STRIPE_SECRET_KEY: 'standin', STRIPE_API: await stripe.start() });
     r.standin.repositories.set(REPO, { visibility: 'public', language: 'TypeScript' });
     for (const who of [OWNER, SOLVER, OTHER]) r.standin.accountIds.set(who.login, who.github_id);

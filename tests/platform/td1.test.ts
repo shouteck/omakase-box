@@ -617,11 +617,11 @@ describe('TD1 rule 9: a database from before the list', () => {
     expect(await lines()).toEqual(filled);
   });
 
-  it('a removed bounty leaves no line but the look for a refund', async () => {
+  it('a removed bounty leaves only the look for a refund and the picture to delete', async () => {
     await ready(); accept(1); await read();
     await exec(`INSERT INTO to_do (bounty_id, what, due_at) VALUES (?, 'refund', ?)`, idOf(1), NOW + DAY);
     await exec(`DELETE FROM acceptances`);
     expect(await removeBounty(env.DB, idOf(1))).toBe(true);
-    expect((await lines()).map(entry => entry.what)).toEqual(['refund']);
+    expect((await lines()).map(entry => entry.what)).toEqual(['picture', 'refund']);
   });
 });
