@@ -114,7 +114,7 @@ export const FIND_BOUNTIES: Call = {
 export const GET_BOUNTY: Call = {
   name: 'get_bounty',
   title: 'Read one bounty',
-  description: 'Read one bounty by id: the task, where to send a solution, the solutions so far, and what is owed or paid. Works for open and closed bounties. A new solution shows within about a minute. To solve it without the tool: fork the repository, branch from answer.branch, and open one pull request into answer.branch.',
+  description: 'Read one bounty by id: the task, where to send a solution, the solutions so far, and what is owed or paid. Works for open and closed bounties. A new solution shows usually within a minute. To solve it without the tool: fork the repository, branch from answer.branch, and open one pull request into answer.branch.',
   inputs: { id: { type: 'string', pattern: '^bt-[0-9a-f]{12}$' } },
   required: ['id'],
   path: '/bounties/{id}.json',

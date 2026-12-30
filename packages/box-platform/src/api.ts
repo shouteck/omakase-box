@@ -8,6 +8,7 @@ import { applyPayPalEvent } from './paypal-pay.js';
 import { PayPalUnavailable, webhookHolds } from './paypal.js';
 import { signatureHolds, StripeUnavailable } from './stripe.js';
 import { feedResponse, detailResponse } from './feed.js';
+import { githubMessage } from './github-message.js';
 import type { Env } from './github.js';
 import { llmsResponse } from './llms.js';
 import { openapiResponse } from './openapi.js';
@@ -257,6 +258,7 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (account !== null) return account;
   if (url.pathname === '/api/stripe/webhook' && request.method === 'POST') return webhook(request, env, now);
   if (url.pathname === '/api/paypal/webhook' && request.method === 'POST') return paypalWebhook(request, env, now);
+  if (url.pathname === '/api/github/webhook' && request.method === 'POST') return githubMessage(request, env, now);
   const told = /^\/api\/bounties\/([^/]+)\/accepted$/.exec(url.pathname);
   if (told !== null && request.method === 'POST') return acceptedCall(request, env, decodeURIComponent(told[1]!), now);
   const posted = /^\/api\/bounties\/([^/]+)\/posted$/.exec(url.pathname);

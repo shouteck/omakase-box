@@ -113,6 +113,9 @@ export interface GhState {
   /** Reads of a reached pull request that still answer "not merged" (BT51's late mark). */
   markDelay?: number;
   labels: { name: string }[];
+  /** GW1: the repository's webhooks. `hooksDenied`: the sign-in is no admin, so GitHub answers 404 for them. */
+  hooks?: { id: number; name?: string; active?: boolean; events?: string[]; config: { url: string; content_type?: string } }[];
+  hooksDenied?: boolean;
   calls: string[][];
 }
 
@@ -272,6 +275,12 @@ else if (resource.startsWith('repos/' + state.repository + '/git/ref/heads/')) {
   const ref = require('node:child_process').spawnSync('git', ['-C', process.env.BT8A_GIT_REMOTE, 'rev-parse', 'refs/heads/' + branch], { encoding: 'utf8', windowsHide: true });
   if (ref.status !== 0) fail();
   result = { ref: 'refs/heads/' + branch, object: { type: 'commit', sha: ref.stdout.trim() } };
+}
+else if (resource.startsWith('repos/' + state.repository + '/hooks')) {
+  if (state.hooksDenied) { save(); process.stdout.write('HTTP/2.0 404 Not Found\r\n\r\n{"message":"Not Found"}'); process.exit(1); }
+  const hooks = state.hooks ?? [];
+  if (method === 'DELETE') { state.hooks = hooks.filter(hook => hook.id !== Number(resource.split('/hooks/')[1])); save(); process.stdout.write('HTTP/2.0 204 No Content\r\n\r\n'); process.exit(0); }
+  if (input) { result = { id: 1 + Math.max(0, ...hooks.map(hook => hook.id)), ...input }; state.hooks = [...hooks, result]; } else result = paged(hooks);
 }
 // BT115: "no commits yet" is what GitHub answers for a head branch it has not read: the create is retried.
 else if (resource.endsWith('/pulls') && input && state.failPulls) { save(); process.stdout.write('HTTP/2.0 422 Unprocessable Entity\n\n' + JSON.stringify({ message: 'Validation Failed', errors: [{ resource: 'PullRequest', code: 'custom', message: 'No commits between owner:main and box-solve' }] })); process.exit(1); }

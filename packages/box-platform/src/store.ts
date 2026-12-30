@@ -2,7 +2,7 @@
 // shape on node:sqlite, so the same SQL runs in both places.
 
 import { ON_GITHUB, SOLVER_SAID } from './conditions.js';
-import { pictureLine } from './to-do.js';
+import { messagesKey, pictureLine } from './to-do.js';
 
 export { ON_GITHUB, SOLVER_SAID, UNSETTLED_WHERE } from './conditions.js';
 
@@ -149,6 +149,7 @@ export async function purgeRepository(db: Db, name: string, now = Date.now()): P
   await db.batch([
     db.prepare('DELETE FROM meta WHERE key > ? AND key < ?').bind(from, to),
     db.prepare('DELETE FROM meta WHERE key > ? AND key < ?').bind(aboveFrom, aboveTo),
+    db.prepare('DELETE FROM meta WHERE key = ?').bind(messagesKey(name)),
     ...await claimStatements(db, 'repository = ?', name),
     ...hidden(db, 'b.repository = ?', name, now),
     ...removal(db, 'repository = ?', name, now),
