@@ -132,7 +132,8 @@ comments on its owed and paid bounties.
 ## Done when
 
 - `node scripts/test-edit-gate.mjs --wave OA1 --base origin/master` exits 0.
-- The push run is green, then one full run on the branch, all jobs passing.
+- One full run on the branch (`gh workflow run verify.yml --ref <branch> -f run=full`), all jobs passing. The workflow
+  gives this branch name no push run: it runs on a push only to `master`, `wave/**` and `devin/**`.
 
 ## Method
 
