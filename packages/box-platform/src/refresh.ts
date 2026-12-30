@@ -2,7 +2,8 @@
 // line due (to-do.ts, which holds each one's pace), longest due first, until the budget ends. Whatever is left waits for the
 // next refresh.
 import { RepositoryUnanswered } from './github.js';
-import { MINIMUM_REWARD_USD, readFormat } from '../../box-bounty/format.js';
+import { type FormatRead, MINIMUM_REWARD_USD, readFormat } from '../../box-bounty/format.js';
+import { markedTask, titleId, titleIn, visibleText } from '../../box-bounty/task-text.js';
 import { readPaymentComments } from './payment-comment.js';
 import { BudgetSpent, type Env, GitHub, GitHubUnavailable, isPublicRepository } from './github.js';
 import { defaultMaximum } from './automatic.js';
@@ -30,41 +31,88 @@ const APPROVERS = new Set(['OWNER', 'COLLABORATOR']);
 export const LOGIN = /^[A-Za-z\d](?:[A-Za-z\d-]*[A-Za-z\d])?(?:\[bot\])?$/;
 const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
 
-/** publicText escapes `<` when posting; the board shows the poster's own characters, as text. */
+/** Beside a "## What is wanted" task every `<` is written `&lt;`; the board shows the poster's own characters, as text. */
 const unescaped = (text: string): string => text.replaceAll('&lt;', '<');
 
-/** The issue's "What is wanted" section, or the body before the block when the shape differs. */
-export function taskOf(body: string, blockStart: number): string {
-  const text = body.slice(0, blockStart);
+/** The task above the issue's mark, else its "What is wanted" section, else all the issue visibly says. */
+export function taskOf(body: string, blockStart = body.length): string {
+  const marked = markedTask(body);
+  if (marked !== null) return marked.slice(0, TASK_MAX);
   // PF33: the tool writes "What was already tried" only when the poster wrote a note, so the task ends at whichever of
   // the tool's next headings comes first; a task with headings of its own keeps them.
-  const match = /^## What is wanted\r?\n([\s\S]*?)(?=^## (?:What was already tried|How to answer)\r?$)/m.exec(text);
-  return unescaped((match?.[1] ?? text).trim()).slice(0, TASK_MAX);
+  const match = /^## What is wanted\r?\n([\s\S]*?)(?=^## (?:What was already tried|How to answer)\r?$)/m.exec(body.slice(0, blockStart));
+  return (match === null ? visibleText(body) : unescaped(match[1]!.trim())).slice(0, TASK_MAX);
 }
-export const titleOf = (title: string, id: string): string =>
-  unescaped(title.startsWith(`[box bounty ${id}] `) ? title.slice(`[box bounty ${id}] `.length) : title).slice(0, TITLE_MAX);
+export const titleOf = (title: string, id: string, body?: string): string =>
+  (body === undefined ? unescaped(titleIn(title, id, '')) : titleIn(title, id, body)).slice(0, TITLE_MAX);
 
-type Listed = { readonly id: string; readonly repository: string; readonly issue: Record<string, unknown> };
+/** `format`: the issue's block, or for a bounty held from this issue what the board holds, whatever the issue now says. */
+type Listed = { readonly id: string; readonly repository: string; readonly issue: Record<string, unknown>; readonly format: Extract<FormatRead, { kind: 'present' }> };
 
-/** One issue as the board may hold it, or the reason it may not. */
-function readIssue(issue: unknown): Listed | { readonly refused: string; readonly url: string | null } {
+/** The repository an issue is in, or undefined. */
+const repositoryOf = (issue: unknown): string | undefined =>
+  record(issue) && typeof issue['repository_url'] === 'string' ? /\/repos\/([^/]+\/[^/]+)$/.exec(issue['repository_url'])?.[1] : undefined;
+
+/** The bounty held from this very issue (repository and number), among these rows. */
+const heldFrom = (rows: readonly Held[], issue: unknown): Held | undefined => {
+  const from = repositoryOf(issue)?.toLowerCase();
+  return rows.find(row => record(issue) && row.issue_number === issue['number'] && row.repository.toLowerCase() === from);
+};
+
+/** At most three ids per issue: the title's, the last hidden mark's and the block's. */
+function namedBy(issue: unknown): string[] {
+  if (!record(issue)) return [];
+  const body = typeof issue['body'] === 'string' ? issue['body'] : '';
+  const format = readFormat(body);
+  const mark = [...body.matchAll(/<!-- box-bounty:(bt-[a-f\d]{12}) -->/g)].at(-1)?.[1];
+  return [titleId(issue['title']), mark, format.kind === 'present' ? format.value.id : undefined].filter(id => id !== undefined);
+}
+
+/**
+ * The held rows of these ids. A bounty is found here by an id its issue names, never by a read of the whole table; one whose
+ * issue names none any more is missed by the search, so its issue is read directly once a full search has passed it by.
+ */
+async function heldRows(db: Db, ids: readonly string[]): Promise<Held[]> {
+  const unique = [...new Set(ids)];
+  const rows: Held[] = [];
+  for (let at = 0; at < unique.length; at += 100) { // D1 takes at most 100 bound values
+    const some = unique.slice(at, at + 100);
+    const { results } = await db.prepare(`SELECT id, repository, issue_number, gone_at, amount, details_read_at, created_at, work_commit FROM bounties b
+      WHERE id IN (${some.map(() => '?').join()})`).bind(...some).all<Held>();
+    rows.push(...results);
+  }
+  return rows;
+}
+
+/**
+ * One issue as the board may hold it, or the reason it may not. A new one needs the format block and the hidden mark. The
+ * issue a bounty is held from is that bounty, whatever its text says: its id, reward, branch, commit and time stay as held.
+ */
+function readIssue(issue: unknown, held: Held | undefined): Listed | { readonly refused: string; readonly url: string | null } {
   if (!record(issue)) return { refused: 'issue-unreadable', url: null };
   const url = typeof issue['html_url'] === 'string' ? issue['html_url'] : null;
   const refused = (reason: string) => ({ refused: reason, url });
   if ('pull_request' in issue) return refused('is-a-pull-request');
-  const from = typeof issue['repository_url'] === 'string' ? /\/repos\/([^/]+\/[^/]+)$/.exec(issue['repository_url'])?.[1] : undefined;
-  if (from === undefined || typeof issue['body'] !== 'string' || typeof issue['title'] !== 'string' || typeof issue['number'] !== 'number') return refused('issue-unreadable');
-  const format = readFormat(issue['body']);
+  const from = repositoryOf(issue);
+  // An emptied body reads as null, which only a held bounty's issue may be.
+  const body = held !== undefined && issue['body'] === null ? '' : issue['body'];
+  if (from === undefined || typeof body !== 'string' || typeof issue['title'] !== 'string' || typeof issue['number'] !== 'number') return refused('issue-unreadable');
+  let format = readFormat(body);
+  if (held !== undefined) {
+    format = { kind: 'present', start: format.kind === 'present' ? format.start : body.length, value: {
+      schemaVersion: 4, kind: 'box-bounty', id: held.id, repository: from, branch: `box-bounty/${held.id}`,
+      workCommit: held.work_commit!, createdAt: held.created_at!, reward: { amount: held.amount!, currency: 'USD' } } };
+  }
   if (format.kind !== 'present') return refused(`format-${format.kind}`);
-  if (!issue['body'].includes(`<!-- box-bounty:${format.value.id} -->`)) return refused('marker-missing');
+  if (held === undefined && !body.includes(`<!-- box-bounty:${format.value.id} -->`)) return refused('marker-missing');
   // A block naming another repository is not this repository's bounty.
   if (format.value.repository.toLowerCase() !== from.toLowerCase()) return refused('format-names-another-repository');
   const user = issue['user'];
   if (!record(user) || typeof user['login'] !== 'string' || !LOGIN.test(user['login'])) return refused('poster-unreadable');
-  return { id: format.value.id, repository: from, issue };
+  return { id: format.value.id, repository: from, issue: { ...issue, body }, format };
 }
 
-type Held = { id: string; repository: string; issue_number: number; gone_at?: string | null; amount?: number; details_read_at?: number };
+type Held = { id: string; repository: string; issue_number: number; gone_at?: string | null; amount?: number; details_read_at?: number; created_at?: string; work_commit?: string };
 
 /** The first issue to claim an id keeps it: a copy elsewhere cannot overwrite it. */
 const claimedElsewhere = (held: Held | undefined, listed: Listed): boolean =>
@@ -79,11 +127,11 @@ const claimOf = (listed: Listed): string => claimText(listed.id, listed.reposito
 async function comingBack(db: Db, listed: Listed, held: Held | undefined, now: number): Promise<Statement[] | 'another-issue'> {
   if (held?.gone_at == null) return [];
   if ((await claimedBefore(db, [claimOf(listed)])).size > 0) return 'another-issue';
-  const format = readFormat(listed.issue['body'] as string);
+  const { format } = listed;
   held.repository = listed.repository;
   held.issue_number = listed.issue['number'] as number;
   return [db.prepare('UPDATE bounties SET gone_at = NULL, repository = ?, issue_number = ?, work_commit = ?, details_read_at = 0 WHERE id = ?')
-    .bind(held.repository, held.issue_number, format.kind === 'present' ? format.value.workCommit : '', held.id),
+    .bind(held.repository, held.issue_number, format.value.workCommit, held.id),
     readLine(db, held.id, 0), payLine(db, now, 'b.id = ?', [held.id]), pictureLine(db, now, 'b.id = ?', [held.id])];
 }
 
@@ -96,8 +144,7 @@ async function admittedPoster(env: Env, github: GitHub, listed: Listed, held: He
   const association = listed.issue['author_association'];
   if (typeof association === 'string' && APPROVERS.has(association)) return true;
   if (association === 'MEMBER') {
-    const format = readFormat(listed.issue['body'] as string);
-    if (format.kind !== 'present') return false;
+    const { format } = listed;
     const key = `member_branch_miss:${listed.repository.toLowerCase()}#${listed.issue['number']}`;
     const misses = await getMetas(env.DB, [key]);
     if (Number(misses.get(key) ?? 0) > now) return false;
@@ -125,11 +172,10 @@ async function admittedPoster(env: Env, github: GitHub, listed: Listed, held: He
 }
 
 /** `seen`: whether a bounty already held counts as returned by this read, which only the full search and a direct read say. */
-function issueStatements(db: Db, listed: Listed, now: number, seen = true): Statement[] | null {
+function issueStatements(db: Db, listed: Listed, now: number, seen = true): Statement[] {
   const { issue } = listed;
   const body = issue['body'] as string;
-  const format = readFormat(body);
-  if (format.kind !== 'present') return null;
+  const { format } = listed;
   const value = format.value;
   const posterId = (issue['user'] as Record<string, unknown>)['id'];
   // PF63: amount is written once. A bounty that left the board and came back takes the reward it was first listed at.
@@ -137,7 +183,7 @@ function issueStatements(db: Db, listed: Listed, now: number, seen = true): Stat
   return [readLineOnChange(db, value.id, state), pictureLineOnChange(db, value.id, state, now), db.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, closed_at, amount, created_at, work_commit, seen_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT CAST(value AS INTEGER) FROM meta WHERE key = ?), ?), ?, ?, ?)
     ON CONFLICT (id) DO UPDATE SET title = excluded.title, task = excluded.task, poster = excluded.poster, poster_id = excluded.poster_id, issue_state = excluded.issue_state, closed_at = excluded.closed_at, work_commit = excluded.work_commit${seen ? ', seen_at = excluded.seen_at' : ''}`)
-    .bind(value.id, listed.repository, issue['number'] as number, titleOf(issue['title'] as string, value.id), taskOf(body, format.start),
+    .bind(value.id, listed.repository, issue['number'] as number, titleOf(issue['title'] as string, value.id, body), taskOf(body, format.start),
       (issue['user'] as Record<string, string>)['login']!, Number.isSafeInteger(posterId) ? posterId as number : null, state,
       typeof issue['closed_at'] === 'string' ? issue['closed_at'] : null, promiseKey(listed.repository, value.id), value.reward.amount, value.createdAt, value.workCommit, now),
   // The poster's id is what the card and the switch hang on, and a returning bounty may hold an acceptance already.
@@ -152,9 +198,7 @@ function issueStatements(db: Db, listed: Listed, now: number, seen = true): Stat
  */
 const rewardTooLow = (env: Env, listed: Listed, held: Held | undefined, promised: string | null | undefined): boolean => {
   if (env.ALLOW_ZERO_FOR_TESTING === '1') return false;
-  const format = readFormat(listed.issue['body'] as string);
-  if (format.kind !== 'present') return false;
-  return Number(held?.amount ?? promised ?? format.value.reward.amount) < MINIMUM_REWARD_USD;
+  return Number(held?.amount ?? promised ?? listed.format.value.reward.amount) < MINIMUM_REWARD_USD;
 };
 
 /**
@@ -167,8 +211,7 @@ const exceeds = (reward: number, maximum: number): boolean => reward > maximum;
 
 const aboveMaximum = (listed: Listed, held: Held | undefined, maximum: number | undefined, promised: boolean): boolean => {
   if (held !== undefined || maximum === undefined || promised) return false;
-  const format = readFormat(listed.issue['body'] as string);
-  return format.kind === 'present' && exceeds(format.value.reward.amount, maximum);
+  return exceeds(listed.format.value.reward.amount, maximum);
 };
 
 /** PF68: the author's numeric GitHub id, or null when it is not a number. */
@@ -238,7 +281,6 @@ async function storeIssue(env: Env, github: GitHub, listed: Listed, now: number,
     return false;
   }
   const statements = issueStatements(db, listed, now);
-  if (statements === null) return false;
   await runAll(db, [...back, ...statements, ...(held === null ? [aboveMaximumForget(db, listed)] : [])]);
   return true;
 }
@@ -330,13 +372,10 @@ async function search(env: Env, github: GitHub, now: number, short: boolean, sto
     const answer = await github.get(`${SEARCH.replace('&', `${since}&`)}&page=${page}`);
     if (answer.status !== 200 || !record(answer.json) || !Array.isArray(answer.json['items'])) throw new GitHubUnavailable(`GitHub's search answered ${answer.status}`);
     const items = answer.json['items'] as unknown[];
-    const read = items.map(readIssue);
+    const rows = await heldRows(db, items.flatMap(namedBy));
+    const read = items.map(item => readIssue(item, heldFrom(rows, item)));
     let issues = read.filter((one): one is Listed => !('refused' in one));
-    const held = new Map<string, Held>();
-    if (issues.length > 0) {
-      const { results } = await db.prepare(`SELECT id, repository, issue_number, gone_at, amount, details_read_at FROM bounties b WHERE id IN (${issues.map(() => '?').join()})`).bind(...issues.map(one => one.id)).all<Held>();
-      for (const row of results) held.set(row.id, row);
-    }
+    const held = new Map<string, Held>(rows.map(row => [row.id, row]));
     const done = new Set(issues.filter(one => held.has(one.id) && readSince(held.get(one.id)!, one)).map(one => one.id));
     if (short) issues = issues.filter(one => !done.has(one.id));
     const left = await claimedBefore(db, issues.filter(one => !held.has(one.id)).map(claimOf));
@@ -373,9 +412,7 @@ async function search(env: Env, github: GitHub, now: number, short: boolean, sto
         continue;
       }
       if (aboveMaximum(listed, held.get(listed.id), maximumOf(listed), promised.has(promiseKey(listed.repository, listed.id)))) { writes.push(...aboveMaximumStatements(db, listed, now)); continue; }
-      const statements = issueStatements(db, listed, now, !short);
-      if (statements === null) continue;
-      writes.push(...back, ...statements);
+      writes.push(...back, ...issueStatements(db, listed, now, !short));
       // Only what was held before this page: a new one is first in line already.
       if ((held.get(listed.id)?.details_read_at) !== undefined && !done.has(listed.id)) {
         const updated = listed.issue['updated_at'] ?? null;
@@ -458,7 +495,8 @@ async function readIssueAgain(env: Env, github: GitHub, id: string, repository: 
   const answer = await github.get(`/repos/${repository}/issues/${number}`);
   if (answer.status === 404 || answer.status === 410) return !await removeBounty(env.DB, id, 'gone', now) && !await isGone(env.DB, id);
   if (answer.status !== 200) return true;
-  const listed = readIssue(answer.json);
+  // An answer that is another issue than the held one (it was transferred) is read by its own block.
+  const listed = readIssue(answer.json, heldFrom(await heldRows(env.DB, [id]), answer.json));
   if ('refused' in listed || listed.id !== id) {
     const removed = await removeBounty(env.DB, id, 'readable', now);
     await log(env.DB, now, 'refused' in listed ? listed.refused : 'id-changed', 'refused' in listed ? listed.url : null);
@@ -481,7 +519,7 @@ export async function listNamedIssue(env: Env, github: GitHub, id: string, repos
   const answer = await github.get(`/repos/${repository}/issues/${number}`);
   if (answer.status === 404 || answer.status === 410) return;
   if (answer.status !== 200) throw new GitHubUnavailable(`GitHub answered ${answer.status} about an issue`);
-  const listed = readIssue(answer.json);
+  const listed = readIssue(answer.json, heldFrom(await heldRows(env.DB, [id, ...namedBy(answer.json)]), answer.json));
   if ('refused' in listed || listed.id !== id || listed.repository.toLowerCase() !== repository.toLowerCase() || !labelled(listed.issue)) return;
   const known = !unlisted(env, listed.repository) && await env.DB.prepare('SELECT 1 AS held FROM repositories WHERE name = ?').bind(listed.repository).first() !== null;
   if (!known && !await readRepository(env, github, listed.repository, now)) return;

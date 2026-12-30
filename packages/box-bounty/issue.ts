@@ -1,59 +1,38 @@
-import { type BountyFormat, publicText, renderFormat } from './format.js';
-import { showPath } from './notice.js';
+import { type BountyFormat, renderFormat } from './format.js';
+import { END_MARK, PICTURE_ALT, titlePrefix, writtenTask } from './task-text.js';
 
 export const ISSUE_BODY_MAX = 65_536;
-export const AGENT_PREPARE_MARKER = '<!-- box-bounty-agent-prepare -->';
-export const hasPrepareMarker = (body: string): boolean => body.includes('<!-- box-bounty-agent-prepare');
-// The task's own words in the issue stand between these two. `post` reads them back to tell whether a task is already open,
-// so the words and the reading are here, together.
-const WANTED = '## What is wanted\n\n';
-const ANSWER = '\n\n## How to answer';
-export const taskWords = (task: string): string => publicText(task.replace(/\r\n/g, '\n').trim());
-/** The task's words in an issue body, or null. A task may hold either heading itself: the first opens and the last closes. */
-export function wantedIn(body: string): string | null {
-  const text = body.replace(/\r\n/g, '\n');
-  const from = text.indexOf(WANTED);
-  const to = text.lastIndexOf(ANSWER);
-  return from < 0 || to < from + WANTED.length ? null : text.slice(from + WANTED.length, to);
+
+export const bountyIssueTitle = (id: string, title: string): string => `${titlePrefix(id)}${title}`;
+
+/** The picture of a bounty stands on the host "pictures." before the website's own. */
+function pictureLine(board: string, id: string): string {
+  const site = new URL(board);
+  return `[![${PICTURE_ALT}](${site.protocol}//pictures.${site.host}/${id}.svg)](${board}/b/${id}/)`;
 }
 
-export const bountyIssueTitle = (id: string, title: string): string => `[box bounty ${id}] ${publicText(title)}`;
-
-export function renderBountyIssue(input: {
-  format: BountyFormat; title: string; task: string; board: string;
-  licence: { file: string | null; declared: string | null }; prepared?: boolean;
-}): { branch: string; title: string; body: string } {
-  const { format, title, task, board, licence, prepared = false } = input;
-  const branch = format.branch;
-  const reward = format.reward.amount;
-  // BT114 (owner's text): the first line states the reward and links the bounty on the board; with no board, no link.
-  const headline = reward > 0 ? `**$${reward} reward**` : '**No reward**';
+export function renderBountyIssue(input: { format: BountyFormat; title: string; task: string; board: string }): { branch: string; title: string; body: string } {
+  const { format, title, task, board } = input;
+  const { id, branch } = format;
+  const earns = 'One solution earns the reward, once it is accepted.';
   const body = [
-    board === '' ? headline : `${headline} · [See it on Omakase Box](${board}/b/${format.id}/)`,
+    ...(board === '' ? [] : [pictureLine(board, id), '']),
+    writtenTask(task),
+    // With this blank line GitHub draws "---" as a line; without it the text above becomes a heading.
     '',
-    `${WANTED}${publicText(task.trim())}${ANSWER}`,
+    '---',
+    END_MARK,
     '',
-    `1. Fork this repository and start from the branch \`${branch}\`.`,
-    `2. Open a pull request into that same branch, not the main branch.`,
+    `**Poster:** to change the task, edit this issue above this line, or run \`omakase-box edit ${id} --task TASK.md\`.`,
     '',
-    `Or let the tool do it: \`omakase-box take ${format.id}\`, then \`omakase-box submit ${format.id}\`. To install it: \`npx -y omakase-box@latest setup\`.`,
+    `**To solve it:** open a pull request into the branch \`${branch}\`, not the main branch.`,
     '',
-    '## Reward',
+    `Or use the tool: \`omakase-box take ${id}\`, then \`omakase-box submit ${id}\`. To install it: \`npx -y omakase-box@latest setup\`.`,
     '',
-    ...(reward > 0 ? [
-      `Once a solution is accepted, its solver is owed the full $${reward}. One solution earns it.`,
-      ...(board === '' ? [] : ['', `[Set up how you get paid](${board}/me/#get-paid)`])
-    ] : ['No reward is stated.']),
+    board === '' ? earns : `${earns} [Set up how you get paid](${board}/me/#get-paid)`,
     '',
-    // The licence file's name and package.json's declared licence are read from the branch root, where a merged
-    // solution can have put them: both quoted (BT43 correction 5).
-    licence.file !== null
-      ? publicText(`Licence: ${showPath(licence.file)}${licence.declared !== null ? ` (package.json declares ${showPath(licence.declared)})` : ''}`)
-      : 'Licence: no licence file was found at the branch root.',
-    '',
-    `<!-- box-bounty:${format.id} -->`,
-    ...(prepared ? [AGENT_PREPARE_MARKER] : []),
+    `<!-- box-bounty:${id} -->`,
     ''
   ].join('\n');
-  return { branch, title: bountyIssueTitle(format.id, title), body: body + renderFormat(format) };
+  return { branch, title: bountyIssueTitle(id, title), body: body + renderFormat(format) };
 }

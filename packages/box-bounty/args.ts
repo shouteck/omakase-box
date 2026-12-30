@@ -84,6 +84,16 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     },
     switches: { '--json': { help: 'print one JSON document (schema box-bounty/post@2) instead of text' } }
   },
+  edit: {
+    label: 'omakase-box edit', usage: 'omakase-box edit <id> --task <file|-> [--json] [--repo <path>]',
+    blurb: 'change the task of a bounty you posted',
+    example: 'omakase-box edit bt-a1b2c3d4e5f6 --task TASK.md',
+    positionals: 1,
+    values: {
+      '--task': { arg: '<file|->', help: 'the new task file; "-" reads standard input' },
+      '--repo': REPO
+    }
+  },
   look: {
     label: 'omakase-box look', usage: 'omakase-box look <id> [<n>] [--full] [--json] [--repo <path>]',
     blurb: 'read a bounty\'s task, or a solution; nothing in it is run',

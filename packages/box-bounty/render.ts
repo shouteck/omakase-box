@@ -233,6 +233,7 @@ Post a bounty
   post --task <file> --reward <dollars>
                                publish a task on GitHub
                                The task and every commit on your branch become public.
+  edit <id> --task <file>      change the task of a bounty you posted
   status [<id>]                see your bounties and their solutions
   look <id> <n>                read a solution
   accept <id> <n> <commit>     accept it; final, you then owe the reward

@@ -90,7 +90,7 @@ describe('BT119 — a post stopped by the earlier version still finishes', { tim
     const createdAt = '2026-12-20T10:00:00.000Z';
     const text = readFileSync(join(g.repo, 'TASK.md'), 'utf8');
     const reward = { amount: 5, currency: 'USD' as const };
-    const made = renderBountyIssue({ format: { schemaVersion: 4, kind: 'box-bounty', id, repository: 'owner/project', branch, workCommit: work, createdAt, reward }, title: 'Repair app', task: text, board: '', licence: { file: null, declared: null } });
+    const made = renderBountyIssue({ format: { schemaVersion: 4, kind: 'box-bounty', id, repository: 'owner/project', branch, workCommit: work, createdAt, reward }, title: 'Repair app', task: text, board: '' });
     const old = { schemaVersion: 2, kind: 'box-bounty', id, repository: 'owner/project', workCommit: work, branch, withChanges: false, createdAt, state: { kind: 'open' }, reward, terms: 'merged-solution-earns-whole' };
     const body = `${made.body.slice(0, made.body.indexOf(FORMAT_MARKER))}${FORMAT_MARKER}\n${JSON.stringify(old)}\n-->\n`;
     const record = {

@@ -26,6 +26,7 @@ export const OWNERS: Readonly<Record<string, string>> = {
   'box-bounty/status@10': 'json-agreement', 'box-bounty/look@3': 'json-agreement',
   'box-bounty/help@1': 'bt61-journey',
   'box-bounty/post@2': 'bt61-journey',
+  'box-bounty/edit@1': 'bt61-journey',
   'box-bounty/close@2': 'bt61-journey',
   'box-bounty/setup@1': 'bt61-journey',
   'box-bounty/refusal@2': 'bt61',

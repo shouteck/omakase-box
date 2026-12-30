@@ -12,6 +12,7 @@ const EXPECTED = [
   // GitHub writes (a payload or a method, or a GraphQL mutation)
   'github-write packages/box-bounty/accept.ts postComment', // BT105: accept posts the decision comment
   'github-write packages/box-bounty/accept.ts setIssueState', // BT105: accept closes (state only)
+  'github-write packages/box-bounty/edit.ts editBounty',
   'github-write packages/box-bounty/gh.ts ensureLabel',
   'github-write packages/box-bounty/reconcile.ts sendIssue',
   'github-write packages/box-bounty/attempt.ts forkOf', // BT115: submit makes the solver's fork when it cannot push

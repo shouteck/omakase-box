@@ -17,6 +17,7 @@
 // recognised, an acting-on line — goes to the `notice` callback instead,
 // so the document stays the only thing on standard output.
 
+import type { EditResult } from './edit.js';
 import { basename } from 'node:path';
 import { boundAmount } from './format.js';
 import type { GitHubPublication } from './gh.js';
@@ -260,6 +261,12 @@ export function postDocument(result: PostResult, lines: readonly string[], notic
 export function closeDocument(result: CloseResult, lines: readonly string[], notices: readonly string[]): JsonObject {
   const { id, outcome, accepted, recorded, branchKept } = result;
   return commandDocument('close', { id, outcome, accepted: accepted === null ? null : { ...accepted }, recorded, branchKept }, lines, notices, CLOSE_FOREIGN_FIELDS);
+}
+
+/** `edit`: whether the issue's task changed, and where it is. */
+export function editDocument(result: EditResult, lines: readonly string[], notices: readonly string[]): JsonObject {
+  const { id, outcome, url } = result;
+  return commandDocument('edit', { id, outcome, url }, lines, notices);
 }
 
 /** BT105: `accept`: the bounty, the solution it names, and the lines the command printed. */

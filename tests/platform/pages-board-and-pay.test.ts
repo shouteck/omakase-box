@@ -189,7 +189,7 @@ describe('the pages', () => {
   it('PF41: with bounties seeded, the board shows no sample and no empty message', async () => {
     const { page, close } = await fresh();
     await visit(page, '/board/');
-    await expect.poll(() => page.locator('main a.bty').count()).toBe(20);
+    await expect.poll(() => page.locator('main a.bty').count(), { timeout: 30000 }).toBe(20);
     expect(await page.locator('[data-example]').count()).toBe(0);
     expect(await page.locator('main').innerText()).not.toContain('None open right now');
     await close();

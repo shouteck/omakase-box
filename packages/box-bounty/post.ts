@@ -12,7 +12,9 @@ import { canonicalFolder } from './folder.js';
 import { formatFor, readFormat } from './format.js';
 import { invalid, isObject, issueNumber, pages, publicationRef, publicRepository, recoverIssue, signedAccount, signedAccountId, type GitHubPublication } from './gh.js';
 import { git, gitOutcome } from './git.js';
-import { ISSUE_BODY_MAX, renderBountyIssue, taskWords, wantedIn } from './issue.js';
+import { namedBounties } from './github-bounty.js';
+import { ISSUE_BODY_MAX, renderBountyIssue } from './issue.js';
+import { holdsTask } from './task-text.js';
 import { locked } from './keep.js';
 import { namedReward } from './money.js';
 import { showPath } from './notice.js';
@@ -59,6 +61,9 @@ export interface PostOptions {
   readonly reward?: string;
 }
 
+/** The title of a task: what its first line that is not blank says. */
+export const titleOfTask = (task: string): string => deriveTitle(task.split('\n').map(line => line.trim()).find(line => line !== '')!);
+
 interface Request {
   readonly root: string;
   readonly reward: number;
@@ -72,7 +77,7 @@ interface Request {
 const sameTask = (text: string): string => text.replace(/\r\n/g, '\n').trim();
 
 // The task file's name as the record keeps it: repository-relative inside the repository, its base name outside.
-function readTask(root: string, path: string): { file: string; text: string } {
+export function readTaskFile(root: string, path: string): { file: string; text: string } {
   const empty = (what: string): never => { throw new BountyRefused('missing-task', `${what}; a bounty needs real task content; next: give the task content on standard input or with --task <file>`); };
   if (path === '-') {
     const text = readFileSync(0, 'utf8');
@@ -98,8 +103,8 @@ function assertBodyFits(count: number, task: number): void {
 function readRequest(options: PostOptions): Request {
   const reward = namedReward(options.reward);
   const { root } = options;
-  const task = readTask(root, options.taskPath);
-  const title = deriveTitle(task.text.split('\n').map(line => line.trim()).find(line => line !== '')!);
+  const task = readTaskFile(root, options.taskPath);
+  const title = titleOfTask(task.text);
   const length = characters(task.text.trim());
   assertBodyFits(length, length);
   const repository = publicRepository(root);
@@ -128,13 +133,12 @@ export interface OpenBounty {
 
 /** This task, already open on GitHub as the signed-in account's bounty. A list that cannot be read refuses. */
 function openBounty(request: Request): OpenBounty | undefined {
-  const wanted = taskWords(request.task.text);
-  const open = pages(request.root, `repos/${request.repository}/issues?state=open&labels=box-bounty&creator=${encodeURIComponent(request.account)}`).flatMap(entry => {
-    if (!isObject(entry) || entry['pull_request'] !== undefined || entry['state'] !== 'open' || typeof entry['body'] !== 'string'
-      || !isObject(entry['user']) || entry['user']['login'] !== request.account) return [];
-    const id = [...entry['body'].matchAll(/<!-- box-bounty:(bt-[a-f\d]{12}) -->/g)].at(-1)?.[1];
-    if (id === undefined || wantedIn(entry['body']) !== wanted) return [];
-    const format = readFormat(entry['body']);
+  const own = pages(request.root, `repos/${request.repository}/issues?state=open&labels=box-bounty&creator=${encodeURIComponent(request.account)}`).filter(isObject)
+    .filter(entry => entry['pull_request'] === undefined && entry['state'] === 'open' && isObject(entry['user']) && entry['user']['login'] === request.account);
+  const open = namedBounties(own).flatMap(({ id, issue: entry }) => {
+    const body = typeof entry['body'] === 'string' ? entry['body'] : '';
+    if (!holdsTask(body, request.task.text)) return [];
+    const format = readFormat(body);
     return [{ id, issue: issueNumber(entry, request.repository), reward: format.kind === 'present' ? format.value.reward.amount : null, commit: format.kind === 'present' ? format.value.workCommit : null }];
   });
   const found = open.sort((a, b) => b.issue.number - a.issue.number)[0];
@@ -179,8 +183,8 @@ function newPost(request: Request, id: string): BountyRecord {
     schemaVersion: 1, kind: 'box-bounty-record', id, title: request.title, createdAt, reward: { amount: request.reward }, stage: 'posting',
     content: { task: request.task, tool: toolVersion() }, github: publication
   };
-  // The listing a stranger reads: the task, how to answer, the stated reward and the licence fact.
-  const issue = renderBountyIssue({ format: formatFor(record), title: record.title, task: request.task.text, board: boardAddress(), licence: plan.licence });
+  // What a stranger reads on GitHub: the task, then how to answer.
+  const issue = renderBountyIssue({ format: formatFor(record), title: record.title, task: request.task.text, board: boardAddress() });
   assertBodyFits(characters(issue.body), characters(request.task.text.trim()));
   record.github = { ...publication, title: issue.title, body: issue.body };
   return record;

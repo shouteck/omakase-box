@@ -137,6 +137,10 @@
    "surface",
    "exit-sites"
   ],
+  "packages/box-bounty/edit.ts": [
+   "surface",
+   "exit-sites"
+  ],
   "packages/box-bounty/errors.ts": [
    "surface",
    "exit-sites"
@@ -242,6 +246,10 @@
    "exit-sites"
   ],
   "packages/box-bounty/take.ts": [
+   "surface",
+   "exit-sites"
+  ],
+  "packages/box-bounty/task-text.ts": [
    "surface",
    "exit-sites"
   ],

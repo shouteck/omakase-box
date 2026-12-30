@@ -7,8 +7,8 @@ without one (BT60). The tool is for public repositories on GitHub and has no oth
 Private repositories and unreadable visibility are refused with no override.
 
 A bounty has one reward: the amount the website read when it first listed it.
-Editing the issue afterwards changes nothing that is shown, owed, charged or
-accepted; to offer another reward, the poster closes the bounty and posts again.
+Editing the issue afterwards changes the task and title that are shown, and nothing
+that is owed, charged or accepted; to offer another reward, the poster closes the bounty and posts again.
 A repository that stops being public has left the site, so a bounty listed after
 it is public again is a new listing. A bounty above the poster's maximum is not
 listed yet: the amount is the one read when it is first listed. Every amount the
@@ -206,6 +206,7 @@ these go here and not to standard output) and `foreignFields` (as above):
 | Command | Document | What it carries |
 |---|---|---|
 | `post` | `post@2` | `id`, `outcome` (`posted`, `finished` or `already-open`), `destination`, `repository`, `branch`, `base`, `commit`, `issue {number, url}`, `reward`, `notIncluded`, `next` |
+| `edit` | `edit@1` | `id`, `outcome` (`changed` or `unchanged`), `url` |
 | `close` | `close@2` | `id`, `outcome` (`closed`, `already-closed` or `accepted`), `accepted`, `branchKept` |
 | `accept` | `accept@2` | `id`, `n`, `commit`, `solver`, `posted`, `amount`, `recorded` |
 | `take` | `take@2` | `id`, `outcome`, `repository`, `branch`, `bountyBranch`, `baseCommit`, `workspace`, `reward` |
@@ -318,9 +319,7 @@ limit:
    is quoted, the owner's and the solver's alike: once a
    solution is merged, the owner's tree and history hold the names, subjects and
    contents the solver wrote, and the tool cannot tell whose a name is. That
-   covers the licence line of the issue
-   body (the licence file's name and the licence package.json declares), and
-   the refusals that name a path. A path the tool builds itself (under
+   covers the refusals that name a path. A path the tool builds itself (under
    `.box/`) and the
    repository's own location print as they are.
 
@@ -388,10 +387,10 @@ The retired project limits file grants nothing and is no longer read.
 When nothing local was needed,
 the branch is a name pointing at the existing commit and **zero file content
 is uploaded**; otherwise only the new commits go up, identifiers unchanged.
-The issue says the task, what was tried, the branch to branch from and the
-commit it is based on, how to answer (fork, branch from the bounty branch,
-pull request against it), the reward (the owner's amount in force at posting)
-and the licence as a fact — and carries the
+The issue holds the task first, above one hidden mark, `<!-- The task ends
+here. -->`, then below a line how to change the task and how to solve it. No
+amount stands there as text; the reward is in the hidden block at the end and, with
+a website, in the picture above the task. The issue carries the
 `box-bounty` label, created on the repository when missing. The issue address,
 number and branch are kept in the local record and shown by `status` and the
 open-bounties line.
@@ -651,7 +650,7 @@ the text with `\r\n` read as `\n`, trimmed, and exactly equal.
   account, is finished with its frozen commit, id, title, body and reward. A
   different `--reward` refuses `post-unfinished`.
 - A task already open on GitHub (an open `box-bounty` issue of the signed-in
-  account, with a bounty marker, holding exactly this text) is shown and nothing
+  account, with a bounty marker or our title, holding exactly this text) is shown and nothing
   is posted, when `--reward` is the one it states (or it states none that reads) and
   nothing is accepted.
   Another reward refuses `already-open`: `<id> is already open for $<n>`, then
@@ -694,6 +693,15 @@ its checks again on the commit named.
 
 ## The commands after post
 
+- `edit <id> --task <file|->` changes the bounty's title (by `post`'s rule) and the
+  words above the mark, in one write to GitHub, and nothing else of the issue; the
+  reward, the branch and the commit stay. It works for the account that posted the
+  bounty, on an open or a closed one, and does not ask the website. It prints
+  `<id> — task changed — <issue url>`, or `task unchanged` without a write. GitHub
+  takes no condition on a write, so an edit made between its read and its write is
+  replaced. An issue whose text was replaced altogether has no mark: `edit` refuses
+  `task-marks-missing`. The tool still knows such a bounty: by the hidden mark, else
+  by the title `[box bounty <id>]` on an issue of the signed-in account.
 - `look <id> <n>` reads and checks pull request `n` and shows the
   solver's diff inside a labelled block, marked as theirs. `--full` prints
   a large change.

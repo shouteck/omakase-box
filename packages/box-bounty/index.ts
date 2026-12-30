@@ -4,6 +4,7 @@ export { asWholeRun } from './git.js';
 import { checkedSolution as checkedSolutionCommand,listGitHubAnswers as listGitHubAnswersCommand } from './collect.js';
 import { takeBounty as takeBountyCommand } from './take.js';
 import { postBounty as postBountyCommand } from './post.js';
+import { editBounty as editBountyCommand } from './edit.js';
 import { acceptBounty as acceptBountyCommand, closeBounty as closeBountyCommand } from './close.js';
 import { renderStatus as renderStatusCommand } from './render.js';
 import { lookBounty as lookBountyCommand } from './look.js';
@@ -22,6 +23,9 @@ export const checkedSolution = command(checkedSolutionCommand);
 export const listGitHubAnswers = command(listGitHubAnswersCommand);
 export const postBounty = command(postBountyCommand);
 export const closeBounty = command(holding(closeBountyCommand));
+export const editBounty = command(holding(editBountyCommand));
+export { editLine } from './edit.js';
+export type { EditResult } from './edit.js';
 export const acceptBounty = command(holding(acceptBountyCommand));
 export { mergeMeaningLine, standingAccept } from './accept.js';
 export const renderStatus = command(renderStatusCommand);
@@ -32,7 +36,7 @@ export const takeBounty = command(takeBountyCommand);
 // pin-window treatment. `lookDocument` is a pure map of the LookResult —
 // no reads — and rides unwrapped.
 export const statusDocument = command(statusDocumentCommand);
-export { acceptDocument, closeDocument, lookDocument, lookTaskDocument, postDocument, refusalDocument, splitNext, submitDocument, takeDocument, textDocument } from './json.js';
+export { acceptDocument, closeDocument, editDocument, lookDocument, lookTaskDocument, postDocument, refusalDocument, splitNext, submitDocument, takeDocument, textDocument } from './json.js';
 export type { StatusDocumentOptions } from './json.js';
 export type { LookResult } from './look.js';
 export { LOOK_BYTES_MAX, LOOK_DIFF_LIMIT } from './look.js';

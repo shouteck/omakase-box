@@ -123,7 +123,7 @@ describe('what counts as already open', { timeout: 120000 }, () => {
   it.each([
     ['closed', (issue: Issue) => ({ ...issue, state: 'closed' })],
     ['opened by another account', (issue: Issue) => ({ ...issue, user: { login: 'stranger' } })],
-    ['without the bounty marker', (issue: Issue) => ({ ...issue, body: issue.body.replace(/<!-- box-bounty:bt-[a-f\d]{12} -->/g, '') })]
+    ['without the bounty marker and our title', (issue: Issue) => ({ ...issue, title: 'Repair the greeting.', body: issue.body.replace(/<!-- box-bounty:bt-[a-f\d]{12} -->/g, '') })]
   ])('not an issue holding the same text that is %s: a new bounty is posted', (_what, change) => fixture(context => {
     const { repo, id, state, update } = context;
     update({ issues: state().issues.map(change) });
