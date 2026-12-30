@@ -58,6 +58,8 @@ resolved against the registry first).
 - ac1.test.ts::posting the same task again shows the accepted bounty while it is not closed — an accepted bounty that is not closed now refuses `already-open` and names `close`
 - pf15.test.ts::status says nothing once PayPal took the payment — `status` says the paid line
 - pf64.test.ts::the owner: the close reads the bounty's answer, keeps it, and status says the same line until it is paid — `status` says the paid line
+- bt102.test.ts::merged on another copy: the website's answer, or not known whether paid — `status` says the paid line
+- pf5.test.ts::a merged bounty that reads %s — `status` says the paid line
 
 Test setup, with the same expectations: the waiting pull request in `bt115-take.test.ts` is another account's, and the
 second-page case in `post.test.ts` posts with a $5 reward. `llms.test.ts` names the new command in its list of steps.

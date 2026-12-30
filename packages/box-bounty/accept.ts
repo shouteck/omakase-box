@@ -279,16 +279,15 @@ export function mergeMeaningLine(root: string, record: BountyRecord, attempt: { 
   if (accepted !== null) {
     return record.github.issueState === 'closed' ? `next: #${accepted.n} is accepted` : `#${accepted.n} is accepted\nnext: omakase-box close ${record.id}`;
   }
-  if (record.github.issue !== null && closedUnmerged(root, record.github.repository, attempt.n)
+  if (record.github.issue !== null && closedUnmerged(root, record.github.repository, record.github.branch, attempt.n)
     && issueStateOf(root, record.github.repository, record.github.issue.number) === 'closed') return '';
   const amount = boundAmount(record) ?? 0;
   const owed = amount > 0 ? ` (you then owe ${solverPayee(attempt.author ?? null)} $${amount})` : '';
   return `next: omakase-box accept ${record.id} ${attempt.n} ${attempt.commit.slice(0, 7)}${owed}`;
 }
 
-function closedUnmerged(root: string, repository: string, n: number): boolean {
-  const pull = api(root, `repos/${repository}/pulls/${n}`);
-  return isObject(pull) && pull['state'] === 'closed' && typeof pull['merged_at'] !== 'string';
+function closedUnmerged(root: string, repository: string, branch: string, n: number): boolean {
+  return bountyPulls(root, repository, branch).some(pull => isObject(pull) && pull['number'] === n && pull['state'] === 'closed' && typeof pull['merged_at'] !== 'string');
 }
 
 /** Whether GitHub marks pull request n merged. A pull request GitHub no longer has is not; any other failed read is no answer. */

@@ -532,7 +532,7 @@ describe('the payment line of a rebuilt bounty', { timeout: 180000 }, () => {
     expect(seen(copy, world.id)).toEqual({ lines: ['Payment: $25 to @solver1, not known whether paid.'], way: 'unknown', payment: null });
     expect(seen(copy, world.id, 'not-read')).toEqual({ lines: [`Payment: $25 to @solver1. See ${page}`], way: 'unknown', payment: null });
     expect(seen(copy, world.id, 'owner')).toEqual({ lines: [`Payment: you owe @solver1 $25. Pay: ${page}`], way: 'owner', payment: { owed: 25, solver: 'solver1' } });
-    expect(seen(copy, world.id, 'paid')).toEqual({ lines: [], way: 'paid', payment: null });
+    expect(seen(copy, world.id, 'paid')).toEqual({ lines: ['Payment: $25 to @solver1, paid.'], way: 'paid', payment: null });
   }, solver));
 
 });
