@@ -16,7 +16,7 @@ Branch `wave/gw1-project-messages`, from `38f8aabf667978f8875c84a541f36b7cf55e50
 
 ### Texts
 - The skill says `post` adds the webhook (`how-to.ts`, and the generated launch skill).
-- The read-a-bounty description says a new solution shows "usually within a minute".
+- The read-a-bounty description says "A new solution usually shows within a minute".
 - `docs/box-v4/BOUNTY.md` describes the webhook and the field.
 - `docs/box-v4/register.json` places the two new files.
 

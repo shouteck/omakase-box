@@ -143,15 +143,16 @@ function closeUnposted(root: string, record: BountyRecord): CloseResult {
 }
 
 export function closeBounty(root: string, id: string): CloseResult {
-  const result = closeOne(root, id);
-  // Last, however the close came out.
-  const { repository, issue } = loadRecord(root, id).github;
+  const record = loadRecord(root, id);
+  const result = closeOne(root, record);
+  // Last, however the close came out. A post that never finished has its issue filled in on this record by now.
+  const { repository, issue } = record.github;
   const removed = removeWebhook(root, repository, issue?.number ?? null);
   return removed === null ? result : { ...result, lines: [...result.lines, removed] };
 }
 
-function closeOne(root: string, id: string): CloseResult {
-  const record = loadRecord(root, id);
+function closeOne(root: string, record: BountyRecord): CloseResult {
+  const { id } = record;
   const publication = record.github;
   const account = signedAccount(root);
   if (record.stage === 'posting') {

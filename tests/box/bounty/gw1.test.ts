@@ -3,9 +3,12 @@
 import { join } from 'node:path';
 import { writeFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { acceptBounty, closeBounty, lookBounty, postBounty, postDocument } from '../../../packages/box-bounty/index.js';
+import { acceptBounty, closeBounty, forgetRecord, lookBounty, postBounty, postDocument } from '../../../packages/box-bounty/index.js';
 import { scratchHomePerTest } from './scratch-home.js';
-import { answerGhInProcess, fixture, unpostedFixture, type GithubFixture } from './github-fixture.js';
+import { useGitHubTransportForTests } from '../../../packages/box-bounty/gh.js';
+import { answerGhInProcess, fixture, STANDIN, unpostedFixture, type GithubFixture } from './github-fixture.js';
+import { inProcessGh } from './gh-inprocess.js';
+import { git } from './support.js';
 
 const site = vi.hoisted(() => ({ address: '' }));
 vi.mock('../../../packages/box-bounty/board.js', async original => ({
@@ -117,6 +120,25 @@ describe('close removes it with the last open bounty', { timeout: 180000 }, () =
     g.update({ fail: undefined });
     expect(closeBounty(g.repo, record.id).lines.at(-1)).toBe(REMOVED);
     expect(hooks(g)).toEqual([]);
+  }));
+
+  it('a close that is done stays done when GitHub cannot be read afterwards', () => fixture(g => {
+    g.update({ hooks: [{ id: 2, config: { url: HOOK } }] });
+    // No record here, as in another copy of the project: the close reads the bounty from GitHub.
+    forgetRecord(g.repo, g.id);
+    const gh = inProcessGh(STANDIN);
+    const gone = () => g.state().issues[0]!.state === 'closed' && git(g.repo, ['ls-remote', g.bare, `refs/heads/box-bounty/${g.id}`]) === '';
+    let failed = 0;
+    useGitHubTransportForTests((root, args) => {
+      if (!gone()) return gh(root, args);
+      failed += 1;
+      return { status: 1, stdout: '', stderr: 'error connecting to api.github.com' };
+    });
+    const result = closeBounty(g.repo, g.id);
+    expect(result.outcome).toBe('closed');
+    expect(result.lines).toEqual([`Closed: ${g.id}. Nothing was accepted.`]);
+    expect(failed).toBeGreaterThan(0);
+    expect(hooks(g)).toHaveLength(1);
   }));
 
   it('also when a solution was accepted', () => fixture(g => {
