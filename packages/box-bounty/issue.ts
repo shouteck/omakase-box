@@ -18,6 +18,7 @@ export function renderBountyIssue(input: { format: BountyFormat; title: string; 
   const body = [
     ...(board === '' ? [] : [pictureLine(board, id), '']),
     writtenTask(task),
+    // With this blank line GitHub draws "---" as a line; without it the text above becomes a heading.
     '',
     '---',
     END_MARK,

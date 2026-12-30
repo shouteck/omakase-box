@@ -15,7 +15,7 @@ Base: `5d0739b6` (`origin/master`) · Branch: `wave/il1-issue-layout`
 - The website: an issue a bounty is held from stays that bounty whatever its text says. Its id, reward, branch, start commit
   and creation time stay as held, and an edit of the text changes nothing that is owed or how it is paid. A held row is found
   by an id the issue names (title, mark or block) and then matched on repository and issue number, so no read covers the
-  whole table. An issue that names none any more is read directly once a full search has passed it by.
+  whole table. At most three ids are taken from one issue: the title's, the last mark's and the block's. An issue that names none any more is read directly once a full search has passed it by.
 - What still takes a bounty off: its issue deleted, its repository private or unlisted, the test board's minimum. A direct
   read answered by another issue (a transfer) is judged by that issue's own block, as before.
 - The tool finds the poster's bounty by the hidden mark, else by the title `[box bounty <id>]` on an issue of the signed-in

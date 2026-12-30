@@ -59,13 +59,13 @@ const heldFrom = (rows: readonly Held[], issue: unknown): Held | undefined => {
   return rows.find(row => record(issue) && row.issue_number === issue['number'] && row.repository.toLowerCase() === from);
 };
 
-/** The ids an issue names: by its title, its hidden mark and its block. */
+/** At most three ids per issue: the title's, the last hidden mark's and the block's. */
 function namedBy(issue: unknown): string[] {
   if (!record(issue)) return [];
   const body = typeof issue['body'] === 'string' ? issue['body'] : '';
   const format = readFormat(body);
-  return [titleId(issue['title']), ...[...body.matchAll(/<!-- box-bounty:(bt-[a-f\d]{12}) -->/g)].map(match => match[1]), format.kind === 'present' ? format.value.id : undefined]
-    .filter(id => id !== undefined);
+  const mark = [...body.matchAll(/<!-- box-bounty:(bt-[a-f\d]{12}) -->/g)].at(-1)?.[1];
+  return [titleId(issue['title']), mark, format.kind === 'present' ? format.value.id : undefined].filter(id => id !== undefined);
 }
 
 /**

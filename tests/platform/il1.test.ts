@@ -102,6 +102,27 @@ describe('IL1: the website', () => {
     expect(await rows()).toEqual([ID]);
   });
 
+  it('takes at most three ids from an issue: the run has the same statements, and the page\'s other bounties are read', async () => {
+    const marks = Array.from({ length: 1500 }, (_, n) => `<!-- box-bounty:bt-${n.toString(16).padStart(12, '0')} -->`).join('\n');
+    const other = (id: string, number: number, task: string) => issue({ id, number, task, updatedAt: new Date(r.clock.at).toISOString() });
+    const run = async (body: string) => {
+      await r.close();
+      r = await rig();
+      r.standin.repositories.set(REPOSITORY, { language: 'Go', visibility: 'public' });
+      r.standin.issues = [other(ID, 44, 'Old.')];
+      await refreshUntilDone(r);
+      r.clock.at += 16 * MINUTE;
+      r.standin.issues = [issue({ id: 'bt-ffffffffffff', number: 90, rawBody: body, updatedAt: new Date(r.clock.at).toISOString() }),
+        other(ID, 44, 'New.'), other('bt-bbbbbbbbbbbb', 45, 'Another.')];
+      let statements = 0;
+      const db = r.env.DB;
+      await refresh({ ...r.env, DB: { prepare: sql => { statements += 1; return db.prepare(sql); }, batch: list => db.batch(list) } });
+      expect([(await row())?.['task'], (await row('bt-bbbbbbbbbbbb'))?.['task']]).toEqual(['New.', 'Another.']);
+      return statements;
+    };
+    expect(await run(marks)).toBe(await run('No marks.'));
+  });
+
   it('still removes a held bounty whose issue is deleted', async () => {
     r.standin.issues.push(issue());
     await refreshUntilDone(r);
