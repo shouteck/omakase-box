@@ -186,19 +186,14 @@ function statusCountingCalls(repo: string): { rewards: Map<string, unknown>; cal
 
 describe('RW1: status asks the website once for all the open bounties', () => {
   // @guards PY2
-  it('a website that accepts connections and never answers: one call, and every reward is the issue\'s', { timeout: 180000 }, async () => {
-    const silent = spawn(process.execPath, ['-e', "require('node:net').createServer(() => {}).listen(0, '127.0.0.1', function () { console.log(this.address().port); })"], { stdio: ['ignore', 'pipe', 'inherit'] });
-    try {
-      const port = await new Promise<string>(done => silent.stdout!.once('data', chunk => done(String(chunk).trim())));
-      postedFixture(({ bare, repo, id, state, update }) => {
-        const bounties = twelve(bare, id, state, update, n => 10 + n);
-        setBoardAddress(`http://127.0.0.1:${port}`);
-        const { rewards, calls } = statusCountingCalls(repo);
-        expect(rewards).toEqual(new Map(bounties.map((bounty, n) => [bounty.id, 10 + n])));
-        expect(calls).toBe(1);
-      }, posted);
-    } finally { silent.kill(); }
-  });
+  it('a website that accepts connections and never answers: one call, and every reward is the issue\'s', { timeout: 180000 }, () => postedFixture(({ bare, repo, id, state, update }) => {
+    const bounties = twelve(bare, id, state, update, n => 10 + n);
+    writeFileSync(join(folder, 'routes.json'), JSON.stringify(Object.fromEntries(bounties.map(bounty => [`/bounties/${bounty.id}.json`, { silent: true }]))));
+    setBoardAddress(board);
+    const { rewards, calls } = statusCountingCalls(repo);
+    expect(rewards).toEqual(new Map(bounties.map((bounty, n) => [bounty.id, 10 + n])));
+    expect(calls).toBe(1);
+  }, posted));
 
   // @guards PY2
   it('twelve edited issues: every reward is the website\'s', { timeout: 180000 }, () => postedFixture(({ bare, repo, id, state, update }) => {
