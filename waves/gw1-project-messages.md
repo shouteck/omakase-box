@@ -18,6 +18,7 @@ Branch `wave/gw1-project-messages`, from `38f8aabf667978f8875c84a541f36b7cf55e50
 - The skill says `post` adds the webhook (`how-to.ts`, and the generated launch skill).
 - The read-a-bounty description says a new solution shows "usually within a minute".
 - `docs/box-v4/BOUNTY.md` describes the webhook and the field.
+- `docs/box-v4/register.json` places the two new files.
 
 ## How it behaves
 - The row stays while the website holds the repository. Where the project's hook is removed or switched off, its live bounties are read every ten minutes.
@@ -30,7 +31,10 @@ Branch `wave/gw1-project-messages`, from `38f8aabf667978f8875c84a541f36b7cf55e50
 - `tests/platform/gw1.test.ts`: the address, the line's place, the pace, the row.
 - `tests/platform/gw1-journey.test.ts`: post, ping, solution, message, one run, the website shows it.
 - `tests/box/bounty/gw1.test.ts`: adding and removing the hook.
-- `tests/box/bounty/github-fixture.ts`: the stand-in `gh` answers the hooks endpoints. No expected outcome of an existing test changed.
+- `tests/box/bounty/github-fixture.ts`: the stand-in `gh` answers the hooks endpoints. The other existing tests expect what they did, but for one list.
+
+## Changed expectations
+- bt82.test.ts::lists every outward call exactly — two calls are added to the exact list: `post` adds the webhook and `close` removes it
 
 ## Result
 - Carried by: area bot, Claude Code / claude-sonnet-5-6
