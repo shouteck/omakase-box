@@ -3,7 +3,7 @@
 // What the comments and pull requests add up to is decided by decisions.ts, which the website uses too.
 import { requireBlock } from './rebuild.js';
 import { BountyRefused } from './errors.js';
-import { boardAddress, readBountyDetail, rewardOf, tellAccepted, UNREACHABLE_LINE, websiteDown, websiteRecord, type Told, type WebsiteRecord } from './board.js';
+import { boardAddress, listedReward, readBountyDetail, rewardOf, tellAccepted, UNREACHABLE_LINE, websiteDown, websiteRecord, type Told, type WebsiteRecord } from './board.js';
 import { acceptText, answerOf, decisionOf, samePerson, type Account, type Answer, type Decision, type PullFacts } from './decisions.js';
 import { api, invalid, isObject, login, pagesOnce, readOnlyApi, signedAccount, type GitHubPublication, type GitHubReadOptions } from './gh.js';
 import { checkedPaying, paymentLine, type Paying } from './pay.js';
@@ -247,7 +247,8 @@ function tell(id: string, { repository, number, n }: PendingAcceptance, comment:
  */
 export function checkAccept(root: string, id: string, n: number, commit: string): { record: BountyRecord; solver: string; pending: PendingAcceptance } {
   const { record, repository, number, poster } = postedRecord(root, id);
-  requireBlock(id, record.github);
+  // Without a block, the bounty's terms are the website's where it lists this very issue.
+  if (record.github.noBlock === true && listedReward(id, repository, number) === null) requireBlock(id, record.github);
   if (signedAccount(root) !== poster) throw new BountyRefused('accept-not-yours', `${id} was posted by ${poster}; nothing was sent; next: sign in as ${poster}`);
   const { head, solver } = readSolution(root, id, record, repository, n, commit);
   const place = placeOf(record);

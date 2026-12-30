@@ -4,8 +4,8 @@
 import { BountyRefused } from './errors.js';
 import { api,isObject,invalid,pages,remoteGit,signedAccount,type GitHubPublication } from './gh.js';
 import { atCommandStart,gitOutcome } from './git.js';
-import { bountyIssueTitle } from './issue.js';
-import { checkBounty,findBounty,openedBy,type GitHubBounty,type Issue,mainBranch } from './github-bounty.js';
+import { titleIn } from './task-text.js';
+import { checkBounty,findBounty,namedBounties,openedBy,type GitHubBounty,type Issue,mainBranch } from './github-bounty.js';
 import { emitMergeNotice,plainLine,showPath } from './notice.js';
 import { saveRecord,setRecordRebuilder } from './record.js';
 import type { BountyRecord } from './record.js';
@@ -91,7 +91,6 @@ export interface AccountBounties {
   readonly read: boolean;
 }
 
-const MARKER = /<!-- box-bounty:(bt-[a-f\d]{12}) -->/;
 const bodyOf = (issue: Issue): string => typeof issue['body'] === 'string' ? issue['body'] : '';
 
 /** The signed-in account's bounties, from one listing. Each open one is read into this process; a closed one is only named. */
@@ -105,15 +104,15 @@ export function readAccountBounties(root: string): AccountBounties {
     const issues = pages(root, `repos/${repository}/issues?state=all&labels=box-bounty`).filter((entry): entry is Issue => isObject(entry) && entry['pull_request'] === undefined);
     if (issues.length === 0) return { lines, closed, read: true };
     const mine = issues.filter(openedBy(signedAccount(root)));
+    const named = new Map(namedBounties(mine).map(entry => [entry.issue, entry.id]));
     for (const issue of mine) {
-      const id = MARKER.exec(bodyOf(issue))?.[1];
+      const id = named.get(issue);
       // Labelled as a bounty and naming none: said, so that an edited issue does not just drop out of the list.
       if (id === undefined && issue['state'] === 'open') lines.push(`issue #${String(issue['number'])} — not read from GitHub (github-issue-mismatch): it carries the box-bounty label and no bounty marker; next: restore its text at ${String(issue['html_url'])}`);
       if (id === undefined || readStored(root, id).state !== 'missing') continue;
       if (issue['state'] !== 'open') {
-        const prefix = bountyIssueTitle(id, '');
         const title = typeof issue['title'] === 'string' ? issue['title'] : id;
-        closed.push({ id, title: plainLine((title.startsWith(prefix) ? title.slice(prefix.length) : title).replaceAll('&lt;', '<')),
+        closed.push({ id, title: plainLine(titleIn(title, id, bodyOf(issue))),
           closedAt: typeof issue['closed_at'] === 'string' ? issue['closed_at'] : '', issue: { number: Number(issue['number']), url: String(issue['html_url']) } });
         continue;
       }

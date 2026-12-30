@@ -61,6 +61,11 @@ describe('BT61: a document per command', { timeout: 300000 }, () => {
     expect(String(posted['destination'])).toContain(issue.url.split('/issues/')[0]!.replace('https://github.com/', ''));
   }));
 
+  it('edit: whether the task changed, and where it is', () => world.run(() => {
+    const edited = doc(repo, ['edit', id, '--task', 'TASK.md', '--json']);
+    expect(edited).toMatchObject({ schema: 'box-bounty/edit@1', id, outcome: 'unchanged' });
+  }));
+
   it('accept: the choice recorded, and the bounty branch left for close', () => world.run(() => {
     pr('solver-a', {}, `box-bounty/${id}`, `box-bounty/${id}`);
     box(repo, ['look', id, '1']);

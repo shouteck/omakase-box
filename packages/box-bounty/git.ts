@@ -339,20 +339,6 @@ export function dryMergeOnto(repo: string, theirs: string): DryMerge {
   return mergeTree(repo, base, 'HEAD', theirs);
 }
 
-// Raw blob bytes for a path inside the snapshot commit. cat-file reads the object
-// directly: no eol, attribute or filter transforms ever apply, so the bytes are
-// exactly what the identifier records. Returns null when the path is not a blob
-// in the tree (a link's target that was never itself tracked).
-export function gitBlob(repo: string, commit: string, path: string, env: GitEnv = {}): Buffer | null {
-  const result = spawnSync(gitProgram(), [...safeArgs(repo, ['cat-file'], 'foreign'), 'cat-file', 'blob', `${commit}:${path}`], {
-    env: gitEnvironment(env),
-    maxBuffer: GIT_OUTPUT_LIMIT,
-    windowsHide: true
-  });
-  if (result.status !== 0 || result.error !== undefined) return null;
-  return result.stdout;
-}
-
 // One `cat-file --batch` reads every object expression asked for; a name that
 // is not a blob maps to null, exactly as one `cat-file blob` would.
 function gitBatchBlobs(repo: string, names: readonly string[]): Map<string, Buffer | null> {

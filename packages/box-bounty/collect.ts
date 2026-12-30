@@ -1,4 +1,5 @@
 import { parseNameStatus } from './publish-plan.js';
+import { titleId } from './task-text.js';
 import { bountyPulls, isMergedOnGitHub, posterOf, readStanding } from './accept.js';
 import { samePerson } from './decisions.js';
 import { dealUnknown, readRecord } from './board.js';
@@ -66,7 +67,7 @@ export function refreshGitHubStatus(root: string, record: BountyRecord): void {
   if (publication.state !== 'posted' || publication.issue === null) return;
   const closed = publication.issueState === 'closed';
   try {
-    if (!publication.body.includes(`<!-- box-bounty:${record.id} -->`)) return invalid('github-issue-mismatch', `the issue is not this bounty's; nothing was read from it; next: omakase-box status`);
+    if (!publication.body.includes(`<!-- box-bounty:${record.id} -->`) && titleId(publication.title) !== record.id) return invalid('github-issue-mismatch', `the issue is not this bounty's; nothing was read from it; next: omakase-box status`);
     const answers = listGitHubAnswers(root, record.id, record);
     publication.answers = { at: new Date().toISOString(), text: answers };
     const merged = record.merged ?? [];

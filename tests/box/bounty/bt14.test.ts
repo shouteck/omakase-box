@@ -48,7 +48,7 @@ describe('compact status leads with what waits', () => {
 
 describe('a failed refresh names the reason — and a hopeless one offers no retry', () => {
   it('an issue that is not this bounty\'s names github-issue-mismatch and no retry', () => postedFixture(({ repo, id, state, update }) => {
-    update({ issues: [{ ...state().issues[0]!, body: 'edited outside — the bounty marker is gone' }] });
+    update({ issues: [{ ...state().issues[0]!, title: 'Another title', body: 'edited outside — the bounty marker is gone' }] });
     const stale = renderStatus(repo);
     expect(stale).toContain('github-issue-mismatch');
     expect(stale).toContain('next: restore its text at ');

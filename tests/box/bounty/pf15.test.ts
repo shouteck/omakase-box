@@ -49,13 +49,12 @@ describe('against a board', { timeout: 180000 }, () => {
     const id = post(repo);
     const body = loadRecord(repo, id).github!.body;
     // PF33: one plain line, no provider named; the pull-request route is gone where a board is set.
-    // BT114: the first line states the reward and links the bounty; the reward section links how to be paid.
-    expect(body.split('\n')[0]).toBe(`**$5 reward** · [See it on Omakase Box](${board}/b/${id}/)`);
-    expect(body).toContain(`[Set up how you get paid](${board}/me/#get-paid)`);
+    // The picture line links the bounty; the last line of our part links how to be paid.
+    expect(body.split('\n')[0]).toBe(`[![See this bounty on Omakase Box](${board.replace('://', '://pictures.')}/${id}.svg)](${board}/b/${id}/)`);
     expect(body).not.toContain('say how in your pull request');
     expect(body).not.toContain('On the board:');
-    expect(body).toMatch(/owed the full \$5\. One solution earns it\.\n\n\[Set up how you get paid\]/);
-    expect(body).toMatch(/^Or let the tool do it: `omakase-box take bt-[a-f\d]{12}`, then `omakase-box submit bt-[a-f\d]{12}`\. To install it: `npx -y omakase-box@latest setup`\.$/m);
+    expect(body).toContain(`One solution earns the reward, once it is accepted. [Set up how you get paid](${board}/me/#get-paid)`);
+    expect(body).toMatch(/^Or use the tool: `omakase-box take bt-[a-f\d]{12}`, then `omakase-box submit bt-[a-f\d]{12}`\. To install it: `npx -y omakase-box@latest setup`\.$/m);
     expect(body).not.toContain('pay-to');
     const read = readFormat(body);
     expect(read.kind === 'present' && read.value.schemaVersion).toBe(4);

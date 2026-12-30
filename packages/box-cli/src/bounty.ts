@@ -7,7 +7,7 @@ import { resolve } from 'node:path';
 import { asWholeRun, mergeMeaningLine, type BountyRecord } from '../../box-bounty/index.js';
 import { acceptDocument, acceptBounty, actingOn, BountyRefused, BountyUsage, closeBounty, parseOptions, commandHelp, UNKNOWN_USAGE, BOUNTY_COMMANDS, postBounty, alreadyOpenLines, renderHelp, renderStatus, resolveRepoRoot, setMergeNoticeListener, notIncludedLine, statusDocument, lookDocument } from '../../box-bounty/index.js';
 import type { ParsedOptions } from '../../box-bounty/index.js';
-import { closeDocument, postDocument, refusalDocument, submitDocument, submitTakenResult, takeDocument, textDocument } from '../../box-bounty/index.js';
+import { closeDocument, editBounty, editDocument, editLine, postDocument, refusalDocument, submitDocument, submitTakenResult, takeDocument, textDocument } from '../../box-bounty/index.js';
 import { attemptStatus, discover, discoverDocument, loadTaken, renderDiscover, submittedStatus, takeBounty, takenOverview } from '../../box-bounty/index.js';
 import { rebuildOpen, conflictLine, escapeControls, lookBounty, lookTaskDocument, readTask, renderTask, solverBlock, openRecords, readGitPinsOncePerProcess } from '../../box-bounty/index.js';
 
@@ -215,6 +215,16 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
         say(`next: omakase-box status ${result.record.id}`);
       }
       if (jsonRequested) printDocument(postDocument(result, out, notices));
+    } else if (subcommand === 'edit') {
+      const parsed = parse('edit');
+      const [id] = parsed.positionals;
+      const task = parsed.values['--task'];
+      if (id === undefined || task === undefined) usageError('edit needs <id> and --task <file|-> — run omakase-box help');
+      const root = resolveRepoRoot(repoPath(parsed), 'edit');
+      sayActingOn(root);
+      const result = editBounty(root, id, task === '-' ? '-' : resolve(task));
+      say(editLine(result));
+      if (jsonRequested) printDocument(editDocument(result, out, notices));
     } else if (subcommand === 'look') {
       const parsed = parse('look');
       const usage = 'omakase-box look <id> [<n>] [--full] [--json] [--repo <path>]';

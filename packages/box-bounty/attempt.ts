@@ -166,9 +166,7 @@ export function pullRequestText(id: string, facts: Facts, login: string, board: 
   const issue = `#${String(facts.issueNumber)}`;
   // The website address comes from this computer's environment: only a plain origin is written. Anything else leaves the link out.
   const link = PLAIN_ORIGIN.test(board) ? [`[See the bounty on Omakase Box](${board}/b/${id}/)`] : [];
-  const paragraphs = facts.reward > 0
-    ? [`For the **$${facts.reward}** bounty in ${issue}.`, `If this is accepted, @${login} is owed the $${facts.reward}.`, ...link]
-    : [`For the bounty in ${issue}.`, ...link];
+  const paragraphs = [`For the bounty in ${issue}.`, ...(facts.reward > 0 ? [`If this is accepted, @${login} is owed the reward.`] : []), ...link];
   return { title, body: paragraphs.join('\n\n') };
 }
 

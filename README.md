@@ -35,7 +35,7 @@ npx -y omakase-box@latest setup
 
 Set up payment on [your page](https://omakasebox.dev/me/):
 
-- **To post:** Add a card and turn on automatic payment. A bounty above your maximum isn't listed. It's $1 until you raise it.
+- **To post:** Add a card and turn on automatic payment. The most you can offer per bounty is $1 until you raise it.
 - **To solve:** Add a way to get paid. For automatic payment, connect Stripe before your solution is accepted; the poster must have it turned on.
 
 Then ask your agent:

@@ -1,7 +1,7 @@
 import { remoteUrl,invalid, refuseIfUnreachable } from './gh.js';
 import { spawnSync } from 'node:child_process';
 import { BountyRefused } from './errors.js';
-import { git,gitBlob,gitOutcome,gitProgram,gitRefsWrite,ownerGitOutcome } from './git.js';
+import { git,gitOutcome,gitProgram,gitRefsWrite,ownerGitOutcome } from './git.js';
 import { withoutTokens } from './github-auth.js';
 
 // ---------------------------------------------------------------------------
@@ -102,10 +102,7 @@ export interface GitHubPlan {
   readonly head: string;
   /** Commits the branch would publish that GitHub lacks, oldest first. */
   readonly pushed: readonly { readonly sha: string; readonly subject: string }[];
-  readonly licence: { readonly file: string | null; readonly declared: string | null };
 }
-
-const LICENCE_NAME = /^licen[cs]e([._ -].*)?$/i;
 
 export function planGitHub(root: string, repository: string, id: string): GitHubPlan {
   const head = gitOutcome(root, ['rev-parse', 'HEAD']).stdout.trim();
@@ -130,20 +127,6 @@ export function planGitHub(root: string, repository: string, id: string): GitHub
     if (base === undefined) {
       return invalid('github-no-public-base', 'the current branch shares no commit with the GitHub repository — there is nothing public to point solvers at; next: fetch from the GitHub repository so the branches share a commit, or check origin');
     }
-    // The licence fact, from the tree solvers will see: a licence file at the
-    // branch root, plus the licence a package.json there declares.
-    const rootEntries = gitOutcome(root, ['-c', 'core.quotepath=false', 'ls-tree', '-z', '--name-only', head]).stdout.split('\0');
-    const licenceFile = rootEntries.find(entry => LICENCE_NAME.test(entry)) ?? null;
-    let declared: string | null = null;
-    // The root listing already answered whether package.json is there — the
-    // blob is read only when it is.
-    const packageJson = rootEntries.includes('package.json') ? gitBlob(root, head, 'package.json') : null;
-    if (packageJson !== null) {
-      try {
-        const pkg = JSON.parse(packageJson.toString('utf8')) as { license?: unknown };
-        if (typeof pkg.license === 'string' && pkg.license.trim() !== '') declared = pkg.license.trim();
-      } catch { /* an unreadable package.json leaves declared null — a fact, not an error */ }
-    }
     // One log --no-walk answers every commit-subject question, in the same
     // oldest-first order the pushed list is built in.
     const subjectShas = [...unpushed].reverse();
@@ -151,7 +134,7 @@ export function planGitHub(root: string, repository: string, id: string): GitHub
       ? []
       : git(root, ['log', '--no-walk=unsorted', '--format=%s', ...subjectShas]).split('\n');
     const pushed = subjectShas.map((sha, index) => ({ sha, subject: subjects[index] ?? '' }));
-    return { base, head, pushed, licence: { file: licenceFile, declared } };
+    return { base, head, pushed };
   } finally {
     dropTipRefs(root, id);
   }

@@ -10,7 +10,7 @@ import { BountyRefused } from './errors.js';
 import { readFormat } from './format.js';
 import { api,invalid,isObject,pages,remoteBranchSha,signedAccount } from './gh.js';
 import { gitOutcome } from './git.js';
-import { bountyIssueTitle } from './issue.js';
+import { titleId, titleIn } from './task-text.js';
 import { githubRemotes } from './repository.js';
 import { requireRepository } from './repository.js';
 
@@ -51,12 +51,13 @@ const time = (value: unknown): string | undefined => typeof value === 'string' &
 export function checkBounty(root: string, id: string, issue: Issue): GitHubBounty {
   const refuse = (what: string): never => invalid('github-bounty-mismatch', `${id} was not picked up from GitHub: ${what}; nothing was recorded; next: read the issue on GitHub and ask the owner`);
   const number = issue['number'];
-  const body = issue['body'];
+  // An emptied body reads as null.
+  const body = issue['body'] ?? '';
   if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 1 || typeof body !== 'string' || !isObject(issue['user'])) return refuse('its issue is unreadable');
   const account = signedAccount(root);
   if (issue['user']['login'] !== account) return notYours(id, number, account);
   const format = readFormat(body);
-  if (format.kind !== 'present' && !body.includes(`<!-- box-bounty:${id} -->`)) return refuse(`issue ${number} carries no readable format block`);
+  if (format.kind !== 'present' && !body.includes(`<!-- box-bounty:${id} -->`) && titleId(issue['title']) !== id) return refuse(`issue ${number} carries no readable format block`);
   if (format.kind === 'present' && format.value.id !== id) return refuse(`issue ${number} names another bounty`);
   if (format.kind === 'present' && format.value.branch !== `box-bounty/${id}`) return refuse(`issue ${number} names another branch`);
   const repository = format.kind === 'present' ? format.value.repository : requireRepository(root);
@@ -64,11 +65,10 @@ export function checkBounty(root: string, id: string, issue: Issue): GitHubBount
   const commit = format.kind === 'present' ? format.value.workCommit : remoteBranchSha(root, repository, branch) ?? refuse(`issue ${number} carries no readable format block and ${branch} is gone`);
   const url = `https://github.com/${repository}/issues/${number}`;
   if (repository.toLowerCase() !== requireRepository(root).toLowerCase() || issue['html_url'] !== url) return refuse(`issue ${number} names another repository than this copy's remote`);
-  const prefix = bountyIssueTitle(id, '');
   const issueTitle = typeof issue['title'] === 'string' ? issue['title'] : id;
   return {
     id,
-    title: (issueTitle.startsWith(prefix) ? issueTitle.slice(prefix.length) : issueTitle).replaceAll('&lt;', '<'),
+    title: titleIn(issueTitle, id, body),
     repository, account, branch, commit,
     ...(typeof issue['user']['id'] === 'number' ? { accountId: issue['user']['id'] } : {}),
     ...(format.kind === 'present' ? { createdAt: format.value.createdAt, reward: format.value.reward.amount }
@@ -81,8 +81,23 @@ export function checkBounty(root: string, id: string, issue: Issue): GitHubBount
 export const notYours = (id: string, number: number, account: string): never =>
   invalid('github-bounty-not-yours', `${account} did not post ${id} (issue ${number}); only the account that posted a bounty can finish it; next: gh auth login as that account`);
 
-const carries = (id: string) => (entry: unknown): entry is Issue =>
-  isObject(entry) && entry['pull_request'] === undefined && typeof entry['body'] === 'string' && entry['body'].includes(`<!-- box-bounty:${id} -->`);
+const carries = (id: string) => (entry: Issue): boolean =>
+  entry['pull_request'] === undefined && typeof entry['body'] === 'string' && entry['body'].includes(`<!-- box-bounty:${id} -->`);
+
+/** The issues that name this bounty: those carrying its hidden mark, and only when none does, those titled with its id. */
+export function namedIn(issues: readonly Issue[], id: string): Issue[] {
+  const marked = issues.filter(carries(id));
+  return marked.length > 0 ? marked : issues.filter(entry => entry['pull_request'] === undefined && titleId(entry['title']) === id);
+}
+
+/** Each issue that names a bounty, with its id, by the same rule. */
+export function namedBounties(issues: readonly Issue[]): { readonly id: string; readonly issue: Issue }[] {
+  return issues.flatMap(issue => {
+    const marked = typeof issue['body'] === 'string' ? [...issue['body'].matchAll(/<!-- box-bounty:(bt-[a-f\d]{12}) -->/g)].at(-1)?.[1] : undefined;
+    const id = marked ?? titleId(issue['title']);
+    return id === undefined || (marked === undefined && issues.some(carries(id))) ? [] : [{ id, issue }];
+  });
+}
 export const openedBy = (account: string) => (entry: Issue): boolean => isObject(entry['user']) && entry['user']['login'] === account;
 
 /** The bounty with this id among the issues the signed-in account opened, or null: no other account's issue is a bounty here. */
@@ -96,7 +111,7 @@ export function findBounty(root: string, id: string): GitHubBounty | null {
     throw new BountyRefused('unknown-bounty', `no bounty ${id} — this project has no record for it, and GitHub could not be asked for one (${error.reason}); next: omakase-box status lists the bounties this project knows`);
   }
   let own: Issue[];
-  try { own = pages(root, `repos/${repository}/issues?state=all&creator=${encodeURIComponent(signedAccount(root))}`).filter(carries(id)); }
+  try { own = namedIn(pages(root, `repos/${repository}/issues?state=all&creator=${encodeURIComponent(signedAccount(root))}`).filter(isObject), id); }
   catch (error) {
     if (!(error instanceof BountyRefused)) throw error;
     const [detail, next] = error.message.split('; next: ');

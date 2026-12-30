@@ -39,7 +39,7 @@ describe('BT11c — each bounty keeps its own amount', () => {
     const first = postToGitHub(repo, { title: 'one', reward: '12' });
     const second = postToGitHub(repo, { title: 'two', reward: '3' });
     expect(onGitHub(repo, () => loadRecord(repo, first.id).reward)).toEqual({ amount: 12 });
-    expect(onGitHub(repo, () => loadRecord(repo, first.id).github!.body)).toContain('**$12 reward**');
+    expect(readFormat(onGitHub(repo, () => loadRecord(repo, first.id).github!.body))).toMatchObject({ value: { reward: { amount: 12 } } });
     expect(onGitHub(repo, () => loadRecord(repo, second.id).reward)).toEqual({ amount: 3 });
   });
 
@@ -59,10 +59,10 @@ describe('BT11a — posting binds the reward the bounty names', () => {
   it('the amount in the listing and the v2 block is the one post named', () => unpostedFixture(({ repo, state }) => {
     const { id } = posted(repo, '25');
     const body = state().issues[0]!.body;
-    expect(body).toContain('**$25 reward**');
-    expect(body).toContain('its solver is owed the full $25.'); expect(body).toContain('One solution earns it.');
+    expect(body).toContain('One solution earns the reward, once it is accepted.'); expect(body).not.toContain('$');
     const read = readFormat(body);
     if (read.kind !== 'present') throw new Error('format missing');
+    expect(read.value.reward).toEqual({ amount: 25, currency: 'USD' });
     // v2 since PF15: a new rewarded post's block no longer names one way to ask for payment.
     expect(read.value.schemaVersion).toBe(4);
     expect(read.value.reward).toEqual({ amount: 25, currency: 'USD' });
@@ -110,9 +110,8 @@ describe('BT11a fix round — the record file is never a render source', () => {
     rewriteRecordRaw(repo, id, raw => { raw['reward'] = { amount: 99999 }; });
     closeBounty(repo, id);
     const body = state().issues[0]!.body;
-    // Listing text and block state the one bound amount — the forged field
-    // reached neither.
-    expect(body).toContain('**$50 reward**');
+    // The block states the one bound amount — the forged field did not
+    // reach the issue.
     expect(body).not.toContain('99999');
     const read = readFormat(body);
     if (read.kind !== 'present') throw new Error('format missing');
