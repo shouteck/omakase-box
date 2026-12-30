@@ -5,7 +5,7 @@ import { BEFORE_SETUP, RAISED_KEY } from './automatic.js';
 import { answerOf, replacementOf, type Decision, type PullFacts } from '../../box-bounty/decisions.js';
 import { type Db, getMeta, SOLVER_SAID, type Statement } from './store.js';
 import type { Env } from './github.js';
-import { payLine } from './to-do.js';
+import { payLine, pictureLine } from './to-do.js';
 
 /**
  * Once a payment has started or is recorded, no row is written or replaced: these charge states, or the solver's own
@@ -55,7 +55,7 @@ export async function writeChoice(db: Db, id: string, poster: { id: number | nul
       .bind(id, next.number, next.commit, next.id, next.at, refund.since, refund.marker),
       // The refund's marker is there and stops the charge by itself.
       offIfBeforeRaise(db, id, next.at, `EXISTS (SELECT 1 FROM acceptances WHERE bounty_id = ?1 AND accepted_at = ?2)`),
-      payLine(db, now, 'b.id = ?', [id])]);
+      payLine(db, now, 'b.id = ?', [id]), pictureLine(db, now, 'b.id = ?', [id])]);
     return;
   }
   const answer = answerOf(decisions, pulls, poster);
@@ -68,7 +68,8 @@ export async function writeChoice(db: Db, id: string, poster: { id: number | nul
     db.prepare(`INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at)
     SELECT ?1, ?2, ?3, ?4, ?5 WHERE NOT ${choiceFixed('?1')} ON CONFLICT (bounty_id) DO NOTHING`)
     .bind(id, answer.number, answer.commit, comment.id, answer.at),
-    payLine(db, now, 'b.id = ?', [id])
+    payLine(db, now, 'b.id = ?', [id]),
+    pictureLine(db, now, 'b.id = ?', [id])
   ]);
 }
 

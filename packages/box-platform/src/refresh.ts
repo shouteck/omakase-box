@@ -8,7 +8,7 @@ import { BudgetSpent, type Env, GitHub, GitHubUnavailable, isPublicRepository } 
 import { defaultMaximum } from './automatic.js';
 import { aboveMaximumKey, claimedBefore, claimText, type Db, getMeta, getMetas, log, logStatements, metaStatement, promiseKey, purgeRepository, removeBounty, runAll, setMeta, type Statement, isGone, isOwed, OWED } from './store.js';
 import { REWARD_REMOVED } from './charge.js';
-import { DAY_MS, fillToDo, LIVE, PASS_KEY, payLine, readAgain, readLine, readLineOnChange, readLinesUnseen } from './to-do.js';
+import { DAY_MS, fillToDo, LIVE, PASS_KEY, payLine, pictureLine, pictureLineForPulls, pictureLineOnChange, readAgain, readLine, readLineOnChange, readLinesUnseen } from './to-do.js';
 
 const SEARCH = '/search/issues?q=is%3Aissue%20is%3Apublic%20label%3Abox-bounty&per_page=100&sort=updated&order=desc';
 const SEARCH_PAGES = 10; // GitHub search answers at most 1,000 results.
@@ -84,7 +84,7 @@ async function comingBack(db: Db, listed: Listed, held: Held | undefined, now: n
   held.issue_number = listed.issue['number'] as number;
   return [db.prepare('UPDATE bounties SET gone_at = NULL, repository = ?, issue_number = ?, work_commit = ?, details_read_at = 0 WHERE id = ?')
     .bind(held.repository, held.issue_number, format.kind === 'present' ? format.value.workCommit : '', held.id),
-    readLine(db, held.id, 0), payLine(db, now, 'b.id = ?', [held.id])];
+    readLine(db, held.id, 0), payLine(db, now, 'b.id = ?', [held.id]), pictureLine(db, now, 'b.id = ?', [held.id])];
 }
 
 /** PF74: an owed bounty whose issue no longer says it, but can still be read, is never charged by itself. */
@@ -134,7 +134,7 @@ function issueStatements(db: Db, listed: Listed, now: number, seen = true): Stat
   const posterId = (issue['user'] as Record<string, unknown>)['id'];
   // PF63: amount is written once. A bounty that left the board and came back takes the reward it was first listed at.
   const state = issue['state'] === 'closed' ? 'closed' : 'open';
-  return [readLineOnChange(db, value.id, state), db.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, closed_at, amount, created_at, work_commit, seen_at)
+  return [readLineOnChange(db, value.id, state), pictureLineOnChange(db, value.id, state, now), db.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, closed_at, amount, created_at, work_commit, seen_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT CAST(value AS INTEGER) FROM meta WHERE key = ?), ?), ?, ?, ?)
     ON CONFLICT (id) DO UPDATE SET title = excluded.title, task = excluded.task, poster = excluded.poster, poster_id = excluded.poster_id, issue_state = excluded.issue_state, closed_at = excluded.closed_at, work_commit = excluded.work_commit${seen ? ', seen_at = excluded.seen_at' : ''}`)
     .bind(value.id, listed.repository, issue['number'] as number, titleOf(issue['title'] as string, value.id), taskOf(body, format.start),
@@ -433,6 +433,7 @@ export async function readPullRequests(env: Env, github: GitHub, id: string, rep
   const pulls = await allPages(env, github, `/repos/${repository}/pulls?state=all&base=box-bounty/${id}&per_page=100`, `pulls_pages/${id}`, pull => record(pull) ? [trimmed(pull)] : []);
   if (pulls === null) return false;
   const writes: Statement[] = [];
+  const authors: [number, string][] = [];
   for (const pull of pulls) {
     if (!record(pull) || !Number.isSafeInteger(pull['number']) || typeof pull['created_at'] !== 'string' || !record(pull['user'])) continue;
     const author = pull['user']['login'];
@@ -442,11 +443,13 @@ export async function readPullRequests(env: Env, github: GitHub, id: string, rep
     const authorId = pull['user']['id'];
     // A draft is not a solution yet: it is kept under its own state, so no list shows it.
     const state = merged !== null ? 'merged' : pull['state'] === 'closed' ? 'closed' : pull['draft'] === true ? 'draft' : 'open';
+    authors.push([pull['number'] as number, author]);
     writes.push(env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, head_sha) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (bounty_id, number) DO UPDATE SET author = excluded.author, author_id = excluded.author_id, state = excluded.state, merged_at = excluded.merged_at, head_sha = excluded.head_sha`)
       .bind(id, pull['number'] as number, author, Number.isSafeInteger(authorId) ? authorId as number : null, state, pull['created_at'], merged, head));
   }
-  await runAll(env.DB, writes.length === 0 ? [] : [...writes, payLine(env.DB, env.now?.() ?? Date.now(), 'b.id = ?', [id])]);
+  const at = env.now?.() ?? Date.now();
+  await runAll(env.DB, writes.length === 0 ? [] : [pictureLineForPulls(env.DB, id, authors, at), ...writes, payLine(env.DB, at, 'b.id = ?', [id])]);
   return true;
 }
 
@@ -520,7 +523,7 @@ export async function refresh(env: Env): Promise<RefreshResult> {
     }
     // PF9b: a repository the setting names is removed at the next run, not at its next scheduled read: one batched delete
     // per name (a no-op once gone), and no database call at all when the setting is empty.
-    for (const name of unlistedNames(env)) await purgeRepository(db, name);
+    for (const name of unlistedNames(env)) await purgeRepository(db, name, now);
     const repositories = await db.prepare('SELECT name FROM repositories WHERE read_at <= ? ORDER BY read_at').bind(now - REPOSITORY_STALE_MS).all<{ name: string }>();
     for (const { name } of repositories.results) await readRepository(env, github, name, now).catch(skipUnanswered);
     // A bounty's turn is spent when it starts: one cut off by the budget keeps what it stored and stays due, behind the

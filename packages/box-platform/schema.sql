@@ -143,7 +143,7 @@ CREATE TABLE IF NOT EXISTS acceptances (
 -- PF78: what the minute run still has to do (to-do.ts), and the indexes it asks by.
 CREATE TABLE IF NOT EXISTS to_do (
   bounty_id TEXT NOT NULL,
-  what TEXT NOT NULL CHECK (what IN ('pay', 'read', 'refund')),
+  what TEXT NOT NULL CHECK (what IN ('pay', 'picture', 'read', 'refund')),
   due_at INTEGER NOT NULL,
   PRIMARY KEY (bounty_id, what)
 );
@@ -186,4 +186,5 @@ INSERT OR IGNORE INTO migrations (name, applied_at, note) VALUES
   ('pf77.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
   ('pf78.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
   ('pf79.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
-  ('pf80.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board');
+  ('pf80.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
+  ('pf81.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board');

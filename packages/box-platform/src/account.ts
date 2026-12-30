@@ -15,7 +15,7 @@ import { freePage } from './free-page.js';
 import { dueNeeds } from './needs.js';
 import { FROM_LISTED, readBounty, stateOf } from './query.js';
 import { LOGIN } from './refresh.js';
-import { payLine, readLine } from './to-do.js';
+import { payLine, readLine, pictureLine } from './to-do.js';
 import { GONE_TITLE, isGone, MERGED_SOLUTION, SOLUTION } from './store.js';
 import { ownerOnlyAllowed, payeeOf, payeePull, roleOf, same } from './visibility.js';
 
@@ -518,11 +518,11 @@ async function answerReceipt(request: Request, env: Env, id: string, viewer: Vie
     // One statement, so the run's claim (which refuses when a record exists) and this record exclude each other: a charge that is
     // running, paid, or waiting on its page stops the record in the same write, and the record stops a claim that comes later.
     const onWay = `SELECT 1 FROM charges WHERE bounty_id = ? AND state IN ('charging', 'paid', 'disputed', 'owner-paying', 'owner-must-authenticate')`;
-    const written = await env.DB.prepare(`INSERT INTO paid_clicks (bounty_id, by_login, to_login, amount, withdrawn, at)
+    await env.DB.batch([env.DB.prepare(`INSERT INTO paid_clicks (bounty_id, by_login, to_login, amount, withdrawn, at)
       SELECT ?, ?, ?, ?, 0, ? WHERE NOT EXISTS (${onWay})
       ON CONFLICT (bounty_id) DO UPDATE SET by_login = excluded.by_login, to_login = excluded.to_login, amount = excluded.amount, withdrawn = 0, at = excluded.at
-        WHERE NOT EXISTS (${onWay})
-      RETURNING bounty_id`).bind(id, viewer.login, viewer.login, facts.amount, at, id, id).first();
+        WHERE NOT EXISTS (${onWay})`).bind(id, viewer.login, viewer.login, facts.amount, at, id, id), pictureLine(env.DB, now, 'b.id = ?', [id])]);
+    const written = await env.DB.prepare('SELECT 1 AS yes FROM paid_clicks WHERE bounty_id = ? AND by_login = ? AND withdrawn = 0 AND at = ?').bind(id, viewer.login, at).first();
     if (written === null) {
       const state = await env.DB.prepare('SELECT state FROM charges WHERE bounty_id = ?').bind(id).first<{ state: string }>();
       const ended = endedWords(state?.state);
@@ -537,7 +537,7 @@ async function answerReceipt(request: Request, env: Env, id: string, viewer: Vie
   const mine = await env.DB.prepare('SELECT 1 AS yes FROM paid_clicks WHERE bounty_id = ? AND by_login = ? AND withdrawn = 0').bind(id, viewer.login).first();
   if (says === null && mine !== null && !byProvider(facts.record)) {
     // Taking it back makes the bounty owed again: it is read, and paid if it can be.
-    await env.DB.batch([env.DB.prepare('UPDATE paid_clicks SET withdrawn = 1, at = ? WHERE bounty_id = ?').bind(at, id), readLine(env.DB, id, now), payLine(env.DB, now, 'b.id = ?', [id])]);
+    await env.DB.batch([env.DB.prepare('UPDATE paid_clicks SET withdrawn = 1, at = ? WHERE bounty_id = ?').bind(at, id), readLine(env.DB, id, now), payLine(env.DB, now, 'b.id = ?', [id]), pictureLine(env.DB, now, 'b.id = ?', [id])]);
     await env.DB.prepare('DELETE FROM receipts WHERE bounty_id = ?').bind(id).run();
     return paymentView(env, id, viewer, now);
   }

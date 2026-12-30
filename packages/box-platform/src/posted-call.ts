@@ -6,7 +6,9 @@ import { json, mayRead } from './accepted-call.js';
 import { bountyDetail, notOnBoard } from './feed.js';
 import { defaultMaximum } from './automatic.js';
 import { BudgetSpent, type Env, GitHub, GitHubUnavailable } from './github.js';
+import { makePictures } from './picture.js';
 import { listNamedIssue, mayPost } from './refresh.js';
+import { log } from './store.js';
 
 /** The issue, the repository when it is not held, and a member's branch. */
 const READS = 3;
@@ -30,8 +32,14 @@ export async function postedCall(request: Request, env: Env, id: string, now: nu
   if (!ID.test(id) || typeof repository !== 'string' || !REPOSITORY.test(repository)
     || !Number.isSafeInteger(issue) || (issue as number) < 1 || (issue as number) > ISSUE_MAX) return malformed();
   const origin = new URL(request.url).origin;
+  // A listed bounty's picture is made before the answer, so it is there when the issue is first opened. The answer is
+  // the same when that fails: the line stays for the minute run.
+  const found = async (detail: unknown): Promise<Response> => {
+    await makePictures(env, id).catch(() => log(env.DB, now, 'picture-not-saved', null));
+    return json(200, detail);
+  };
   const listed = await bountyDetail(env, id, now, origin);
-  if (listed !== null) return json(200, listed);
+  if (listed !== null) return found(listed);
   if (!await mayRead(env.DB, POSTS_KEY, PER_MINUTE, `${id} ${repository.toLowerCase()}#${issue as number}`, now)) return later();
   const github = new GitHub({ ...env, tickReads: READS }, true);
   try {
@@ -43,7 +51,7 @@ export async function postedCall(request: Request, env: Env, id: string, now: nu
     await github.settle();
   }
   const detail = await bountyDetail(env, id, now, origin);
-  return detail === null ? notOnBoard(env, id) : json(200, detail);
+  return detail === null ? notOnBoard(env, id) : found(detail);
 }
 
 const WHOLE = /^[1-9]\d{0,14}$/;

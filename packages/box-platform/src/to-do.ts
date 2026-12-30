@@ -2,7 +2,8 @@
 // time" and nothing else: no amount, no solver, no decision. Every check before a charge is made again when the line is looked
 // at, so a line too many does nothing. A line is written in the same batch as the fact that makes it due, and a pass once a
 // day adds any that is missing.
-import { type Db, metaStatement, ON_GITHUB, type Statement, UNSETTLED_WHERE } from './store.js';
+import { ON_GITHUB, SOLVER_SAID, UNSETTLED_WHERE } from './conditions.js';
+import { type Db, metaStatement, type Statement } from './store.js';
 
 export const MINUTE_MS = 60000;
 export const HOUR_MS = 3600000;
@@ -39,6 +40,62 @@ export const payLine = (db: Db, at: number, where: string, values: readonly (str
   db.prepare(`INSERT INTO to_do (bounty_id, what, due_at) SELECT b.id, 'pay', ? FROM bounties b ${OWNER_SETUP} LEFT JOIN charges c ON c.bounty_id = b.id
     WHERE ${where} AND ${DUE_CONDITIONS} AND ${DUE_STATES}
     ON CONFLICT (bounty_id, what) ${keep ? 'DO NOTHING' : 'DO UPDATE SET due_at = excluded.due_at'}`).bind(at, ...values);
+
+// ---- picture ------------------------------------------------------------------
+// A `picture` line: make the bounty's picture again (picture.ts). It is written in the same batch as every change that can
+// change the picture, before a statement that removes what it selects. A line too many does nothing but save the same
+// picture again. A new change of one of these facts belongs on this list and in the test that goes through it:
+//   refresh.ts     issueStatements (listed, closed, opened again), comingBack, readPullRequests (a pull request not held
+//                  yet, on a bounty with a payment record)
+//   accept.ts      writeChoice (an acceptance, and the one that takes its place)
+//   charge.ts      recordRefund, settleStanding, saveCharge (paid, disputed), applyEvent (paid), recordPage
+//   paypal-pay.ts  recordCapture, applyPayPalEvent (disputed, and the dispute's end)
+//   account.ts     answerReceipt (the solver's "I got paid", and taking it back)
+//   store.ts       hidden and removal, which removeBounty and purgeRepository use
+// The daily pass adds none. The amount never changes once a bounty is listed.
+
+/** A run that takes a picture line has it this long; then the line is due again. */
+export const PICTURE_HELD_MS = 120000;
+/** How many pictures one run makes. */
+const PICTURES_PER_RUN = 10;
+/** A change to a bounty whose line a run holds moves it by one, so the run sees the change and no second run takes it. */
+const PICTURE_AGAIN = `ON CONFLICT (bounty_id, what) DO UPDATE SET due_at = CASE WHEN to_do.due_at > excluded.due_at THEN to_do.due_at + 1 ELSE excluded.due_at END`;
+
+/** A `picture` line, due `at`, for each bounty of `where` (SQL over `b`). */
+export const pictureLine = (db: Db, at: number, where: string, values: readonly (string | number | null)[]): Statement =>
+  db.prepare(`INSERT INTO to_do (bounty_id, what, due_at) SELECT b.id, 'picture', ? FROM bounties b WHERE ${where} ${PICTURE_AGAIN}`).bind(at, ...values);
+
+/** Before an issue is stored: a line for one not held yet, or whose state is about to change. */
+export const pictureLineOnChange = (db: Db, id: string, state: string, at: number): Statement =>
+  db.prepare(`INSERT INTO to_do (bounty_id, what, due_at) SELECT ?1, 'picture', ?3 WHERE NOT EXISTS (SELECT 1 FROM bounties WHERE id = ?1 AND issue_state = ?2) ${PICTURE_AGAIN}`).bind(id, state, at);
+
+/** Before pull requests are stored: a payment record counts only about a pull request the website holds. */
+export const pictureLineForPulls = (db: Db, id: string, pulls: readonly (readonly [number, string])[], at: number): Statement =>
+  pictureLine(db, at, `b.id = ? AND (EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = b.id AND c.state IN ('paid', 'disputed'))
+      OR EXISTS (SELECT 1 FROM paid_clicks k WHERE k.bounty_id = b.id AND ${SOLVER_SAID('k')}))
+    AND EXISTS (SELECT 1 FROM json_each(?) j WHERE NOT EXISTS (SELECT 1 FROM pull_requests p
+      WHERE p.bounty_id = b.id AND p.number = json_extract(j.value, '$[0]') AND p.author = json_extract(j.value, '$[1]')))`, [id, JSON.stringify(pulls)]);
+
+/** Takes the due lines, longest due first, in one statement, so of two runs one gets each. `only`: that bounty's. */
+export async function takePictureLines(db: Db, now: number, only?: string): Promise<string[]> {
+  const { results } = await db.prepare(`UPDATE to_do SET due_at = ? WHERE what = 'picture' AND bounty_id IN
+      (SELECT bounty_id FROM to_do WHERE what = 'picture' AND due_at <= ?${only === undefined ? '' : ' AND bounty_id = ?'} ORDER BY due_at, bounty_id LIMIT ${PICTURES_PER_RUN})
+    RETURNING bounty_id`).bind(now + PICTURE_HELD_MS, now, ...(only === undefined ? [] : [only])).all<{ bounty_id: string }>();
+  return results.map(row => row.bounty_id);
+}
+
+/**
+ * After the lines taken at `takenAt`: a saved one is removed if it is as it was taken. What is left of them, not saved or
+ * changed meanwhile, is due again now.
+ */
+export const pictureLinesDone = (db: Db, held: readonly string[], saved: readonly string[], takenAt: number, now: number): Statement[] => {
+  const taken = takenAt + PICTURE_HELD_MS;
+  return [
+    db.prepare(`DELETE FROM to_do WHERE what = 'picture' AND due_at = ? AND bounty_id IN (SELECT value FROM json_each(?))`).bind(taken, JSON.stringify(saved)),
+    db.prepare(`UPDATE to_do SET due_at = ? WHERE what = 'picture' AND due_at >= ? AND due_at < ? AND bounty_id IN (SELECT value FROM json_each(?))`)
+      .bind(now, taken, taken + PICTURE_HELD_MS, JSON.stringify(held))
+  ];
+};
 
 // ---- read ---------------------------------------------------------------------
 

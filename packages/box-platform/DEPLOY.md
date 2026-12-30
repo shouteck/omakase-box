@@ -162,7 +162,13 @@ node node_modules/wrangler/bin/wrangler.js d1 execute open-bounty-board --remote
 
 **`migrations/pf79.sql`: run it after the deploy.** It drops `pull_requests.pushed`, which the older code reads; the newer code works with and without it.
 
+**`migrations/pf81.sql` goes before the deploy, as usual.** It lets the `to_do` table hold picture lines; the older code works with it.
+
 A new migration file ends with its own `INSERT OR IGNORE INTO migrations (name, applied_at, note) VALUES ('<its name>', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), '<what it does>');`, and its name is added to the record at the end of `schema.sql`, so a new board starts with it.
+
+## Bounty pictures
+
+Each listed bounty has a picture in the R2 bucket `omakase-box-pictures`, at `pictures.omakasebox.dev/<id>.svg`. Before deploying, run `migrations/pf81.sql`, create the bucket, connect that domain to it, and set the zone's Browser Cache TTL to Respect Existing Headers.
 
 ## Keeping a copy
 

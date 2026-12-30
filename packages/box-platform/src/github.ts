@@ -3,6 +3,7 @@
 // With a token GitHub allows 5,000 an hour, and a Workers Free invocation allows
 // 50 subrequests, so a refresh spends at most 45. The deployed Worker runs every
 // minute and asks for less (tickReads): Workers Free allows 10 ms of CPU.
+import type { Bucket } from './picture.js';
 import type { PayPalEnv } from './paypal.js';
 import { getMetas, metaStatement, setMeta } from './store.js';
 import type { Db } from './store.js';
@@ -14,6 +15,8 @@ export const LIMITS = {
 
 export interface Env extends PayPalEnv {
   readonly DB: Db;
+  /** The R2 bucket of the bounty pictures (picture.ts). Absent: none are made and no picture line is taken. */
+  readonly PICTURES?: Bucket;
   readonly GITHUB_API?: string;
   /** Created by the owner later; none exists now. Absent means unauthenticated. */
   readonly GITHUB_TOKEN?: string;
