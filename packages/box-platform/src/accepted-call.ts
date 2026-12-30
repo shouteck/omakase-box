@@ -1,14 +1,16 @@
 // POST /api/bounties/<id>/accepted, body {"comment": <comment id>}: the tool saying a poster has just accepted. There is
 // no sign-in and nothing in the call is believed: it only makes the website read GitHub for this bounty now. What it
-// records, it records through the code the minute run uses (accept.ts, payment-comment.ts, refresh.ts). It starts no
-// payment.
+// records, it records through the code the minute run uses (accept.ts, payment-comment.ts, refresh.ts). When that is an
+// acceptance, the payment due on it starts after the answer, by the run's own code (charge.ts).
 import { decisionOf } from '../../box-bounty/decisions.js';
-import { commentsDecide } from './accept.js';
+import { acceptedOf, commentsDecide } from './accept.js';
+import { startPayment } from './charge.js';
 import { bountyDetail, notOnBoard } from './feed.js';
 import { BudgetSpent, type Env, GitHub, GitHubUnavailable } from './github.js';
 import { commentOf, readPaymentComments } from './payment-comment.js';
 import { readPullRequests } from './refresh.js';
-import { type Db, getMeta } from './store.js';
+import { type Db, getMeta, log } from './store.js';
+import { readLine } from './to-do.js';
 
 /** The comment, one page of pull requests, one page of comments. A longer list is the minute run's. */
 const READS = 3;
@@ -59,6 +61,7 @@ export async function acceptedCall(request: Request, env: Env, id: string, now: 
   if (!await mayRead(env.DB, id, now)) return document(202);
   const row = (await env.DB.prepare('SELECT poster, poster_id, created_at, repository, issue_number FROM bounties WHERE id = ?').bind(id).first<Listed>())!;
   const github = new GitHub({ ...env, tickReads: READS }, true);
+  const before = await acceptedOf(env, id);
   let outcome: Awaited<ReturnType<typeof read>> = 'unfinished';
   try {
     outcome = await read(env, github, id, row, comment as number);
@@ -68,8 +71,17 @@ export async function acceptedCall(request: Request, env: Env, id: string, now: 
     await github.settle();
   }
   if (outcome === 'not-an-accept') return json(409, { error: 'That comment is not an accept of this bounty by its poster. Nothing changed.' });
-  if (outcome === 'finished') return document(200);
+  const after = await acceptedOf(env, id);
+  // What this call recorded is paid for now, after the answer: the answer never waits for a provider.
+  const pay = async (status: number): Promise<Response> => {
+    const answer = await document(status);
+    if (after === null || JSON.stringify(after) === JSON.stringify(before)) return answer;
+    const work = startPayment(env, id).catch(() => log(env.DB, now, 'payment-start-failed', null));
+    if (env.defer === undefined) await work; else env.defer(work);
+    return answer;
+  };
+  if (outcome === 'finished') return pay(200);
   // The minute run finishes it, and takes this bounty first.
-  await env.DB.prepare('UPDATE bounties SET details_read_at = 0 WHERE id = ?').bind(id).run();
-  return document(202);
+  await env.DB.batch([env.DB.prepare('UPDATE bounties SET details_read_at = 0 WHERE id = ?').bind(id), readLine(env.DB, id, 0)]);
+  return pay(202);
 }

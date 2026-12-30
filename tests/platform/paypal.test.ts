@@ -347,16 +347,17 @@ describe('PayPal telling the board', () => {
   });
   it('a refund made on the solver\'s own account sends the platform no event, as in the sandbox: the next run reads it', async () => {
     const { capture } = await paid();
-    await settlePayPal(env);
+    const nextDay = async () => { r.clock.at += 86400000; await settlePayPal(env); }; // Each paid capture is read once a day.
+    await nextDay();
     expect(await stateOf()).toBe('paid');
     p.captureStatus.set(capture, 'PARTIALLY_REFUNDED');
-    await settlePayPal(env);
+    await nextDay();
     expect(await stateOf()).toBe('paid');
     p.captureStatus.set(capture, 'REFUNDED');
-    await settlePayPal(env);
+    await nextDay();
     expect(await stateOf()).toBe('refunded');
     const reads = p.calls.length;
-    await settlePayPal(env);
+    await nextDay();
     expect(p.calls.length).toBe(reads);
   });
   it('a capture older than the watch is not read again', async () => {

@@ -7,6 +7,7 @@ import type { Env } from './github.js';
 import { issueOf, paypal, paypalOn, PayPalUnavailable } from './paypal.js';
 import { stripeOn } from './stripe.js';
 import { isGone } from './store.js';
+import { DAY_MS, WATCH_MS } from './to-do.js';
 
 type Row = { state: string; provider: string | null; account_id: string | null; amount: number | null; payment_intent: string | null; at: number };
 type Order = Record<string, unknown>;
@@ -29,7 +30,11 @@ const completedCapture = (order: Order): string | null => {
 
 /** PayPal says it was paid. From here the row holds the capture's id, because a refund or a dispute names the capture. */
 async function recordCapture(env: Env, id: string, capture: string, now: number): Promise<void> {
-  await env.DB.prepare(`UPDATE charges SET state = 'paid', payment_intent = ?, at = ? WHERE bounty_id = ? AND state IN ('owner-paying', 'charging') AND provider = 'paypal'`).bind(capture, now, id).run();
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE charges SET state = 'paid', payment_intent = ?, at = ? WHERE bounty_id = ? AND state IN ('owner-paying', 'charging') AND provider = 'paypal'`).bind(capture, now, id),
+    env.DB.prepare(`INSERT INTO to_do (bounty_id, what, due_at) SELECT bounty_id, 'refund', ? FROM charges WHERE bounty_id = ? AND state = 'paid' AND provider = 'paypal'
+      ON CONFLICT (bounty_id, what) DO UPDATE SET due_at = excluded.due_at`).bind(now + DAY_MS, id)
+  ]);
 }
 
 /**
@@ -125,19 +130,28 @@ export async function paypalOffer(env: Env, id: string, githubId: number, chosen
 
 export const SWEEP_MS = 6 * 3600000; // An owner who approved and closed the page is finished by the next run; after this, by their own next look.
 
-const WATCH_MS = 180 * 86400000; // How long a paid capture is re-read for refunds. Our choice: after this the record stays as it stands.
-
 /** One open order and one paid capture a run: Workers Free allows little CPU, and this runs every minute. */
 export async function settlePayPal(env: Env): Promise<void> {
   if (!paypalOn(env)) return;
   const now = env.now?.() ?? Date.now();
   const due = await env.DB.prepare(`SELECT bounty_id FROM charges WHERE state = 'owner-paying' AND provider = 'paypal' AND at > ? AND at <= ? ORDER BY RANDOM() LIMIT 1`).bind(now - SWEEP_MS, now - 60000).first<{ bounty_id: string }>();
   if (due !== null) await finishOrder(env, due.bounty_id, now);
-  // A refund made on the solver's own account sends the platform no event (PF13's proof), and its status can still be read.
-  const paid = await env.DB.prepare(`SELECT payment_intent FROM charges WHERE state IN ('paid', 'disputed') AND provider = 'paypal' AND at > ? ORDER BY RANDOM() LIMIT 1`).bind(now - WATCH_MS).first<{ payment_intent: string }>();
-  if (paid === null) return;
-  const read = await paypal(env, 'GET', `/v2/payments/captures/${paid.payment_intent}`);
-  if (returned(read.json)) await recordRefund(env, paid.payment_intent, 'paypal', now);
+  await readPaidAgain(env, now);
+}
+
+/**
+ * A refund made on the solver's own account sends the platform no event (PF13's proof), and its status can still be read:
+ * each paid capture once a day, the one due longest.
+ */
+async function readPaidAgain(env: Env, now: number): Promise<void> {
+  const line = await env.DB.prepare(`SELECT t.bounty_id, c.payment_intent, (c.provider = 'paypal' AND c.state IN ('paid', 'disputed') AND c.at > ?) AS watched
+    FROM to_do t LEFT JOIN charges c ON c.bounty_id = t.bounty_id WHERE t.what = 'refund' AND t.due_at <= ? ORDER BY t.due_at, t.bounty_id LIMIT 1`)
+    .bind(now - WATCH_MS, now).first<{ bounty_id: string; payment_intent: string | null; watched: number | null }>();
+  if (line === null) return;
+  if (line.watched !== 1) { await env.DB.prepare(`DELETE FROM to_do WHERE bounty_id = ? AND what = 'refund'`).bind(line.bounty_id).run(); return; }
+  await env.DB.prepare(`UPDATE to_do SET due_at = ? WHERE bounty_id = ? AND what = 'refund'`).bind(now + DAY_MS, line.bounty_id).run();
+  const read = await paypal(env, 'GET', `/v2/payments/captures/${line.payment_intent}`);
+  if (returned(read.json)) await recordRefund(env, line.payment_intent!, 'paypal', now);
 }
 
 /** A capture PayPal shows as returned in full. */

@@ -81,6 +81,32 @@
    "tests": [
     "tests/platform/rw1.test.ts"
    ]
+  },
+  {
+   "id": "acceptance-saved-without-its-line",
+   "guarantees": [
+    "BD4"
+   ],
+   "file": "packages/box-platform/src/accept.ts",
+   "find": ".bind(id, answer.number, answer.commit, comment.id, answer.at), payLine(db, now, 'b.id = ?', [id])]);",
+   "replace": ".bind(id, answer.number, answer.commit, comment.id, answer.at)]);\n  await payLine(db, now, 'b.id = ?', [id]).run();",
+   "note": "the line is written after the acceptance, not with it",
+   "tests": [
+    "tests/platform/td1.test.ts"
+   ]
+  },
+  {
+   "id": "every-claim-wins",
+   "guarantees": [
+    "BD5"
+   ],
+   "file": "packages/box-platform/src/charge.ts",
+   "find": "return claim !== null;",
+   "replace": "return true;",
+   "note": "two that reach the claim together both charge",
+   "tests": [
+    "tests/platform/td1.test.ts"
+   ]
   }
  ]
 }

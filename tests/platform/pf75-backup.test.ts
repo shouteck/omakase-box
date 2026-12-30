@@ -13,7 +13,8 @@ const required = Object.keys(manifest(schema).tables);
 const owners = tablesByMigration(fileURLToPath(new URL('migrations', here)));
 
 // Remove one CREATE TABLE statement from the schema text, as a board that has not applied its migration would lack it.
-const without = (text: string, table: string): string => text.replace(new RegExp(`CREATE TABLE IF NOT EXISTS ${table} \\([^;]*\\);`), '');
+const without = (text: string, table: string): string => text.replace(new RegExp(`CREATE TABLE IF NOT EXISTS ${table} \\([^;]*\\);`), '')
+  .replace(new RegExp(`CREATE INDEX IF NOT EXISTS \\w+ ON ${table} [^;]*;`, 'g'), '');
 // Delete the migration records of the given files after the schema has written them, as a board that has not recorded them has.
 const unrecorded = (text: string, files: string[]): string => `${text}\nDELETE FROM migrations WHERE name IN (${files.map(file => `'${file}'`).join(', ')});\n`;
 

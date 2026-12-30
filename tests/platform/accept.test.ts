@@ -135,7 +135,7 @@ describe('PF71: accepting starts a payment', () => {
     await look();
     expect(await acceptance()).toBeNull();
     accept(7, SHA_A, 5);
-    r.clock.at += 60 * MINUTE; // A closed bounty the search does not name is read again after an hour.
+    r.clock.at += 24 * 60 * MINUTE; // A bounty closed with nothing accepted, not named by the search, is read again after a day.
     await look();
     await look();
     expect(await acceptance()).toEqual({ pull_number: 7 });
@@ -620,7 +620,7 @@ describe('FX3: the website\'s reading of a list, and its record', () => {
     accept(8, SHA_B, 12);
     await refreshNow();
     expect(await acceptance()).toEqual({ pull_number: 7 });
-    await env.DB.prepare('UPDATE paid_clicks SET withdrawn = 1').run();
+    expect((await post(`/api/b/${ID}/receipt`, await signIn(SOLVER_ID, SOLVER), { says: null })).status).toBe(200);
     r.clock.at += 61 * MINUTE; await refreshUntilDone(r);
     expect(await acceptance()).toEqual({ pull_number: 8 });
   });
@@ -634,12 +634,12 @@ describe('FX3: the website\'s reading of a list, and its record', () => {
   const reads = () => r.standin.requests.length;
   const charges = async () => (await env.DB.prepare('SELECT COUNT(*) AS n FROM charges WHERE bounty_id = ?').bind(ID).first<{ n: number }>())!.n;
 
-  it('told of an accept: recorded before the call ends, no payment started, and the comment deleted right after changes nothing', async () => {
+  it('told of an accept: recorded before the call ends, the payment started, and the comment deleted right after changes nothing', async () => {
     await open([pull(7, SHA_A)]);
     const comment = accept(7, SHA_A, 3);
     const answer = await tell(posted(comment));
     expect([answer.status, answer.body.bounty.accepted.pull_request]).toEqual([200, 7]);
-    expect(await charges()).toBe(0);
+    expect(await charges()).toBe(1); // With nothing to defer to, the call itself waits for the payment.
     remove(comment);
     await look();
     expect(await acceptance()).toEqual({ pull_number: 7 });

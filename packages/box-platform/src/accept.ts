@@ -5,6 +5,7 @@ import { answerOf, replacementOf, type Decision } from '../../box-bounty/decisio
 import { pullFacts, type MergeRow } from './merge-counts.js';
 import { type Db, getMeta, SOLVER_SAID } from './store.js';
 import type { Env } from './github.js';
+import { payLine } from './to-do.js';
 
 /**
  * Once a payment has started or is recorded, no row is written or replaced: these charge states, or the solver's own
@@ -34,23 +35,24 @@ export async function commentsDecide(db: Db, id: string): Promise<'no-record' | 
 }
 
 /** Writes the first accept that stands, once; after a full refund, the accept that takes its place. */
-export async function writeChoice(db: Db, id: string, poster: { id: number | null; login: string }, decisions: readonly Decision[], refund: Refund | null): Promise<void> {
+export async function writeChoice(db: Db, id: string, poster: { id: number | null; login: string }, decisions: readonly Decision[], refund: Refund | null, now: number): Promise<void> {
   const pulls = await pullsOf(db, id);
   if (refund !== null) {
     const recorded = await db.prepare('SELECT pull_number FROM acceptances WHERE bounty_id = ?').bind(id).first<{ pull_number: number }>();
     const next = recorded === null ? null : replacementOf(decisions, pulls, poster, recorded.pull_number, refund.since);
     if (next === null) return;
-    await db.prepare(`UPDATE acceptances SET pull_number = ?2, commit_sha = ?3, comment_id = ?4, accepted_at = ?5 WHERE bounty_id = ?1 AND julianday(accepted_at) <= julianday(?6)
+    await db.batch([db.prepare(`UPDATE acceptances SET pull_number = ?2, commit_sha = ?3, comment_id = ?4, accepted_at = ?5 WHERE bounty_id = ?1 AND julianday(accepted_at) <= julianday(?6)
       AND EXISTS (SELECT 1 FROM meta WHERE key = 'merge_payment_off/' || ?1 AND value = ?7) AND NOT ${choiceFixed('?1')}`)
-      .bind(id, next.number, next.commit, next.id, next.at, refund.since, refund.marker).run();
+      .bind(id, next.number, next.commit, next.id, next.at, refund.since, refund.marker), payLine(db, now, 'b.id = ?', [id])]);
     return;
   }
   const answer = answerOf(decisions, pulls, poster);
   if (answer.kind !== 'accepted') return;
   const comment = decisions.find(decision => decision.at === answer.at && decision.number === answer.number && decision.commit === answer.commit)!;
-  await db.prepare(`INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at)
+  // An acceptance is never written without its line: the run pays from the list.
+  await db.batch([db.prepare(`INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at)
     SELECT ?1, ?2, ?3, ?4, ?5 WHERE NOT ${choiceFixed('?1')} ON CONFLICT (bounty_id) DO NOTHING`)
-    .bind(id, answer.number, answer.commit, comment.id, answer.at).run();
+    .bind(id, answer.number, answer.commit, comment.id, answer.at), payLine(db, now, 'b.id = ?', [id])]);
 }
 
 /** The accepted pull request, or null. Read by every rule that asks who is owed. */

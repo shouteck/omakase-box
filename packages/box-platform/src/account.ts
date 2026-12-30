@@ -16,6 +16,7 @@ import { freePage } from './free-page.js';
 import { dueNeeds } from './needs.js';
 import { FROM_LISTED, readBounty, stateOf } from './query.js';
 import { LOGIN } from './refresh.js';
+import { payLine, readLine } from './to-do.js';
 import { GONE_TITLE, isGone, SOLUTION } from './store.js';
 import { ownerOnlyAllowed, payeeOf, payeePull, roleOf, same } from './visibility.js';
 
@@ -541,7 +542,8 @@ async function answerReceipt(request: Request, env: Env, id: string, viewer: Vie
   }
   const mine = await env.DB.prepare('SELECT 1 AS yes FROM paid_clicks WHERE bounty_id = ? AND by_login = ? AND withdrawn = 0').bind(id, viewer.login).first();
   if (says === null && mine !== null && !byProvider(facts.record)) {
-    await env.DB.prepare('UPDATE paid_clicks SET withdrawn = 1, at = ? WHERE bounty_id = ?').bind(at, id).run();
+    // Taking it back makes the bounty owed again: it is read, and paid if it can be.
+    await env.DB.batch([env.DB.prepare('UPDATE paid_clicks SET withdrawn = 1, at = ? WHERE bounty_id = ?').bind(at, id), readLine(env.DB, id, now), payLine(env.DB, now, 'b.id = ?', [id])]);
     await env.DB.prepare('DELETE FROM receipts WHERE bounty_id = ?').bind(id).run();
     return paymentView(env, id, viewer, now);
   }
@@ -674,6 +676,8 @@ async function finishCard(request: Request, env: Env, viewer: Viewer, now: numbe
     // With no card saved there was no switch to press: whatever date is held, a first card comes with automatic payment off.
     ...(held.payment_method === null ? [turnOff(env, viewer.github_id)] : []),
     env.DB.prepare('UPDATE pay_settings SET payment_method = ?, card_label = ? WHERE github_id = ?').bind(method.id, label, viewer.github_id),
+    // A new card is a new attempt on what an older one could not pay.
+    payLine(env.DB, now, 'b.poster_id = ?', [viewer.github_id])
   ]);
   return json(200, { pay: await payOf(env, viewer) });
 }

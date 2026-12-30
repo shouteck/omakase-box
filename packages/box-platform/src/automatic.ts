@@ -5,12 +5,9 @@ import type { ChargeState } from './charge-words.js';
 import type { Env } from './github.js';
 import { countsSql } from './merge-counts.js';
 import type { Statement } from './store.js';
+import { DEPLOYED_AT, OWNER_SETUP, payLine } from './to-do.js';
 
-export const DEPLOYED_AT = `(SELECT value FROM meta WHERE key = 'pf52_deployed_at')`;
-
-/** The owner's setup beside a bounty `b`: `auto` the one maximum and since when it is on, `s` the saved card. */
-export const OWNER_SETUP = `LEFT JOIN automatic_payment auto ON auto.github_id = b.poster_id
-  LEFT JOIN pay_settings s ON s.github_id = b.poster_id`;
+export { DEPLOYED_AT, OWNER_SETUP };
 
 /** Why this reward may not be paid automatically, or null when it may. The reward itself is never lowered. */
 export function notAllowed(amount: number, maximum: number | null): Extract<ChargeState, 'no-maximum' | 'refused-over-limit'> | null {
@@ -65,7 +62,8 @@ export const setMaximum = (env: Env, githubId: number, maximum: number, now: num
     AND ((charges.state = 'no-maximum' AND ?) OR (charges.state = 'refused-over-limit' AND b.amount <= ?
       AND NOT ${SOLVED})))`).bind(githubId, turnOn ? 1 : 0, maximum),
   env.DB.prepare(`INSERT INTO automatic_payment (github_id, maximum, on_at) VALUES (?, ?, ?)
-    ON CONFLICT (github_id) DO UPDATE SET maximum = excluded.maximum, on_at = COALESCE(automatic_payment.on_at, excluded.on_at)`).bind(githubId, maximum, turnOn ? new Date(now).toISOString() : null)
+    ON CONFLICT (github_id) DO UPDATE SET maximum = excluded.maximum, on_at = COALESCE(automatic_payment.on_at, excluded.on_at)`).bind(githubId, maximum, turnOn ? new Date(now).toISOString() : null),
+  payLine(env.DB, now, 'b.poster_id = ?', [githubId])
 ];
 
 /** On, with the date it went on: only an owner who has a maximum. Nothing is paid by this; charging still needs a saved method and consent. */
@@ -73,7 +71,8 @@ export const turnOn = (env: Env, githubId: number, now: number): Statement[] => 
   env.DB.prepare('UPDATE automatic_payment SET on_at = COALESCE(on_at, ?) WHERE github_id = ? AND maximum IS NOT NULL').bind(new Date(now).toISOString(), githubId),
   // A refusal for having no maximum is removed once automatic payment is on.
   env.DB.prepare(`DELETE FROM charges WHERE state = 'no-maximum' AND EXISTS (SELECT 1 FROM bounties b WHERE b.id = charges.bounty_id AND b.poster_id = ?)
-    AND EXISTS (SELECT 1 FROM automatic_payment WHERE github_id = ? AND on_at IS NOT NULL AND maximum IS NOT NULL)`).bind(githubId, githubId)
+    AND EXISTS (SELECT 1 FROM automatic_payment WHERE github_id = ? AND on_at IS NOT NULL AND maximum IS NOT NULL)`).bind(githubId, githubId),
+  payLine(env.DB, now, 'b.poster_id = ?', [githubId])
 ];
 
 /** Off: nothing is paid automatically on any bounty. The method and the maximum stay saved. */

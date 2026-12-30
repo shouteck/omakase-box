@@ -30,6 +30,8 @@ export type StandinPull = {
 export type StandinIssue = {
   id: string; repository: string; number: number; title: string; task: string; poster: string;
   amount: number; createdAt: string; state?: 'open' | 'closed'; closedAt?: string;
+  /** The label was taken off: the search no longer names the issue, which can still be read. */
+  unlabelled?: boolean;
   /** Replaces the whole body: for malformed and missing blocks. */
   rawBody?: string;
   /** GitHub's last change to the issue: comments, state and edits move it, a merge does not. Absent: the latest of
@@ -144,7 +146,7 @@ export class Standin {
       const perPage = Number(query.get('per_page') ?? 30);
       // Real search returns public and, for a token that can see them, private
       // issues alike; serving private ones here makes the board's own check count.
-      const issues = [...this.issues.map(issue => this.issueJson(issue)), ...(this.replay?.issues() ?? [])];
+      const issues = [...this.issues.filter(issue => issue.unlabelled !== true).map(issue => this.issueJson(issue)), ...(this.replay?.issues() ?? [])];
       const since = /updated:>=(\S+)/.exec(q)?.[1];
       const open = issues.filter(issue => (!q.includes('is:open') || issue.state === 'open')
         && (since === undefined || !('updated_at' in issue) || Date.parse(issue.updated_at as string) >= Date.parse(since)));

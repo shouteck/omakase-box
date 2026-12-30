@@ -86,7 +86,7 @@ export async function readPaymentComments(env: Env, github: GitHub, id: string, 
     scan.position = start + read.json.length; scan.after = last!.id as number;
     await setMeta(env.DB, key, JSON.stringify(scan));
   }
-  await writeChoice(env.DB, id, bounty.poster, scan.found, reading === 'no-record' ? null : reading);
+  await writeChoice(env.DB, id, bounty.poster, scan.found, reading === 'no-record' ? null : reading, env.now?.() ?? Date.now());
   // The note asks for a new comment, so it is said only while nothing is recorded.
   await noteEdited(env, id, reading === 'no-record' && await commentsDecide(env.DB, id) === 'no-record' ? scan.latest : null);
   // A charge is open: nothing is written while it is, and the read is not complete until it has ended.

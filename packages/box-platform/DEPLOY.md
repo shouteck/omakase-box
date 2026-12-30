@@ -158,6 +158,8 @@ node node_modules/wrangler/bin/wrangler.js d1 execute open-bounty-board --remote
 
 **`migrations/pf77.sql` too: run it after the deploy, and after `pf76.sql`.** It deletes the keys of comment-by-comment handling and of the former saved comment scan; the newer code works with and without them.
 
+**`migrations/pf78.sql` goes before the deploy, as usual.** It adds the `to_do` table and indexes the minute run works from; older code does not read them. The first run after the deploy fills the list.
+
 A new migration file ends with its own `INSERT OR IGNORE INTO migrations (name, applied_at, note) VALUES ('<its name>', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), '<what it does>');`, and its name is added to the record at the end of `schema.sql`, so a new board starts with it.
 
 ## Keeping a copy

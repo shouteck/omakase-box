@@ -455,7 +455,8 @@ of them:
   `recorded`: true, false, or null when the bounty is not listed or no website
   is set. Running `accept` again on a standing accept posts nothing and calls
   again. The website reads the comment, the pull requests and the comments by
-  the rules above, starts no payment, and takes one such reading of a bounty in
+  the rules above, starts the payment due on an acceptance it records, after it
+  has answered, and takes one such reading of a bounty in
   5 seconds and 20 a minute for the whole site.
 
 Each call is one child process with an empty environment, a 2.5 second

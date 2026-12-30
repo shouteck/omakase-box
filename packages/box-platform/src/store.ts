@@ -47,6 +47,9 @@ export async function log(db: Db, at: number, reason: string, issue: string | nu
 export const SOLUTION = `(p.state != 'draft' OR EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = p.bounty_id AND a.pull_number = p.number))`;
 /** A paid_clicks row is a record of payment only when the solver wrote it about themself ("I got paid") and has not withdrawn it. */
 export const SOLVER_SAID = (row = 'paid_clicks'): string => `${row}.withdrawn = 0 AND ${row}.by_login = ${row}.to_login COLLATE NOCASE`;
+/** Not settled: no provider has the payment, and the solver has not said they got paid. `b` is a row of bounties. */
+export const UNSETTLED_WHERE = [`NOT EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = b.id AND c.state IN ('paid', 'disputed'))`,
+  `NOT EXISTS (SELECT 1 FROM paid_clicks k WHERE k.bounty_id = b.id AND ${SOLVER_SAID('k')})`];
 
 /**
  * Taking bounties off the board. Records of money outlive them: charges, paid_clicks and receipts, kept by bounty id and
@@ -85,6 +88,8 @@ const heldPages = (db: Db, where: string, value: string): Statement =>
  */
 const hidden = (db: Db, where: string, value: string, now: number): Statement[] => [
   heldPages(db, `id IN (SELECT b.id FROM bounties b WHERE ${where} AND ${OWED})`, value),
+  // A bounty kept hidden is neither read nor paid by the run. A refund of what was paid is still looked for.
+  db.prepare(`DELETE FROM to_do WHERE what != 'refund' AND bounty_id IN (SELECT b.id FROM bounties b WHERE ${where} AND ${OWED})`).bind(value),
   db.prepare(`UPDATE bounties AS b SET gone_at = ?, title = '', task = '', repository = '', issue_number = 0, work_commit = '', issue_state = 'closed', closed_at = NULL WHERE ${where} AND b.gone_at IS NULL AND ${OWED}`).bind(new Date(now).toISOString(), value),
   db.prepare(`DELETE FROM pull_requests WHERE bounty_id IN (SELECT id FROM bounties WHERE gone_at IS NOT NULL) AND state != 'merged'
     AND NOT EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = pull_requests.bounty_id AND a.pull_number = pull_requests.number)`),
@@ -94,6 +99,7 @@ const hidden = (db: Db, where: string, value: string, now: number): Statement[] 
 const removal = (db: Db, where: string, value: string): Statement[] => [
   heldPages(db, where, value),
   db.prepare(`DELETE FROM pull_requests WHERE bounty_id IN (SELECT id FROM bounties WHERE ${where})`).bind(value),
+  db.prepare(`DELETE FROM to_do WHERE what != 'refund' AND bounty_id IN (SELECT id FROM bounties WHERE ${where})`).bind(value),
   db.prepare(`DELETE FROM bounties WHERE ${where}`).bind(value)
 ];
 

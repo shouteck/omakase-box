@@ -548,9 +548,10 @@ describe('a PayPal dispute', () => {
     expect(await stateNow()).toBe('paid');
   });
 
-  it('a disputed capture that reads refunded on the minute\'s look is a refund', async () => {
+  it('a disputed capture that reads refunded on the day\'s look is a refund', async () => {
     const { capture } = await disputed();
     p.captureStatus.set(capture, 'REFUNDED');
+    r.clock.at += 24 * 60 * MINUTE; // The day's look at a paid capture.
     await settlePayPal(env);
     expect(await stateNow()).toBe('refunded');
   });
