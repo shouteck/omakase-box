@@ -81,7 +81,7 @@ it('a task on standard input is posted as it was given, creates no task file and
   const result = cli(repo, ['post', '--reward', '1', '--task', '-'], task);
   expect(result.status, result.stderr).toBe(0);
   expect(remote().issues[0]!.title).toContain('Repair the input flow.');
-  expect(remote().issues[0]!.body).toContain('I tried the &lt;guest> route twice.');
+  expect(remote().issues[0]!.body).toContain('I tried the <guest> route twice.');
   expect(remote().issues[0]!.body).not.toContain('need another view');
   expect(fingerprint(repo)).toEqual(before);
   expect(readFileSync(join(old, 'keep.txt'), 'utf8')).toBe('owner folder stays\n');

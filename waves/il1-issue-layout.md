@@ -36,6 +36,7 @@ Base: `5d0739b6` (`origin/master`) · Branch: `wave/il1-issue-layout`
 - bt57.test.ts::7. a hostile board address leaves the link out: no link line, none of its characters — the pull request text states no amount
 - tests/box/bounty/bt61-text.snapshot.json — the help screen has the `edit` line
 - github.test.ts::points the branch at the newest commit the repository already has — no file content is uploaded — the issue's words changed
+- bt15.test.ts::a task on standard input is posted as it was given, creates no task file and leaves an existing sibling untouched — `<` in a task stays as written; only `<!--` is changed
 - pf15.test.ts::a new issue says: sign in at the board and set up how you get paid; its block has no pay-to — the picture line replaces the headline, and the words changed
 - pf74.test.ts::%s: the page stays with the locked reward, and nothing is charged by itself — an edit of the text changes nothing that is owed or how it is paid, so the reward is now charged
 - post.test.ts::not an issue holding the same text that is %s: a new bounty is posted — one case removes our title too, since an issue of the poster's with our title is that bounty

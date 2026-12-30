@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
 import { refresh } from '../../packages/box-platform/src/refresh.js';
 import { renderBountyIssue } from '../../packages/box-bounty/issue.js';
+import { makePictures } from '../../packages/box-platform/src/picture.js';
+import { StandinBucket } from '../../packages/box-platform/standin/bucket.js';
 import { bodyOf, commitFor, type StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { askJson, MINUTE, NOW, refreshUntilDone, rig, type Rig } from './support.js';
 
@@ -54,6 +56,24 @@ describe('IL1: the website', () => {
     expect(await offMarker()).toBeNull();
     expect(await rows()).toEqual([ID]);
     expect((await askJson(r, handle, '/api/board')).body.count).toBe(1);
+  });
+
+  it('makes the picture again when an issue with replaced text is closed and opened again', async () => {
+    const bucket = new StandinBucket();
+    const env = { ...r.env, PICTURES: bucket };
+    const state = async (issueState: 'open' | 'closed') => {
+      replace({ rawBody: 'Only my words.', state: issueState });
+      await later();
+      await makePictures(env);
+      return /, (Open|Closed)"/.exec(bucket.files.get(`${ID}.svg`)?.body ?? '')?.[1];
+    };
+    r.standin.issues.push(issue());
+    await refreshUntilDone(r);
+    await makePictures(env);
+    replace({ rawBody: 'Only my words.' });
+    await later();
+    expect(await state('closed')).toBe('Closed');
+    expect(await state('open')).toBe('Open');
   });
 
   it('keeps the reward, commit and time when the block is edited', async () => {
