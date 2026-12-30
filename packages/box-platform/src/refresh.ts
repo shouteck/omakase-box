@@ -1,7 +1,6 @@
-// One refresh, run every minute: search, then repositories (the private rule comes first), then the bounties due, first
-// in line first, then the longest unread, until the budget ends. Whatever is left waits for the next refresh.
-// Merging a pull request does not change the issue on GitHub, so a bounty whose issue is open, with nothing accepted and
-// nothing paid, is read every minute whatever search says; every other one is read hourly, and sooner when its issue changes.
+// One refresh, run every minute: search, then repositories (the private rule comes first), then the bounties with a read
+// line due (to-do.ts, which holds each one's pace), longest due first, until the budget ends. Whatever is left waits for the
+// next refresh.
 import { RepositoryUnanswered } from './github.js';
 import { MINIMUM_REWARD_USD, readFormat } from '../../box-bounty/format.js';
 import { mergedByGitHub } from '../../box-bounty/decisions.js';
@@ -10,7 +9,7 @@ import { BudgetSpent, type Env, GitHub, GitHubUnavailable, isPublicRepository } 
 import { defaultMaximum } from './automatic.js';
 import { aboveMaximumKey, claimedBefore, claimText, type Db, getMeta, getMetas, log, logStatements, metaStatement, promiseKey, purgeRepository, removeBounty, runAll, setMeta, type Statement, isGone, isOwed, OWED } from './store.js';
 import { REWARD_REMOVED } from './charge.js';
-import { UNSETTLED_WHERE } from './query.js';
+import { DAY_MS, fillToDo, LIVE, PASS_KEY, payLine, readAgain, readLine, readLineOnChange, readLinesUnseen } from './to-do.js';
 
 const SEARCH = '/search/issues?q=is%3Aissue%20is%3Apublic%20label%3Abox-bounty&per_page=100&sort=updated&order=desc';
 const SEARCH_PAGES = 10; // GitHub search answers at most 1,000 results.
@@ -78,14 +77,15 @@ const claimOf = (listed: Listed): string => claimText(listed.id, listed.reposito
  * PF74: a hidden bounty comes back only from the same issue (its claim says which), in a repository read as public. The
  * held facts that were emptied are taken from the issue again, and the statement that clears the mark is returned.
  */
-async function comingBack(db: Db, listed: Listed, held: Held | undefined): Promise<Statement[] | 'another-issue'> {
+async function comingBack(db: Db, listed: Listed, held: Held | undefined, now: number): Promise<Statement[] | 'another-issue'> {
   if (held?.gone_at == null) return [];
   if ((await claimedBefore(db, [claimOf(listed)])).size > 0) return 'another-issue';
   const format = readFormat(listed.issue['body'] as string);
   held.repository = listed.repository;
   held.issue_number = listed.issue['number'] as number;
   return [db.prepare('UPDATE bounties SET gone_at = NULL, repository = ?, issue_number = ?, work_commit = ?, details_read_at = 0 WHERE id = ?')
-    .bind(held.repository, held.issue_number, format.kind === 'present' ? format.value.workCommit : '', held.id)];
+    .bind(held.repository, held.issue_number, format.kind === 'present' ? format.value.workCommit : '', held.id),
+    readLine(db, held.id, 0), payLine(db, now, 'b.id = ?', [held.id])];
 }
 
 /** PF74: an owed bounty whose issue no longer says it, but can still be read, is never charged by itself. */
@@ -125,7 +125,7 @@ async function admittedPoster(env: Env, github: GitHub, listed: Listed, held: He
 }
 
 /** `seen`: whether a bounty already held counts as returned by this read, which only the full search and a direct read say. */
-function issueStatement(db: Db, listed: Listed, now: number, seen = true): Statement | null {
+function issueStatements(db: Db, listed: Listed, now: number, seen = true): Statement[] | null {
   const { issue } = listed;
   const body = issue['body'] as string;
   const format = readFormat(body);
@@ -133,12 +133,15 @@ function issueStatement(db: Db, listed: Listed, now: number, seen = true): State
   const value = format.value;
   const posterId = (issue['user'] as Record<string, unknown>)['id'];
   // PF63: amount is written once. A bounty that left the board and came back takes the reward it was first listed at.
-  return db.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, closed_at, amount, created_at, work_commit, seen_at)
+  const state = issue['state'] === 'closed' ? 'closed' : 'open';
+  return [readLineOnChange(db, value.id, state), db.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, closed_at, amount, created_at, work_commit, seen_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT CAST(value AS INTEGER) FROM meta WHERE key = ?), ?), ?, ?, ?)
     ON CONFLICT (id) DO UPDATE SET title = excluded.title, task = excluded.task, poster = excluded.poster, poster_id = excluded.poster_id, issue_state = excluded.issue_state, closed_at = excluded.closed_at, work_commit = excluded.work_commit${seen ? ', seen_at = excluded.seen_at' : ''}`)
     .bind(value.id, listed.repository, issue['number'] as number, titleOf(issue['title'] as string, value.id), taskOf(body, format.start),
-      (issue['user'] as Record<string, string>)['login']!, Number.isSafeInteger(posterId) ? posterId as number : null, issue['state'] === 'closed' ? 'closed' : 'open',
-      typeof issue['closed_at'] === 'string' ? issue['closed_at'] : null, promiseKey(listed.repository, value.id), value.reward.amount, value.createdAt, value.workCommit, now);
+      (issue['user'] as Record<string, string>)['login']!, Number.isSafeInteger(posterId) ? posterId as number : null, state,
+      typeof issue['closed_at'] === 'string' ? issue['closed_at'] : null, promiseKey(listed.repository, value.id), value.reward.amount, value.createdAt, value.workCommit, now),
+  // The poster's id is what the card and the switch hang on, and a returning bounty may hold an acceptance already.
+  payLine(db, now, 'b.id = ?', [value.id])];
 }
 
 /**
@@ -208,7 +211,7 @@ const aboveMaximumForget = (db: Db, listed: Listed): Statement => db.prepare('DE
 async function storeIssue(env: Env, github: GitHub, listed: Listed, now: number): Promise<boolean> {
   const db = env.DB;
   const held = await db.prepare(`SELECT id, repository, issue_number, gone_at, amount FROM bounties b WHERE id = ?`).bind(listed.id).first<Held>();
-  const back = await comingBack(db, listed, held ?? undefined);
+  const back = await comingBack(db, listed, held ?? undefined, now);
   if (back === 'another-issue' || claimedElsewhere(held ?? undefined, listed) || (held === null && (await claimedBefore(db, [claimOf(listed)])).size > 0)) {
     await log(db, now, 'id-claimed-by-another-issue', listed.issue['html_url'] as string);
     return false;
@@ -225,9 +228,9 @@ async function storeIssue(env: Env, github: GitHub, listed: Listed, now: number)
     await runAll(db, aboveMaximumStatements(db, listed, now));
     return false;
   }
-  const statement = issueStatement(db, listed, now);
-  if (statement === null) return false;
-  await runAll(db, [...back, statement, ...(held === null ? [aboveMaximumForget(db, listed)] : [])]);
+  const statements = issueStatements(db, listed, now);
+  if (statements === null) return false;
+  await runAll(db, [...back, ...statements, ...(held === null ? [aboveMaximumForget(db, listed)] : [])]);
   return true;
 }
 
@@ -351,7 +354,7 @@ async function search(env: Env, github: GitHub, now: number, short: boolean, sto
       const isPublic = unlisted(env, listed.repository) ? await readRepository(env, github, listed.repository, now) : known.get(listed.repository.toLowerCase()) ?? await readRepository(env, github, listed.repository, now).catch(skipUnanswered);
       known.set(listed.repository.toLowerCase(), isPublic);
       if (!isPublic) continue;
-      const back = await comingBack(db, listed, held.get(listed.id));
+      const back = await comingBack(db, listed, held.get(listed.id), now);
       if (back === 'another-issue' || claimedElsewhere(held.get(listed.id), listed) || left.has(claimOf(listed))) { writes.push(...logStatements(db, now, 'id-claimed-by-another-issue', listed.issue['html_url'] as string)); continue; }
       if (!held.has(listed.id) && listed.issue['author_association'] === 'MEMBER') await runAll(db, writes.splice(0));
       if (!await admittedPoster(env, github, listed, held.get(listed.id), now)) continue;
@@ -361,14 +364,14 @@ async function search(env: Env, github: GitHub, now: number, short: boolean, sto
         continue;
       }
       if (aboveMaximum(listed, held.get(listed.id), maximumOf(listed), promised.has(promiseKey(listed.repository, listed.id)))) { writes.push(...aboveMaximumStatements(db, listed, now)); continue; }
-      const statement = issueStatement(db, listed, now, !short);
-      if (statement === null) continue;
-      writes.push(...back, statement);
+      const statements = issueStatements(db, listed, now, !short);
+      if (statements === null) continue;
+      writes.push(...back, ...statements);
       // Only what was held before this page: a new one is first in line already.
       if ((held.get(listed.id)?.details_read_at) !== undefined && !done.has(listed.id)) {
         const updated = listed.issue['updated_at'] ?? null;
         changed[listed.id] = updated;
-        if (before[listed.id] !== updated) writes.push(db.prepare('UPDATE bounties SET details_read_at = 0 WHERE id = ?').bind(listed.id));
+        if (before[listed.id] !== updated) writes.push(db.prepare('UPDATE bounties SET details_read_at = 0 WHERE id = ?').bind(listed.id), readLine(db, listed.id, 0));
       }
       if (!held.has(listed.id)) writes.push(aboveMaximumForget(db, listed));
       // Keep a successful branch proof when a later read exhausts the budget.
@@ -437,7 +440,7 @@ export async function readPullRequests(env: Env, github: GitHub, id: string, rep
       ON CONFLICT (bounty_id, number) DO UPDATE SET author = excluded.author, author_id = excluded.author_id, state = excluded.state, merged_at = excluded.merged_at, head_sha = excluded.head_sha, pushed = excluded.pushed`)
       .bind(id, pull['number'] as number, author, Number.isSafeInteger(authorId) ? authorId as number : null, state, pull['created_at'], merged, head, pushed));
   }
-  await runAll(env.DB, writes);
+  await runAll(env.DB, writes.length === 0 ? [] : [...writes, payLine(env.DB, env.now?.() ?? Date.now(), 'b.id = ?', [id])]);
   return true;
 }
 
@@ -461,12 +464,13 @@ export type RefreshResult = { readonly requests: number; readonly state: 'done' 
 export async function refresh(env: Env): Promise<RefreshResult> {
   const db = env.DB;
   const now = env.now?.() ?? Date.now();
-  const initial = await db.prepare(`SELECT 'meta' AS kind, key, value FROM meta WHERE key IN ('search_tried_at', 'search_complete_at', '${CHANGED_KEY}')
+  const initial = await db.prepare(`SELECT 'meta' AS kind, key, value FROM meta WHERE key IN ('search_tried_at', 'search_complete_at', '${CHANGED_KEY}', '${PASS_KEY}')
     UNION ALL SELECT 'settled', b.id, '' FROM bounties b WHERE b.gone_at IS NOT NULL AND NOT ${OWED}`)
     .all<{ kind: 'meta' | 'settled'; key: string; value: string }>();
   const meta = new Map(initial.results.filter(row => row.kind === 'meta').map(row => [row.key, row.value]));
   // A hidden bounty that owes nothing any more leaves as a removed one does.
   for (const row of initial.results.filter(row => row.kind === 'settled')) await removeBounty(db, row.key, 'gone', now);
+  if (!meta.has(PASS_KEY) || now - Number(meta.get(PASS_KEY)) >= DAY_MS) await fillToDo(db, now);
   const github = new GitHub(env, true);
   let searched = false;
   // A search that could not be answered does not hold up what the board already holds. Nothing it did not finish is
@@ -483,7 +487,7 @@ export async function refresh(env: Env): Promise<RefreshResult> {
     try {
       const { complete } = await search(env, github, now, !full, meta.get(CHANGED_KEY));
       searched = true;
-      if (full && complete) { completeAt = now; await setMeta(db, 'search_complete_at', String(now)); }
+      if (full && complete) { completeAt = now; await db.batch([metaStatement(db, 'search_complete_at', String(now)), readLinesUnseen(db, now)]); }
     } catch (error) {
       if (!(error instanceof GitHubUnavailable) || error.endsRun) throw error;
       failed = error;
@@ -497,24 +501,26 @@ export async function refresh(env: Env): Promise<RefreshResult> {
     // others that waited longer, so a bounty that needs more reads than a run has can never hold up the rest.
     const liveStale = now - LIVE_STALE_MS;
     const settledStale = now - SETTLED_STALE_MS;
-    // AC1: the pace goes by the acceptance and the payment, not by the issue alone: an accepted bounty's issue stays open
-    // until the poster closes it. Worked out from what is held now, so a payment taken back brings the faster pace back.
-    const live = `(b.issue_state = 'open' AND NOT EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id) AND ${UNSETTLED_WHERE.join(' AND ')})`;
-    const due = await db.prepare(`SELECT id, repository, issue_number, seen_at, issue_state, details_read_at AS at, ${live} AS live FROM bounties b
-      WHERE gone_at IS NULL AND details_read_at <= ? AND (details_read_at <= ? OR ${live}) ORDER BY at, id`)
-      .bind(liveStale, settledStale).all<{ id: string; repository: string; issue_number: number; seen_at: number; issue_state: string; at: number; live: number }>();
+    // AC1: `live` goes by the acceptance and the payment, not by the issue alone: an accepted bounty's issue stays open
+    // until the poster closes it.
+    const due = await db.prepare(`SELECT b.id, b.repository, b.issue_number, b.seen_at, b.issue_state, b.details_read_at AS at, t.due_at, ${LIVE} AS live
+      FROM to_do t CROSS JOIN bounties b ON b.id = t.bounty_id WHERE t.what = 'read' AND t.due_at <= ? AND b.gone_at IS NULL ORDER BY t.due_at, t.bounty_id`)
+      .bind(now).all<{ id: string; repository: string; issue_number: number; seen_at: number; issue_state: string; at: number; due_at: number; live: number }>();
     for (const row of due.results) {
       const spent = github.used;
-      const mark = (at: number) => db.prepare('UPDATE bounties SET details_read_at = ? WHERE id = ?').bind(at, row.id).run();
-      await mark(row.live === 1 ? liveStale : settledStale);
+      const mark = (at: number, dueAt: number) => db.batch([
+        db.prepare('UPDATE bounties SET details_read_at = ? WHERE id = ?').bind(at, row.id),
+        db.prepare(`UPDATE to_do SET due_at = ? WHERE bounty_id = ? AND what = 'read'`).bind(dueAt, row.id)
+      ]);
+      await mark(row.live === 1 ? liveStale : settledStale, now);
       try {
         if (row.seen_at < completeAt && (row.issue_state === 'open' || await isOwed(db, row.id)) && !await readIssueAgain(env, github, row.id, row.repository, row.issue_number, now)) continue;
         await readPullRequests(env, github, row.id, row.repository);
         await readPaymentComments(env, github, row.id, row.repository, row.issue_number);
-        await mark(now);
+        await db.batch([db.prepare('UPDATE bounties SET details_read_at = ? WHERE id = ?').bind(now, row.id), ...readAgain(db, row.id, now, now)]);
       } catch (error) {
         // A bounty the budget stopped before its first read keeps its place.
-        if (error instanceof BudgetSpent && github.used === spent) await mark(row.at);
+        if (error instanceof BudgetSpent && github.used === spent) await mark(row.at, row.due_at);
         throw error;
       }
     }

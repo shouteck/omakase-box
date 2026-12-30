@@ -4,7 +4,7 @@ import { type Env, GitHub, GitHubUnavailable, BudgetSpent } from './github.js';
 import { countsSql } from './merge-counts.js';
 import { type BountyPayment, emptyPayment, landedOf, loadPayments, paymentOf } from './payments.js';
 import { readRepository, unlisted } from './refresh.js';
-import { type Db, getMeta, ON_GITHUB, SOLUTION, SOLVER_SAID } from './store.js';
+import { type Db, getMeta, ON_GITHUB, SOLUTION, SOLVER_SAID, UNSETTLED_WHERE } from './store.js';
 
 const MAX_QUERY = 100;
 const RENDER_RECHECK_MS = 5 * 60000;
@@ -51,8 +51,7 @@ const SORTS = ['newest', 'reward'];
 const WHOLE = /^\d{1,9}$/;
 
 /** Open and unmerged, as listed: what every list starts from. */
-export const UNSETTLED_WHERE = [`NOT EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = b.id AND c.state IN ('paid', 'disputed'))`,
-  `NOT EXISTS (SELECT 1 FROM paid_clicks k WHERE k.bounty_id = b.id AND ${SOLVER_SAID('k')})`];
+export { UNSETTLED_WHERE };
 /** PF73: an accepted bounty is not open: the owner chose its solution (acceptance), until it is paid. */
 export const OPEN_WHERE = [`b.issue_state = 'open'`, `NOT EXISTS (SELECT 1 FROM pull_requests m WHERE m.bounty_id = b.id AND ${countsSql('m')})`, `NOT EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id)`, ...UNSETTLED_WHERE];
 export const OPEN_COUNT = `(SELECT COUNT(*) FROM pull_requests p WHERE p.bounty_id = b.id AND p.state = 'open')`;

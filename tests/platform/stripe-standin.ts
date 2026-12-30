@@ -34,6 +34,8 @@ export class StripeStandin {
   /** The next payment is made, and its answer never reaches the board. */
   loseAnswer = false;
   /** What the next charge does. */
+  /** The payment method a finished card page saves. */
+  savedCard = 'pm_saved';
   card: 'ok' | 'declined' | 'authenticate' | 'refused' | 'busy' | 'limited' = 'ok';
   /** Words Stripe's error carries, for the redaction test. */
   errorText = 'Your card was declined.';
@@ -118,7 +120,7 @@ export class StripeStandin {
     }
     match = /^\/v1\/checkout\/sessions\/(cs_[\w]+)$/.exec(path);
     if (match && this.sessions.has(match[1]!)) return { status: 200, json: this.sessions.get(match[1]!) };
-    if (match) return { status: 200, json: { id: match[1], customer: this.sessionCustomer, status: 'complete', setup_intent: { payment_method: { id: 'pm_saved', card: { brand: 'visa', last4: '4242' } } } } };
+    if (match) return { status: 200, json: { id: match[1], customer: this.sessionCustomer, status: 'complete', setup_intent: { payment_method: { id: this.savedCard, card: { brand: 'visa', last4: '4242' } } } } };
     match = /^\/v1\/accounts\/(acct_\w+)$/.exec(path);
     if (match) {
       if (this.accountMissing && method === 'GET') return { status: 404, json: { error: { type: 'invalid_request_error', message: 'No such account.' } } };

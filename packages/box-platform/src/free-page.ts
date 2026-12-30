@@ -6,6 +6,7 @@ import { releaseOrder, SWEEP_MS } from './paypal-pay.js';
 import { paypalOn, PayPalUnavailable } from './paypal.js';
 import { setMeta } from './store.js';
 import { stripeOn, StripeUnavailable } from './stripe.js';
+import { payLine } from './to-do.js';
 
 /** 'paid': the money went through. 'free': no page can take any. 'held': one still may, or a charge is under way. */
 export type Freed = 'paid' | 'free' | 'held';
@@ -42,9 +43,11 @@ export async function freePage(env: Env, id: string, now: number): Promise<Freed
   await setMeta(env.DB, `page_freed/${id}`, row.payment_intent ?? `at-${row.at}`);
   // Only the row as it was read: a payment recorded or a capture started since then keeps it. A card refused before this
   // page stays refused.
-  const freed = await env.DB.prepare(`UPDATE charges SET state = CASE WHEN payment_method IS NULL THEN 'looked' ELSE 'declined' END,
+  await env.DB.batch([env.DB.prepare(`UPDATE charges SET state = CASE WHEN payment_method IS NULL THEN 'looked' ELSE 'declined' END,
       payment_intent = NULL, provider = NULL, account_id = NULL, at = ?
-    WHERE bounty_id = ? AND state = ? AND at = ? AND payment_intent IS ? RETURNING bounty_id`).bind(now, id, row.state, row.at, row.payment_intent).first();
+    WHERE bounty_id = ? AND state = ? AND at = ? AND payment_intent IS ?`).bind(now, id, row.state, row.at, row.payment_intent),
+    payLine(env.DB, now, 'b.id = ?', [id])]);
+  const freed = await env.DB.prepare(`SELECT 1 AS yes FROM charges WHERE bounty_id = ? AND state IN ('looked', 'declined') AND at = ? AND payment_intent IS NULL`).bind(id, now).first();
   return freed === null ? 'held' : 'free';
 }
 

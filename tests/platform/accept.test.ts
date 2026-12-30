@@ -135,7 +135,7 @@ describe('PF71: accepting starts a payment', () => {
     await look();
     expect(await acceptance()).toBeNull();
     accept(7, SHA_A, 5);
-    r.clock.at += 60 * MINUTE; // A closed bounty the search does not name is read again after an hour.
+    r.clock.at += 24 * 60 * MINUTE; // A bounty closed with nothing accepted, not named by the search, is read again after a day.
     await look();
     await look();
     expect(await acceptance()).toEqual({ pull_number: 7 });
@@ -237,6 +237,82 @@ describe('PF71: accepting starts a payment', () => {
     await open([pull(7, SHA_A)], 40);
     accept(7, SHA_A, 3); await look(); await look();
     expect(charged()).toHaveLength(0);
+  });
+
+  // What pays by itself is what was in place when the solution was accepted.
+  it('accepted above the maximum, then the maximum raised: not charged by itself, and one click still pays', async () => {
+    await open([pull(7, SHA_A)]);
+    const token = await signIn(OWNER_ID, OWNER);
+    expect((await post('/api/me/pay', token, { maximum: 40 })).status).toBe(200);
+    accept(7, SHA_A, 3); await look(); await look();
+    expect(await acceptance()).toEqual({ pull_number: 7 });
+    expect((await post('/api/me/pay', token, { maximum: 100 })).status).toBe(200);
+    await look(); await look();
+    expect(charged()).toHaveLength(0);
+    expect((await post(`/api/b/${ID}/pay-saved`, token, { amount: 45 })).body).toMatchObject({ state: 'paid' });
+    expect(charged()).toMatchObject([{ amount: 4500 }]);
+  });
+
+  describe('an accept and a raise of the maximum', () => {
+    const raise = async (token: string) => expect((await post('/api/me/pay', token, { maximum: 100 })).status).toBe(200);
+    const paidByOneClick = async (token: string) => {
+      expect((await post(`/api/b/${ID}/pay-saved`, token, { amount: 45 })).body).toMatchObject({ state: 'paid' });
+      expect(charged()).toMatchObject([{ amount: 4500 }]);
+    };
+    const listed = async () => await env.DB.prepare('SELECT 1 AS yes FROM bounties WHERE id = ?').bind(ID).first() !== null;
+
+    it('above the maximum and not listed, accepted, then raised: listed, accepted, owed, and one click pays', async () => {
+      await ownerOn(40);
+      accountId = await solverReady();
+      r.standin.repositories.set(REPOSITORY, { language: 'TypeScript', visibility: 'public' });
+      r.standin.issues = [{ id: ID, repository: REPOSITORY, number: 1, title: 'Fix it', task: 'Fix it.', poster: OWNER, amount: 45, createdAt: at(-1), state: 'open', pulls: [pull(7, SHA_A)], comments: [] }];
+      r.clock.at = NOW + MINUTE;
+      await refreshUntilDone(r);
+      expect(await listed()).toBe(false);
+      accept(7, SHA_A, 2);
+      r.clock.at = NOW + 5 * MINUTE;
+      const token = await signIn(OWNER_ID, OWNER);
+      await raise(token);
+      await look(); await look();
+      expect(await listed()).toBe(true);
+      expect(await acceptance()).toEqual({ pull_number: 7 });
+      expect(charged()).toHaveLength(0);
+      await paidByOneClick(token);
+    });
+
+    it('listed, accepted, then raised before the website reads the accept: owed, and one click pays', async () => {
+      await open([pull(7, SHA_A)]);
+      accept(7, SHA_A, 3);
+      r.clock.at = NOW + 5 * MINUTE;
+      const token = await signIn(OWNER_ID, OWNER);
+      await raise(token);
+      expect(await acceptance()).toBeNull();
+      await look(); await look();
+      expect(await acceptance()).toEqual({ pull_number: 7 });
+      expect(charged()).toHaveLength(0);
+      await paidByOneClick(token);
+    });
+
+    it('raised first, accepted after: charged once', async () => {
+      await open([pull(7, SHA_A)]);
+      r.clock.at = NOW + 5 * MINUTE;
+      await raise(await signIn(OWNER_ID, OWNER));
+      accept(7, SHA_A, 6);
+      await look(); await look();
+      expect(charged()).toMatchObject([{ amount: 4500 }]);
+    });
+
+    it('recorded within the maximum, then raised before the payment ran: still charged once', async () => {
+      await open([pull(7, SHA_A)]);
+      accept(7, SHA_A, 3);
+      r.clock.at += 16 * MINUTE;
+      await refreshUntilDone(r);
+      expect(await acceptance()).toEqual({ pull_number: 7 });
+      expect(charged()).toHaveLength(0);
+      await raise(await signIn(OWNER_ID, OWNER));
+      await look(); await look(); // The accept is read again, and the payment runs.
+      expect(charged()).toMatchObject([{ amount: 4500 }]);
+    });
   });
 
   it('reward edited on the issue: the posted reward is charged, once', async () => {
@@ -606,7 +682,7 @@ describe('FX3: the website\'s reading of a list, and its record', () => {
     accept(8, SHA_B, 12);
     await refreshNow();
     expect(await acceptance()).toEqual({ pull_number: 7 });
-    await env.DB.prepare('UPDATE paid_clicks SET withdrawn = 1').run();
+    expect((await post(`/api/b/${ID}/receipt`, await signIn(SOLVER_ID, SOLVER), { says: null })).status).toBe(200);
     r.clock.at += 61 * MINUTE; await refreshUntilDone(r);
     expect(await acceptance()).toEqual({ pull_number: 8 });
   });
@@ -620,12 +696,12 @@ describe('FX3: the website\'s reading of a list, and its record', () => {
   const reads = () => r.standin.requests.length;
   const charges = async () => (await env.DB.prepare('SELECT COUNT(*) AS n FROM charges WHERE bounty_id = ?').bind(ID).first<{ n: number }>())!.n;
 
-  it('told of an accept: recorded before the call ends, no payment started, and the comment deleted right after changes nothing', async () => {
+  it('told of an accept: recorded before the call ends, the payment started, and the comment deleted right after changes nothing', async () => {
     await open([pull(7, SHA_A)]);
     const comment = accept(7, SHA_A, 3);
     const answer = await tell(posted(comment));
     expect([answer.status, answer.body.bounty.accepted.pull_request]).toEqual([200, 7]);
-    expect(await charges()).toBe(0);
+    expect(await charges()).toBe(1); // With nothing to defer to, the call itself waits for the payment.
     remove(comment);
     await look();
     expect(await acceptance()).toEqual({ pull_number: 7 });

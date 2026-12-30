@@ -10,8 +10,11 @@ import { notCounted, type MergedPull } from './payments.js';
 import { counts, countsSql } from './merge-counts.js';
 import { accountGone, errorCode, errorWords, isCardError, stripe, StripeUnavailable, stripeOn } from './stripe.js';
 import { readPaymentComments } from './payment-comment.js';
-import { getMeta, isGone, log, ON_GITHUB, setMeta, SOLVER_SAID } from './store.js';
+import { getMeta, isGone, log, runAll, setMeta, SOLVER_SAID, type Statement } from './store.js';
 import { acceptedOf } from './accept.js';
+import { DUE_CONDITIONS, DUE_STATES, LOOK_AGAIN_MS, payLine } from './to-do.js';
+
+export { DUE_CONDITIONS, LOOK_AGAIN_MS };
 
 /** Nothing can change these by trying again. Everything else is looked at again when its facts change. */
 export const SETTLED: readonly ChargeState[] = ['paid', 'disputed'];
@@ -121,6 +124,8 @@ export async function recordRefund(env: Env, payment: string, provider: 'paypal'
     env.DB.prepare(`INSERT INTO meta (key, value) SELECT 'merge_payment_off/' || bounty_id, '${REFUNDED}' || payment_intent || '/' || ?3 FROM charges WHERE ${held}
       ON CONFLICT (key) DO UPDATE SET value = excluded.value`).bind(payment, provider, new Date(now).toISOString()),
     env.DB.prepare(`DELETE FROM receipts WHERE bounty_id IN (SELECT bounty_id FROM charges WHERE ${held})`).bind(payment, provider),
+    env.DB.prepare(`INSERT INTO to_do (bounty_id, what, due_at) SELECT bounty_id, 'read', ?3 FROM charges WHERE ${held} AND EXISTS (SELECT 1 FROM bounties b WHERE b.id = charges.bounty_id AND b.gone_at IS NULL)
+      ON CONFLICT (bounty_id, what) DO UPDATE SET due_at = excluded.due_at`).bind(payment, provider, now),
     env.DB.prepare(`UPDATE charges SET state = 'refunded', payment_intent = NULL, account_id = NULL, payment_method = NULL, at = ?3 WHERE ${held}`).bind(payment, provider, now)
   ]);
 }
@@ -208,26 +213,19 @@ async function stillUnpaid(env: Env, id: string, inFlight = false): Promise<bool
 }
 
 const SOLVERS_MAX = 50;
-const CHARGES_PER_RUN = 1; // Workers Free: a charge is five calls to Stripe, and this runs every minute.
 
-/** The conditions of a due charge that do not depend on the charge row: DUE and the owner's Your page both use them, so they are never copied. Joins: bounties b, OWNER_SETUP (auto, s, v). */
-export const DUE_CONDITIONS = `${ON_GITHUB} AND b.amount > 0 AND s.payment_method IS NOT NULL AND auto.on_at IS NOT NULL
-    AND NOT EXISTS (SELECT 1 FROM meta WHERE key = 'merge_payment_off/' || b.id)
-    AND (EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND ${countsSql('p')} AND julianday(p.merged_at) >= julianday(${DEPLOYED_AT}))
-      OR EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id AND julianday(a.accepted_at) >= julianday(${DEPLOYED_AT})))`;
-/** Only merged, rewarded bounties whose poster, by GitHub id, allows automatic payment on them. */
-const DUE = `SELECT b.id, b.amount, b.poster, b.poster_id, auto.maximum, auto.on_at AS on_at, s.customer_id, s.payment_method
-  FROM bounties b
-  ${OWNER_SETUP}
-  LEFT JOIN charges c ON c.bounty_id = b.id
-  WHERE ${DUE_CONDITIONS}
-    AND (c.state IS NULL OR c.state NOT IN ('paid', 'refunded', 'disputed', 'owner-must-authenticate', 'owner-paying', 'solver-not-ready', 'solver-disconnected'))
-    AND NOT (c.state = 'charging' AND c.provider IS 'paypal')
-    AND (c.at IS NULL OR c.at <= ?)
-  ORDER BY c.at IS NOT NULL, c.at, b.id LIMIT ?`;
 export type DueRow = { id: string; amount: number; poster: string; poster_id: number; on_at: string; customer_id: string | null; payment_method: string | null; maximum: number };
+/** A due `pay` line beside what the run needs of its bounty. `due`: whether the bounty can be charged at all. */
+type PayLine = DueRow & { due_at: number; charged_at: number | null; due: number | null };
 
-export const LOOK_AGAIN_MS = 300000; // A state that may change is looked at this often, never faster.
+/** The `pay` lines whose time has come, never looked at first, then the longest since looked. `one`: those of one bounty. */
+const payLinesDue = (one: boolean): string => `SELECT t.bounty_id AS id, t.due_at, c.at AS charged_at, (${DUE_CONDITIONS} AND ${DUE_STATES}) AS due,
+    b.amount, b.poster, b.poster_id, auto.maximum, auto.on_at AS on_at, s.customer_id, s.payment_method
+  FROM to_do t LEFT JOIN bounties b ON b.id = t.bounty_id
+  ${OWNER_SETUP}
+  LEFT JOIN charges c ON c.bounty_id = t.bounty_id
+  WHERE t.what = 'pay' AND t.due_at <= ?${one ? ' AND t.bounty_id = ?' : ''}
+  ORDER BY c.at IS NOT NULL, c.at, t.bounty_id`;
 
 async function retryMergeAllowed(env: Env, id: string, number: number, account: string): Promise<boolean> {
   const row = await env.DB.prepare(`SELECT auto.on_at AS consent_at, ${DEPLOYED_AT} AS deployed_at, COALESCE(p.merged_at, a.accepted_at) AS merged_at,
@@ -371,8 +369,10 @@ async function reconcileCharge(env: Env, now: number): Promise<boolean> {
   }
   // A disconnected account gives no list: it keeps the state it has. One already recorded as paid has nothing to give back.
   if (found === null || held.recorded === 1 || now - held.at < RELEASE_AFTER_MS) return false;
-  await db.prepare(`UPDATE charges SET state = 'looked', payment_method = NULL, payment_intent = NULL, at = ? WHERE bounty_id = ? AND state = 'charging' AND at = ? AND provider IS NULL`)
-    .bind(now, held.bounty_id, held.at).run();
+  await db.batch([
+    db.prepare(`UPDATE charges SET state = 'looked', payment_method = NULL, payment_intent = NULL, at = ? WHERE bounty_id = ? AND state = 'charging' AND at = ? AND provider IS NULL`).bind(now, held.bounty_id, held.at),
+    payLine(db, now, 'b.id = ?', [held.bounty_id])
+  ]);
   // Giving one back takes no payment's turn: the run goes on to the due bounties.
   return false;
 }
@@ -438,32 +438,71 @@ export function decisionOf(p: { row: DueRow; route: Route; landed: readonly Merg
 /** Automatic payment is allowed and a merge landed: start what is due. Returns how many were looked at. */
 export async function settleCharges(env: Env): Promise<number> {
   if (!stripeOn(env)) return 0;
-  const db = env.DB;
   const now = env.now?.() ?? Date.now();
   await closeRecordedPages(env, now);
   if (await reconcileCharge(env, now)) return 1;
-  const due = (await db.prepare(DUE).bind(now - LOOK_AGAIN_MS, CHARGES_PER_RUN).all<DueRow>()).results;
-  for (const row of due) {
-    const facts = await payeeFacts(env, row.id, undefined, true);
-    const { landed, solver, recorded } = facts;
-    const route = routeOf({ row, solver, stripeOn: stripeOn(env) });
-    if (route === null) { await saveCharge(env, row.id, 'looked', null, null, null, null, row.amount, now); continue; }
-    const held = await db.prepare('SELECT state, payment_method, provider, at FROM charges WHERE bounty_id = ?').bind(row.id).first<ChargeRow>();
-    const decision = decisionOf({ row, route, landed, solver, recorded, held, now });
-    if (decision === 'held') continue;
-    // Looked at, and its turn passes: one bounty that cannot move must not hold up the others.
-    if (decision.act === 'nothing') { await db.prepare(`INSERT INTO charges (bounty_id, state, at) VALUES (?, 'looked', ?) ON CONFLICT (bounty_id) DO UPDATE SET at = excluded.at`).bind(row.id, now).run(); continue; }
-    if (decision.act === 'settle') { await saveCharge(env, row.id, decision.state, decision.pull, null, null, null, row.amount, now); continue; }
-    const acceptedBefore = await acceptedOf(env, row.id);
-    if (!await stillUnpaid(env, row.id)) {
-      await db.prepare(`INSERT INTO charges (bounty_id, state, at) VALUES (?, 'looked', ?) ON CONFLICT (bounty_id) DO UPDATE SET at = excluded.at WHERE charges.at = ?`).bind(row.id, now, held?.at ?? -1).run();
-      continue;
-    }
-    // The acceptance moved while the comments were read: the decision is made again on the next run, not on the old one.
-    if (JSON.stringify(acceptedBefore) !== JSON.stringify(await acceptedOf(env, row.id))) continue;
-    await chargeStripe(env, row.id, row.amount, decision, held?.at ?? null, now);
+  return payFromList(env, now);
+}
+
+/** A payment due on this bounty, started without waiting for the minute run: the same look, at the same line. */
+export async function startPayment(env: Env, id: string): Promise<void> {
+  if (stripeOn(env)) await payFromList(env, env.now?.() ?? Date.now(), id);
+}
+
+/**
+ * The due `pay` lines: one that can no longer lead to a charge is removed, one looked at lately waits, and the first of the
+ * rest is taken and looked at. A change to a line holds only while its time is as it was read, so a line written meanwhile
+ * stays.
+ */
+async function payFromList(env: Env, now: number, only?: string): Promise<number> {
+  const db = env.DB;
+  const lines = (await db.prepare(payLinesDue(only !== undefined)).bind(...(only === undefined ? [now] : [now, only])).all<PayLine>()).results;
+  const remove = (id: string, was: number): Statement => db.prepare(`DELETE FROM to_do WHERE bounty_id = ? AND what = 'pay' AND due_at = ?`).bind(id, was);
+  const move = (id: string, was: number, to: number): Statement => db.prepare(`UPDATE to_do SET due_at = ? WHERE bounty_id = ? AND what = 'pay' AND due_at = ?`).bind(to, id, was);
+  const tidy: Statement[] = [];
+  let row: PayLine | undefined;
+  for (const line of lines) {
+    if (line.due !== 1) tidy.push(remove(line.id, line.due_at));
+    else if (line.charged_at !== null && line.charged_at > now - LOOK_AGAIN_MS) tidy.push(move(line.id, line.due_at, line.charged_at + LOOK_AGAIN_MS));
+    else row ??= line;
   }
-  return due.length;
+  await runAll(db, tidy);
+  if (row === undefined) return 0;
+  // Taking the line: of two runs that read it, one moves it and looks. The claim on the charge row is still what guards money.
+  const taken = now + STALE_CLAIM_MS;
+  if (await db.prepare(`UPDATE to_do SET due_at = ? WHERE bounty_id = ? AND what = 'pay' AND due_at = ? RETURNING 1 AS yes`).bind(taken, row.id, row.due_at).first() === null) return 0;
+  const next = await lookAt(env, row, now);
+  // An unfinished claim keeps its line: the run takes a stale one over, as reconcileCharge does from the charge rows.
+  await db.batch([
+    ...(next === null ? [db.prepare(`DELETE FROM to_do WHERE bounty_id = ?1 AND what = 'pay' AND due_at = ?2 AND NOT EXISTS (SELECT 1 FROM charges WHERE bounty_id = ?1 AND state = 'charging')`).bind(row.id, taken)] : []),
+    move(row.id, taken, next ?? now + LOOK_AGAIN_MS)
+  ]);
+  return 1;
+}
+
+/** One due bounty. Answers when to look again, or null when only another write could make a difference. */
+async function lookAt(env: Env, row: DueRow, now: number): Promise<number | null> {
+  const db = env.DB;
+  const later = now + LOOK_AGAIN_MS;
+  const facts = await payeeFacts(env, row.id, undefined, true);
+  const { landed, solver, recorded } = facts;
+  const route = routeOf({ row, solver, stripeOn: stripeOn(env) });
+  if (route === null) { await saveCharge(env, row.id, 'looked', null, null, null, null, row.amount, now); return later; }
+  const held = await db.prepare('SELECT state, payment_method, provider, at FROM charges WHERE bounty_id = ?').bind(row.id).first<ChargeRow>();
+  const decision = decisionOf({ row, route, landed, solver, recorded, held, now });
+  if (decision === 'held') return later;
+  // Looked at, and its turn passes: one bounty that cannot move must not hold up the others.
+  if (decision.act === 'nothing') { await db.prepare(`INSERT INTO charges (bounty_id, state, at) VALUES (?, 'looked', ?) ON CONFLICT (bounty_id) DO UPDATE SET at = excluded.at`).bind(row.id, now).run(); return null; }
+  if (decision.act === 'settle') { await saveCharge(env, row.id, decision.state, decision.pull, null, null, null, row.amount, now); return null; }
+  const acceptedBefore = await acceptedOf(env, row.id);
+  if (!await stillUnpaid(env, row.id)) {
+    await db.prepare(`INSERT INTO charges (bounty_id, state, at) VALUES (?, 'looked', ?) ON CONFLICT (bounty_id) DO UPDATE SET at = excluded.at WHERE charges.at = ?`).bind(row.id, now, held?.at ?? -1).run();
+    return later;
+  }
+  // The acceptance moved while the comments were read: the decision is made again on the next run, not on the old one.
+  if (JSON.stringify(acceptedBefore) !== JSON.stringify(await acceptedOf(env, row.id))) return now;
+  const outcome = await chargeStripe(env, row.id, row.amount, decision, held?.at ?? null, now);
+  return outcome === 'charging' || outcome === 'busy' ? later : null;
 }
 
 /** A page a person opened and left: its own provider and intent, the time it was written. Only the saved-card click takes such a row over. */
@@ -483,6 +522,8 @@ export async function claimCharge(env: Env, id: string, amount: number, pull: Me
       AND (charges.state != 'owner-paying' OR (? = 1 AND charges.payment_intent IS ? AND charges.provider IS ?))
       AND (charges.state != 'charging' OR (charges.at <= ? AND charges.payment_method IS excluded.payment_method AND charges.provider IS NULL))
     RETURNING bounty_id`).bind(id, pull.number, pull.author, account, amount, method, now, origin, id, heldAt ?? -1, replacing === null ? 0 : 1, replacing?.intent ?? null, replacing?.provider ?? null, now - STALE_CLAIM_MS).first();
+  // A claim from a click has a line too, so a run takes it over if it is never finished.
+  if (claim !== null) await payLine(env.DB, now + LOOK_AGAIN_MS, 'b.id = ?', [id], true).run();
   return claim !== null;
 }
 

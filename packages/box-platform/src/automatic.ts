@@ -5,12 +5,9 @@ import type { ChargeState } from './charge-words.js';
 import type { Env } from './github.js';
 import { countsSql } from './merge-counts.js';
 import type { Statement } from './store.js';
+import { DEPLOYED_AT, OWNER_SETUP, payLine } from './to-do.js';
 
-export const DEPLOYED_AT = `(SELECT value FROM meta WHERE key = 'pf52_deployed_at')`;
-
-/** The owner's setup beside a bounty `b`: `auto` the one maximum and since when it is on, `s` the saved card. */
-export const OWNER_SETUP = `LEFT JOIN automatic_payment auto ON auto.github_id = b.poster_id
-  LEFT JOIN pay_settings s ON s.github_id = b.poster_id`;
+export { DEPLOYED_AT, OWNER_SETUP };
 
 /** Why this reward may not be paid automatically, or null when it may. The reward itself is never lowered. */
 export function notAllowed(amount: number, maximum: number | null): Extract<ChargeState, 'no-maximum' | 'refused-over-limit'> | null {
@@ -18,7 +15,7 @@ export function notAllowed(amount: number, maximum: number | null): Extract<Char
   return amount > maximum ? 'refused-over-limit' : null;
 }
 
-/** Set on a bounty merged above the maximum of that time: a higher maximum never reaches back to it. */
+/** Set on a bounty accepted or merged above the maximum of that time: a higher maximum never reaches back to it. */
 export const BEFORE_SETUP = 'before-setup';
 
 export type Setup = { state: 'none' | 'on' | 'off'; maximum: number; chosen: boolean };
@@ -43,29 +40,37 @@ export async function setupOf(env: Env, githubId: number): Promise<Setup> {
   return { state: row.saved === 0 ? 'none' : row.on_at === null ? 'off' : 'on', maximum, chosen };
 }
 
-/** A merge that is owed, on a bounty `b`: one that counts, or the merged one the owner accepted. */
-const SOLVED_MERGE = `EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND p.state = 'merged'
-  AND (${countsSql('p')} OR EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = p.bounty_id AND a.pull_number = p.number)))`;
+/** A solution is owed on a bounty `b`: the poster accepted one, or a merge counts. */
+const SOLVED = `(EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id)
+  OR EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND ${countsSql('p')}))`;
 
 export const MAXIMUM_WORDS = 'Set the maximum per bounty, in whole dollars from 1 to 100000.';
 export const isMaximum = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 1 && (value as number) <= 100000;
 
+/** meta `maximum_raised/<github_id>`: when the owner last raised their maximum, as ISO. An accept made before it is never paid by itself (accept.ts). */
+export const RAISED_KEY = 'maximum_raised/';
+
 /**
  * The owner sets the maximum. `turnOn` also turns automatic payment on (a first setting or a later one keeps the date it went on);
- * without it the maximum alone is written and the date stays as it is. Changing it marks what was already merged above the old
- * maximum, and removes a refusal the new maximum makes untrue: nothing was charged by it.
+ * without it the maximum alone is written and the date stays as it is. Changing it marks what was already accepted or merged above
+ * the old maximum, and removes a refusal the new maximum makes untrue: nothing was charged by it. A raise writes its time.
  */
 export const setMaximum = (env: Env, githubId: number, maximum: number, now: number, turnOn: boolean): Statement[] => [
+  // Before the maximum is written: a raise is over the row's value, or over the default when there is none.
+  env.DB.prepare(`INSERT INTO meta (key, value) SELECT '${RAISED_KEY}' || CAST(?1 AS INTEGER), ?2
+    WHERE ?3 > COALESCE((SELECT maximum FROM automatic_payment WHERE github_id = ?1), ?4)
+    ON CONFLICT (key) DO UPDATE SET value = excluded.value`).bind(githubId, new Date(now).toISOString(), maximum, defaultMaximum(env)),
   env.DB.prepare(`INSERT OR IGNORE INTO meta (key, value) SELECT 'merge_payment_off/' || b.id, '${BEFORE_SETUP}' FROM bounties b
     JOIN automatic_payment auto ON auto.github_id = b.poster_id
     WHERE b.poster_id = ? AND auto.on_at IS NOT NULL AND b.amount > auto.maximum
-      AND ${SOLVED_MERGE}
+      AND ${SOLVED}
       AND NOT EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = b.id AND c.state IN ('paid', 'disputed'))`).bind(githubId),
   env.DB.prepare(`DELETE FROM charges WHERE EXISTS (SELECT 1 FROM bounties b WHERE b.id = charges.bounty_id AND b.poster_id = ?
     AND ((charges.state = 'no-maximum' AND ?) OR (charges.state = 'refused-over-limit' AND b.amount <= ?
-      AND NOT ${SOLVED_MERGE})))`).bind(githubId, turnOn ? 1 : 0, maximum),
+      AND NOT ${SOLVED})))`).bind(githubId, turnOn ? 1 : 0, maximum),
   env.DB.prepare(`INSERT INTO automatic_payment (github_id, maximum, on_at) VALUES (?, ?, ?)
-    ON CONFLICT (github_id) DO UPDATE SET maximum = excluded.maximum, on_at = COALESCE(automatic_payment.on_at, excluded.on_at)`).bind(githubId, maximum, turnOn ? new Date(now).toISOString() : null)
+    ON CONFLICT (github_id) DO UPDATE SET maximum = excluded.maximum, on_at = COALESCE(automatic_payment.on_at, excluded.on_at)`).bind(githubId, maximum, turnOn ? new Date(now).toISOString() : null),
+  payLine(env.DB, now, 'b.poster_id = ?', [githubId])
 ];
 
 /** On, with the date it went on: only an owner who has a maximum. Nothing is paid by this; charging still needs a saved method and consent. */
@@ -73,7 +78,8 @@ export const turnOn = (env: Env, githubId: number, now: number): Statement[] => 
   env.DB.prepare('UPDATE automatic_payment SET on_at = COALESCE(on_at, ?) WHERE github_id = ? AND maximum IS NOT NULL').bind(new Date(now).toISOString(), githubId),
   // A refusal for having no maximum is removed once automatic payment is on.
   env.DB.prepare(`DELETE FROM charges WHERE state = 'no-maximum' AND EXISTS (SELECT 1 FROM bounties b WHERE b.id = charges.bounty_id AND b.poster_id = ?)
-    AND EXISTS (SELECT 1 FROM automatic_payment WHERE github_id = ? AND on_at IS NOT NULL AND maximum IS NOT NULL)`).bind(githubId, githubId)
+    AND EXISTS (SELECT 1 FROM automatic_payment WHERE github_id = ? AND on_at IS NOT NULL AND maximum IS NOT NULL)`).bind(githubId, githubId),
+  payLine(env.DB, now, 'b.poster_id = ?', [githubId])
 ];
 
 /** Off: nothing is paid automatically on any bounty. The method and the maximum stay saved. */

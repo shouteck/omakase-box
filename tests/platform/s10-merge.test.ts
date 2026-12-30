@@ -221,7 +221,8 @@ describe('read from GitHub', () => {
   it.each(['open', 'closed'] as const)('pushed by hand, then accepted on a %s issue: owed, and paid once', async state => {
     const issue = (state === 'open' ? stillOpen : posted)([pull({ pushed: true })]);
     await read(issue);
-    issue.comments = [{ ...acceptComment(41), created_at: at(7) }];
+    // Written now, as a comment is: GitHub moves the issue's updated_at with it, and the search names the issue.
+    issue.comments = [{ ...acceptComment(41), created_at: new Date(r.clock.at).toISOString() }];
     await read(issue);
     await settle();
     await read(issue);
@@ -271,6 +272,7 @@ describe('read from GitHub', () => {
   it('a board that still has the columns pf76.sql drops is read and paid the same way', async () => {
     await r.close();
     r = await rig('standin-read', schemaFileAt('e7aa201e'));
+    await r.env.DB.batch(readFileSync(new URL('../../packages/box-platform/migrations/pf78.sql', import.meta.url), 'utf8').replace(/^--.*$/gm, '').split(';').filter(sql => sql.trim()).map(sql => r.env.DB.prepare(sql)));
     Object.assign(r.env, { STRIPE_SECRET_KEY: 'standin', STRIPE_API: await stripe.start() });
     r.standin.repositories.set(REPO, { visibility: 'public', language: 'TypeScript' });
     for (const who of [OWNER, SOLVER, OTHER]) r.standin.accountIds.set(who.login, who.github_id);

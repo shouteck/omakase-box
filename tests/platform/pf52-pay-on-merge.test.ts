@@ -11,6 +11,7 @@ import { PayPalStandin } from './paypal-standin.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { removeBounty } from '../../packages/box-platform/src/store.js';
 import { CHARGE_WORDS, chargeWords } from '../../packages/box-platform/src/charge-words.js';
+import { fillToDo } from '../../packages/box-platform/src/to-do.js';
 
 const ORIGIN = 'https://board.test';
 const REPO = 'owner/project';
@@ -127,6 +128,7 @@ describe('PF52: deployment cutoff and literal merge-time readiness', () => {
     r.standin.issues.push({ ...issue, id: second, number: 13, pulls: [] }); // Its comments are read before it is charged (PF66).
     await r.env.DB.prepare("INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, amount, created_at, work_commit, seen_at) VALUES (?, ?, 13, 'Next merge', 'Next task', 'owner', 8001, 'closed', 45, ?, ?, ?)").bind(second, REPO, at(0), 'e'.repeat(40), NOW).run();
     await r.env.DB.prepare("INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, pushed) VALUES (?, 42, 'solver', 7001, 'merged', ?, ?, 0)").bind(second, at(0), at(15)).run();
+    await fillToDo(r.env.DB, r.clock.at); // Rows written by hand have no line until the daily pass.
     r.clock.at += 3 * MINUTE; await settleCharges(r.env);
     expect(await state()).toMatchObject({ state: 'charging' });
     expect(await r.env.DB.prepare('SELECT state FROM charges WHERE bounty_id = ?').bind(second).first()).toEqual({ state: 'paid' });
@@ -357,6 +359,7 @@ describe('PF52: a settled or claimed charge', () => {
       SELECT ?, repository, 13, title, task, poster, poster_id, issue_state, amount, created_at, work_commit, seen_at FROM bounties WHERE id = ?`).bind(next, id).run();
     await r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, pushed)
       VALUES (?, 42, 'solver', 7001, 'merged', ?, ?, 0)`).bind(next, at(2), at(5)).run();
+    await fillToDo(r.env.DB, r.clock.at); // Rows written by hand have no line until the daily pass.
     r.clock.at += 3 * MINUTE; await settleCharges(r.env);
     expect(stripe.charged()).toHaveLength(1); expect(stripe.charged()[0]!.metadata.bounty).toBe(next);
     expect(await state()).toMatchObject({ state: 'charging' });

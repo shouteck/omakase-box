@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
 import { decide, decidePay, payeeFacts, settleCharges, type ChargeFacts } from '../../packages/box-platform/src/charge.js';
+import { fillToDo } from '../../packages/box-platform/src/to-do.js';
 import { redact } from '../../packages/box-platform/src/stripe.js';
 import { dueNeeds, needOf } from '../../packages/box-platform/src/needs.js';
 import { type StandinIssue } from '../../packages/box-platform/standin/standin.js';
@@ -83,6 +84,11 @@ async function merged(...issues: StandinIssue[]): Promise<void> {
   await refreshUntilDone(r);
 }
 const settle = async () => { await settleCharges(env); };
+/** The owner saves another card through the route. */
+async function saveNewCard(token: string): Promise<void> {
+  s.savedCard = 'pm_new';
+  expect((await post('/api/me/card/saved', token, { session: 'cs_test_1' })).status).toBe(200);
+}
 
 beforeEach(async () => {
   r = await rig();
@@ -299,6 +305,7 @@ describe('never twice', () => {
     await merged();
     await settle();
     await env.DB.prepare('DELETE FROM charges').run();
+    await fillToDo(env.DB, r.clock.at); // The daily pass finds what has no line.
     await settle();
     expect(s.charged()).toHaveLength(1);
     expect(await stateOf()).toBe('paid');
@@ -310,6 +317,7 @@ describe('never twice', () => {
     await settle();
     await env.DB.prepare('DELETE FROM charges').run();
     await env.DB.prepare(`UPDATE pay_settings SET payment_method = 'pm_new' WHERE github_id = ?`).bind(OWNER_ID).run();
+    await fillToDo(env.DB, r.clock.at);
     await settle();
     expect(s.charged()).toHaveLength(1);
     expect(await stateOf()).toBe('paid');
@@ -353,7 +361,7 @@ describe('named states', () => {
     r.clock.at += 10 * MINUTE;
     await settle();
     expect(s.charged()).toEqual([]);
-    await env.DB.prepare(`UPDATE pay_settings SET payment_method = 'pm_new' WHERE github_id = ?`).bind(OWNER_ID).run();
+    await saveNewCard(token);
     r.clock.at += 10 * MINUTE;
     await settle();
     expect(s.charged()).toHaveLength(1);
@@ -853,7 +861,7 @@ describe('4d(i): the solver disconnects Stripe', () => {
 describe('a payment on its way: no Pay while the run will charge it', () => {
   const pay = (token: string | null, body: unknown = {}) => post(`/api/b/${ID}/pay`, token, body);
   const view = async (token: string | null) => (await handle(new Request(`${ORIGIN}/api/b/${ID}/payment`, { headers: token === null ? {} : { cookie: `__Host-board_session=${token}` } }), env)).json() as Promise<any>;
-  const replaceCard = () => env.DB.prepare(`UPDATE pay_settings SET payment_method = 'pm_new' WHERE github_id = ?`).bind(OWNER_ID).run();
+  const replaceCard = async () => saveNewCard(await signIn(OWNER_ID, OWNER));
 
   it('a solver who disconnected reads pay, even when the stripe row still says ready: the run cannot succeed until they connect', async () => {
     const token = await ownerOn();

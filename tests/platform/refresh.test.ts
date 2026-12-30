@@ -243,7 +243,7 @@ describe('rate limits', () => {
       r.clock.at += 16 * MINUTE;
       await refresh(r.env);
       expect(asked() - before).toBe(1);
-      r.clock.at += 61 * MINUTE;
+      r.clock.at += 24 * 60 * MINUTE;
       await refresh(r.env);
       expect(asked() - before).toBe(3);
     });

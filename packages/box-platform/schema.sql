@@ -140,6 +140,19 @@ CREATE TABLE IF NOT EXISTS acceptances (
   comment_id INTEGER NOT NULL,
   accepted_at TEXT NOT NULL
 );
+-- PF78: what the minute run still has to do (to-do.ts), and the indexes it asks by.
+CREATE TABLE IF NOT EXISTS to_do (
+  bounty_id TEXT NOT NULL,
+  what TEXT NOT NULL CHECK (what IN ('pay', 'read', 'refund')),
+  due_at INTEGER NOT NULL,
+  PRIMARY KEY (bounty_id, what)
+);
+CREATE INDEX IF NOT EXISTS to_do_due ON to_do (what, due_at);
+CREATE INDEX IF NOT EXISTS bounties_repository ON bounties (repository);
+CREATE INDEX IF NOT EXISTS bounties_gone ON bounties (id) WHERE gone_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS repositories_read ON repositories (read_at);
+CREATE INDEX IF NOT EXISTS repositories_no_languages ON repositories (read_at) WHERE languages IS NULL;
+CREATE INDEX IF NOT EXISTS charges_state ON charges (state, at);
 -- PF37: which migration files this database holds. A new board is built from this schema, which already holds every one;
 -- a live board gets the table from migrations/pf37.sql. A new migration adds its own line here and ends with its own insert.
 CREATE TABLE IF NOT EXISTS migrations (
@@ -170,4 +183,5 @@ INSERT OR IGNORE INTO migrations (name, applied_at, note) VALUES
   ('pf74.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
   ('pf75.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
   ('pf76.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
-  ('pf77.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board');
+  ('pf77.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
+  ('pf78.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board');
