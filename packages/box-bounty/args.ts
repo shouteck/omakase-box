@@ -103,11 +103,11 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     values: { '--repo': REPO }
   },
   accept: {
-    label: 'omakase-box accept', usage: 'omakase-box accept <id> <n> <commit> [--reward <whole dollars>] [--repo <path>]',
+    label: 'omakase-box accept', usage: 'omakase-box accept <id> <n> <commit> [--repo <path>]',
     blurb: 'accept a solution; this is final, and you then owe the reward; merging is separate',
     example: 'omakase-box accept bt-a1b2c3d4e5f6 62 3f2a9c1',
     positionals: 3,
-    values: { '--repo': REPO, '--reward': { ...AMOUNT, help: 'the reward the bounty states as read now; needed when another account may have edited it' } }
+    values: { '--repo': REPO }
   },
   // The solver's half (PF24); BT112: every open bounty, each time, and nothing is saved.
   discover: {

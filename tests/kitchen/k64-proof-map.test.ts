@@ -130,7 +130,7 @@ describe('K64: the proof map', () => {
     expect(map.problems, run.stdout).toEqual([]);
     expect(run.status).toBe(0);
     const hard = map.guarantees.filter(guarantee => guarantee.hardStop !== null);
-    expect(hard.length).toBeGreaterThanOrEqual(6);
+    expect(hard.length).toBeGreaterThanOrEqual(5);
     for (const guarantee of hard) expect(guarantee.tests.length, `${guarantee.id} has a test`).toBeGreaterThan(0);
   });
 

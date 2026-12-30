@@ -195,30 +195,6 @@ describe('the pay window', () => {
     await w.close();
   });
 
-  it('a changed reward: the two buttons, the sum follows, and every payment sends it', async () => {
-    const w = await open(view({ reward_changed: { promised: 5, issue: 8 } }));
-    await ready(w);
-    expect(await w.pay.locator('[data-reward-changed] .hint1').innerText()).toBe('The reward was changed. Pay which?');
-    await w.pay.getByRole('button', { name: '$8, now' }).click();
-    expect(await head(w)).toBe('You owe sam $8');
-    expect(await w.pay.getByRole('button', { name: '$8, now' }).getAttribute('aria-pressed')).toBe('true');
-    expect(await foot(w)).toBe('•••• 4242 Replace Pay $8');
-    await w.pay.getByRole('checkbox').uncheck();
-    await w.pay.getByRole('button', { name: 'Pay ↗' }).click();
-    await expect.poll(() => w.sent.length).toBe(1);
-    await tab(w, 'PayPal');
-    await w.pay.getByRole('button', { name: '$5, posted' }).click();
-    await w.pay.getByRole('button', { name: 'Pay ↗' }).click();
-    await expect.poll(() => w.sent.length).toBe(2);
-    await tab(w, 'Stripe');
-    await w.pay.getByRole('button', { name: '$8, now' }).click();
-    await w.pay.getByRole('checkbox').check();
-    await w.pay.getByRole('button', { name: 'Pay $8' }).click();
-    await expect.poll(() => w.sent.length).toBe(3);
-    expect(w.sent).toEqual([{ path: 'pay', body: { reward: 8 } }, { path: 'pay-paypal', body: { reward: 5 } }, { path: 'pay-saved', body: { amount: 8 } }]);
-    await w.close();
-  });
-
   it('a Pay ↗ that fails says so under the second line, until the next try', async () => {
     let release!: () => void;
     const w = await open(view({ card: NO_CARD }));

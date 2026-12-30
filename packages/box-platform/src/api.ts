@@ -178,7 +178,6 @@ async function bounty(env: Env, id: string, now: number): Promise<Response> {
       task: row.task,
       poster: row.poster,
       amount: row.amount,
-      reward_changed: row.changed == null ? null : { promised: row.amount, issue: row.changed },
       state: stateOf(row.issue_state, pulls, accepted),
       issue_number: row.issue_number,
       repository: row.repository,

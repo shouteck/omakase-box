@@ -546,7 +546,7 @@ describe('the pages', () => {
     await owner.close();
   });
 
-  it('PF63: when the issue says another reward, everyone reads both amounts and each of the owner\'s buttons names the one it pays', async () => {
+  it('PF63, RW1: with an old reward_changed mark, everyone reads the posted reward alone and the owner\'s buttons name no amount', async () => {
     const db = board.env.DB;
     const id = STATE_IDS.owed;
     await db.prepare('DELETE FROM paid_clicks WHERE bounty_id = ?').bind(id).run();
@@ -556,11 +556,8 @@ describe('the pages', () => {
     const owner = await fresh({ width: 390 });
     try {
       await visit(stranger.page, `/b/${id}/`);
-      const card = await stranger.page.locator('[data-reward-changed]').innerText();
-      // Restated (3c): the reward-changed line is the design's ("The issue now says $X. <poster> decides which to pay.").
-      expect(card).toContain('The issue now says $500.');
-      expect(card).toContain('example-mara decides which to pay.');
-      await stranger.page.screenshot({ path: join(SHOTS, 'pf63-stranger.png'), fullPage: true });
+      expect(await stranger.page.locator('[data-standing]').innerText()).toBe('$45');
+      expect(await stranger.page.locator('body').innerText()).not.toContain('$500');
       await visit(owner.page, '/me/');
       await owner.page.click('[data-primary]');
       await owner.page.waitForSelector('[role=tablist]');
@@ -573,21 +570,16 @@ describe('the pages', () => {
       await owner.page.route(/\/api\/b\/[^/]+\/pay(-paypal)?$/, route => { sent.push(route.request().postDataJSON()); return route.fulfill({ status: 409, json: { error: 'Stopped by the test.' } }); });
       await visit(owner.page, `/b/${id}/#pay`);
       const pay = owner.page.locator('[data-pay-window]');
-      // Restated (4b): the window asks which reward is paid ("$45, posted" / "$500, now"); the big amount is the picked one,
-      // and each provider's "Pay ↗" pays the amount picked when it is tapped. Restated (S12): each provider is a tab.
-      await expect.poll(() => pay.innerText()).toContain('The reward was changed. Pay which?');
-      await owner.page.screenshot({ path: join(SHOTS, 'pf63-owner-phone.png'), fullPage: true });
-      await pay.getByRole('button', { name: '$500, now' }).click();
-      await expect.poll(() => pay.locator('.hd .a').innerText()).toBe('$500');
+      // Restated (S12): each provider is a tab, and its "Pay ↗" sends the click alone: the board holds the amount.
+      await expect.poll(() => pay.locator('.hd .a').innerText()).toBe('$45');
+      expect(await pay.innerText()).not.toContain('$500');
       await pay.getByRole('tab', { name: 'Stripe', exact: true }).click();
       await pay.getByRole('button', { name: 'Pay ↗', exact: true }).click();
       await expect.poll(() => sent.length).toBe(1);
-      await pay.getByRole('button', { name: '$45, posted' }).click();
-      await expect.poll(() => pay.locator('.hd .a').innerText()).toBe('$45');
       await pay.getByRole('tab', { name: 'PayPal', exact: true }).click();
       await pay.getByRole('button', { name: 'Pay ↗', exact: true }).click();
       await expect.poll(() => sent.length).toBe(2);
-      expect(sent).toEqual([{ reward: 500 }, { reward: 45 }]);
+      expect(sent).toEqual([{}, {}]);
     } finally {
       await db.prepare('DELETE FROM meta WHERE key = ?').bind(`reward_changed/${id}`).run();
       await stranger.close(); await owner.close();

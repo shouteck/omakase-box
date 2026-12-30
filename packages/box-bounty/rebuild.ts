@@ -5,7 +5,7 @@ import { BountyRefused } from './errors.js';
 import { api,isObject,invalid,pages,remoteGit,signedAccount,type GitHubPublication } from './gh.js';
 import { atCommandStart,gitOutcome } from './git.js';
 import { bountyIssueTitle } from './issue.js';
-import { checkBounty,findBounty,openedBy,type GitHubBounty,type Issue,askEdits,mainBranch } from './github-bounty.js';
+import { checkBounty,findBounty,openedBy,type GitHubBounty,type Issue,mainBranch } from './github-bounty.js';
 import { emitMergeNotice,plainLine,showPath } from './notice.js';
 import { saveRecord,setRecordRebuilder } from './record.js';
 import type { BountyRecord } from './record.js';
@@ -68,7 +68,6 @@ export function saveBounty(root: string, found: GitHubBounty): BountyRecord {
     stage: open ? 'posted' : 'closed',
     createdAt: found.createdAt,
     postedAt: found.postedAt,
-    editedByOther: found.editedByOther,
     ...(found.reward === null ? {} : { reward: { amount: found.reward } }),
     github: publication
   };
@@ -106,7 +105,6 @@ export function readAccountBounties(root: string): AccountBounties {
     const issues = pages(root, `repos/${repository}/issues?state=all&labels=box-bounty`).filter((entry): entry is Issue => isObject(entry) && entry['pull_request'] === undefined);
     if (issues.length === 0) return { lines, closed, read: true };
     const mine = issues.filter(openedBy(signedAccount(root)));
-    askEdits(root, repository, mine.filter(issue => issue['state'] === 'open').map(issue => Number(issue['number'])));
     for (const issue of mine) {
       const id = MARKER.exec(bodyOf(issue))?.[1];
       // Labelled as a bounty and naming none: said, so that an edited issue does not just drop out of the list.

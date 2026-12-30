@@ -309,17 +309,6 @@ describe('posting an open task again with another reward', { timeout: 240000 }, 
   }, { reward: 1, prAuthor: 'solver' }));
 });
 
-describe('accept with a reward that is not the reward', { timeout: 120000 }, () => {
-  it('says both figures and sends nothing', () => postedFixture(({ repo, id, waitingPr, state }) => {
-    const before = writes(state).length;
-    expect(() => acceptBounty(repo, id, 1, waitingPr, { reward: '5' })).toThrow(expect.objectContaining({
-      reason: 'reward-edited', message: 'the reward is $17, not $5; nothing was sent'
-    }));
-    // A GraphQL query is a read, sent as a POST.
-    expect(writes(state).slice(before).filter(call => !call.includes(' graphql '))).toEqual([]);
-  }, { reward: 17, prAuthor: 'solver' }));
-});
-
 describe('the payment line once paid', { timeout: 180000 }, () => {
   it('status says it for an open bounty, a closed one asked for by id, and one only listed', () => postedFixture(({ bare, repo, id, waitingPr, state, update, scratch }) => {
     listed(bare, id);

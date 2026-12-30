@@ -108,7 +108,7 @@ function View({ data }) {
           </section>
         </div>
 
-        <PaymentCard id={b.id} b={b} amount={b.amount} changed={b.reward_changed} state={b.state} issue={b.links.issue} onView={onView} />
+        <PaymentCard id={b.id} b={b} amount={b.amount} state={b.state} issue={b.links.issue} onView={onView} />
       </div>
     </>
   );

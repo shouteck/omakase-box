@@ -6,7 +6,7 @@ import { FIND_BOUNTIES, LIMIT_DEFAULT, LIMIT_MAX } from './calls.js';
 import type { Env } from './github.js';
 import { emptyPayment, loadPayments, paymentOf } from './payments.js';
 import { type BountyRow, DAY, filterOf, freshness, FROM_LISTED, OPEN_COUNT, readBounty, stateOf } from './query.js';
-import { notListedIssues, REWARD_CHANGED, SOLUTION } from './store.js';
+import { notListedIssues, SOLUTION } from './store.js';
 
 /** Stated bounds, tested on maximum-size bounties. MCP carries the same JSON twice, as the specification recommends. */
 export const PAGE_BYTES_MAX = 100_000;
@@ -18,7 +18,7 @@ const FEED_INPUTS = Object.keys(FIND_BOUNTIES.inputs);
 
 export const NOT_ON_BOARD = 'This bounty is not on Omakase Box. It may be mistyped, on a private repository (never listed), or not yet read from GitHub. Next: search the list (find_bounties, or /bounties.json).';
 
-type EntryRow = Pick<BountyRow, 'id' | 'title' | 'amount' | 'poster' | 'repository' | 'language' | 'created_at' | 'issue_number' | 'changed'>;
+type EntryRow = Pick<BountyRow, 'id' | 'title' | 'amount' | 'poster' | 'repository' | 'language' | 'created_at' | 'issue_number'>;
 
 type Solutions = { open: number; total: number };
 
@@ -27,7 +27,7 @@ function entryOf(row: EntryRow, state: string, solutions: Solutions, origin: str
   return {
     id: row.id,
     poster_says: { title: row.title },
-    reward: { amount: row.amount, currency: 'USD', ...(row.changed == null ? {} : { issue_amount: row.changed }) },
+    reward: { amount: row.amount, currency: 'USD' },
     automatic_payment: paying,
     poster: row.poster,
     repository: { name: row.repository, language: row.language, url: base },
@@ -80,7 +80,7 @@ export async function findBounties(env: Env, q: URLSearchParams, now: number, or
     else { where.push(newer); after.push(at.created_at, at.created_at, at.id); }
   }
   const order = sort === 'reward' ? 'b.amount DESC, b.created_at DESC, b.id' : 'b.created_at DESC, b.id';
-  const rows = (await env.DB.prepare(`SELECT b.id, b.title, b.amount, b.poster, b.repository, r.language, b.created_at, b.issue_number, ${REWARD_CHANGED} AS changed, ${OPEN_COUNT} AS open_pulls, (SELECT COUNT(*) FROM pull_requests p WHERE p.bounty_id = b.id AND ${SOLUTION}) AS all_pulls ${FROM_LISTED} WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ?`)
+  const rows = (await env.DB.prepare(`SELECT b.id, b.title, b.amount, b.poster, b.repository, r.language, b.created_at, b.issue_number, ${OPEN_COUNT} AS open_pulls, (SELECT COUNT(*) FROM pull_requests p WHERE p.bounty_id = b.id AND ${SOLUTION}) AS all_pulls ${FROM_LISTED} WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ?`)
     .bind(...values, ...after, limit + 1).all<EntryRow & { open_pulls: number; all_pulls: number }>()).results;
   const shown = rows.slice(0, limit);
   const last = shown[shown.length - 1];

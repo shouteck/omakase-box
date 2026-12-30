@@ -17,33 +17,6 @@
    ]
   },
   {
-    "id": "merge-hold-disabled",
-    "guarantees": [
-      "D4"
-    ],
-    "file": "packages/box-bounty/pay.ts",
-    "find": "if (stated !== undefined ? stated !== amount : doubted) {",
-    "replace": "if (Boolean(0) && (stated !== undefined ? stated !== amount : doubted)) {",
-    "note": "a reward another account edited is no longer refused at apply: the one hold left is gone",
-    "tests": [
-      "tests/box/bounty/bt102.test.ts",
-      "tests/box/bounty/bt103.test.ts"
-    ]
-  },
-  {
-   "id": "reward-doubt-disabled",
-   "guarantees": [
-    "M14"
-   ],
-   "file": "packages/box-bounty/pay.ts",
-   "find": "  const doubted = rewardDoubts(record).length > 0;",
-   "replace": "  const doubted = Boolean(0) && rewardDoubts(record).length > 0;",
-   "note": "a reward another account may have edited, or that differs from this machine's setting, no longer waits for the owner",
-   "tests": [
-    "tests/box/bounty/bt102.test.ts"
-   ]
-  },
-  {
    "id": "board-private-rule",
    "guarantees": [
     "BD1"
@@ -82,6 +55,32 @@
       "tests": [
         "tests/box/bounty/bt106.test.ts"
       ]
-    }
+    },
+  {
+   "id": "posted-reward-follows-issue",
+   "guarantees": [
+    "PY2"
+   ],
+   "file": "packages/box-platform/src/refresh.ts",
+   "find": "work_commit = excluded.work_commit${seen",
+   "replace": "work_commit = excluded.work_commit, amount = excluded.amount${seen",
+   "note": "the stored amount follows an edit of the issue: every payment way charges the edited figure",
+   "tests": [
+    "tests/platform/rw1.test.ts"
+   ]
+  },
+  {
+   "id": "pay-request-amount-unchecked",
+   "guarantees": [
+    "PY2"
+   ],
+   "file": "packages/box-platform/src/charge.ts",
+   "find": "facts.reward !== undefined && facts.reward !== facts.amount",
+   "replace": "facts.reward !== undefined && facts.reward !== facts.amount && false",
+   "note": "a request to pay that names another amount is accepted",
+   "tests": [
+    "tests/platform/rw1.test.ts"
+   ]
+  }
  ]
 }

@@ -8,7 +8,7 @@ import { mergedByGitHub } from '../../box-bounty/decisions.js';
 import { readPaymentComments } from './payment-comment.js';
 import { BudgetSpent, type Env, GitHub, GitHubUnavailable, isPublicRepository } from './github.js';
 import { defaultMaximum } from './automatic.js';
-import { aboveMaximumKey, claimedBefore, claimText, type Db, getMeta, getMetas, log, logStatements, metaStatement, promiseKey, purgeRepository, removeBounty, REWARD_CHANGED, rewardSeen, runAll, setMeta, type Statement, isGone, isOwed, OWED } from './store.js';
+import { aboveMaximumKey, claimedBefore, claimText, type Db, getMeta, getMetas, log, logStatements, metaStatement, promiseKey, purgeRepository, removeBounty, runAll, setMeta, type Statement, isGone, isOwed, OWED } from './store.js';
 import { REWARD_REMOVED } from './charge.js';
 import { UNSETTLED_WHERE } from './query.js';
 
@@ -66,15 +66,7 @@ function readIssue(issue: unknown): Listed | { readonly refused: string; readonl
   return { id: format.value.id, repository: from, issue };
 }
 
-type Held = { id: string; repository: string; issue_number: number; gone_at?: string | null; amount?: number; changed?: number | null; details_read_at?: number };
-
-/** PF63: writes only when the issue's figure and the board's note of it differ, so an ordinary read costs nothing more. */
-function rewardStatements(db: Db, listed: Listed, held: Held | undefined): Statement[] {
-  const format = readFormat(listed.issue['body'] as string);
-  if (format.kind !== 'present') return [];
-  const { amount } = format.value.reward;
-  return held !== undefined && (held.changed ?? held.amount) === amount ? [] : rewardSeen(db, listed.id, amount);
-}
+type Held = { id: string; repository: string; issue_number: number; gone_at?: string | null; amount?: number; details_read_at?: number };
 
 /** The first issue to claim an id keeps it: a copy elsewhere cannot overwrite it. */
 const claimedElsewhere = (held: Held | undefined, listed: Listed): boolean =>
@@ -150,13 +142,16 @@ function issueStatement(db: Db, listed: Listed, now: number, seen = true): State
 }
 
 /**
- * BT60: the board lists no bounty whose block states a reward below the minimum. The block is the fact (its text may say
- * anything). Only the test board sets ALLOW_ZERO_FOR_TESTING; it is never in wrangler.toml, and a test says so.
+ * BT60: the board lists no bounty with a reward below the minimum. The reward is the one the board first read: the held
+ * one, else the one kept for a bounty that left, else the block's (its text may say anything). So the block's figure
+ * counts only for a bounty not listed yet. Only the test board sets ALLOW_ZERO_FOR_TESTING; it is never in wrangler.toml,
+ * and a test says so.
  */
-const rewardTooLow = (env: Env, listed: Listed): boolean => {
+const rewardTooLow = (env: Env, listed: Listed, held: Held | undefined, promised: string | null | undefined): boolean => {
   if (env.ALLOW_ZERO_FOR_TESTING === '1') return false;
   const format = readFormat(listed.issue['body'] as string);
-  return format.kind === 'present' && format.value.reward.amount < MINIMUM_REWARD_USD;
+  if (format.kind !== 'present') return false;
+  return Number(held?.amount ?? promised ?? format.value.reward.amount) < MINIMUM_REWARD_USD;
 };
 
 /**
@@ -212,18 +207,18 @@ const aboveMaximumForget = (db: Db, listed: Listed): Statement => db.prepare('DE
 /** False when the issue may not hold this id, or states no reward: a row already stored for it is removed. */
 async function storeIssue(env: Env, github: GitHub, listed: Listed, now: number): Promise<boolean> {
   const db = env.DB;
-  const held = await db.prepare(`SELECT id, repository, issue_number, gone_at, amount, ${REWARD_CHANGED} AS changed FROM bounties b WHERE id = ?`).bind(listed.id).first<Held>();
+  const held = await db.prepare(`SELECT id, repository, issue_number, gone_at, amount FROM bounties b WHERE id = ?`).bind(listed.id).first<Held>();
   const back = await comingBack(db, listed, held ?? undefined);
   if (back === 'another-issue' || claimedElsewhere(held ?? undefined, listed) || (held === null && (await claimedBefore(db, [claimOf(listed)])).size > 0)) {
     await log(db, now, 'id-claimed-by-another-issue', listed.issue['html_url'] as string);
     return false;
   }
   if (!await admittedPoster(env, github, listed, held ?? undefined, now)) return false;
-  if (rewardTooLow(env, listed)) {
+  if (rewardTooLow(env, listed, held ?? undefined, held === null ? await getMeta(db, promiseKey(listed.repository, listed.id)) : null)) {
     const removed = await removeBounty(db, listed.id, 'readable', now);
     await log(db, now, 'reward-below-minimum', listed.issue['html_url'] as string);
     if (removed) return false;
-    await runAll(db, [...back, ...rewardStatements(db, listed, held ?? undefined), db.prepare('UPDATE bounties SET seen_at = ? WHERE id = ?').bind(now, listed.id)]);
+    await runAll(db, [...back, db.prepare('UPDATE bounties SET seen_at = ? WHERE id = ?').bind(now, listed.id)]);
     return true;
   }
   if (await aboveMaximumNow(db, listed, held ?? undefined, defaultMaximum(env))) {
@@ -232,7 +227,7 @@ async function storeIssue(env: Env, github: GitHub, listed: Listed, now: number)
   }
   const statement = issueStatement(db, listed, now);
   if (statement === null) return false;
-  await runAll(db, [...back, statement, ...rewardStatements(db, listed, held ?? undefined), ...(held === null ? [aboveMaximumForget(db, listed)] : [])]);
+  await runAll(db, [...back, statement, ...(held === null ? [aboveMaximumForget(db, listed)] : [])]);
   return true;
 }
 
@@ -327,7 +322,7 @@ async function search(env: Env, github: GitHub, now: number, short: boolean, sto
     let issues = read.filter((one): one is Listed => !('refused' in one));
     const held = new Map<string, Held>();
     if (issues.length > 0) {
-      const { results } = await db.prepare(`SELECT id, repository, issue_number, gone_at, amount, details_read_at, ${REWARD_CHANGED} AS changed FROM bounties b WHERE id IN (${issues.map(() => '?').join()})`).bind(...issues.map(one => one.id)).all<Held>();
+      const { results } = await db.prepare(`SELECT id, repository, issue_number, gone_at, amount, details_read_at FROM bounties b WHERE id IN (${issues.map(() => '?').join()})`).bind(...issues.map(one => one.id)).all<Held>();
       for (const row of results) held.set(row.id, row);
     }
     const done = new Set(issues.filter(one => held.has(one.id) && readSince(held.get(one.id)!, one)).map(one => one.id));
@@ -338,14 +333,14 @@ async function search(env: Env, github: GitHub, now: number, short: boolean, sto
       const { results } = await db.prepare(`SELECT name FROM repositories WHERE name IN (${unread.map(() => '?').join()})`).bind(...unread).all<{ name: string }>();
       for (const { name } of results) known.set(name.toLowerCase(), true);
     }
-    // PF68: the page's unheld authors' maximums in one statement; the promised keys are read only for an issue a maximum could hold back.
+    // PF68: the page's unheld authors' maximums in one statement; the promised keys are read only for an issue a maximum or the minimum could hold back.
     const unheld = issues.filter(one => !held.has(one.id));
     const maximums = await maximumsOf(db, unheld.flatMap(one => authorIdOf(one) ?? []), defaultMaximum(env));
     const maximumOf = (listed: Listed): number | undefined => {
       const author = authorIdOf(listed);
       return author === null ? undefined : maximums.get(author) ?? defaultMaximum(env);
     };
-    const above = unheld.filter(one => aboveMaximum(one, undefined, maximumOf(one), false));
+    const above = unheld.filter(one => aboveMaximum(one, undefined, maximumOf(one), false) || rewardTooLow(env, one, undefined, undefined));
     const promised = above.length > 0 ? await getMetas(db, above.map(one => promiseKey(one.repository, one.id))) : new Map<string, string>();
     const writes: Statement[] = [];
     for (const listed of read) {
@@ -360,15 +355,15 @@ async function search(env: Env, github: GitHub, now: number, short: boolean, sto
       if (back === 'another-issue' || claimedElsewhere(held.get(listed.id), listed) || left.has(claimOf(listed))) { writes.push(...logStatements(db, now, 'id-claimed-by-another-issue', listed.issue['html_url'] as string)); continue; }
       if (!held.has(listed.id) && listed.issue['author_association'] === 'MEMBER') await runAll(db, writes.splice(0));
       if (!await admittedPoster(env, github, listed, held.get(listed.id), now)) continue;
-      if (rewardTooLow(env, listed)) {
+      if (rewardTooLow(env, listed, held.get(listed.id), promised.get(promiseKey(listed.repository, listed.id)))) {
         writes.push(...logStatements(db, now, 'reward-below-minimum', listed.issue['html_url'] as string));
-        if (!await removeBounty(db, listed.id, 'readable', now)) writes.push(...back, ...rewardStatements(db, listed, held.get(listed.id)), ...(short ? [] : [db.prepare('UPDATE bounties SET seen_at = ? WHERE id = ?').bind(now, listed.id)]));
+        if (!await removeBounty(db, listed.id, 'readable', now)) writes.push(...back, ...(short ? [] : [db.prepare('UPDATE bounties SET seen_at = ? WHERE id = ?').bind(now, listed.id)]));
         continue;
       }
       if (aboveMaximum(listed, held.get(listed.id), maximumOf(listed), promised.has(promiseKey(listed.repository, listed.id)))) { writes.push(...aboveMaximumStatements(db, listed, now)); continue; }
       const statement = issueStatement(db, listed, now, !short);
       if (statement === null) continue;
-      writes.push(...back, statement, ...rewardStatements(db, listed, held.get(listed.id)));
+      writes.push(...back, statement);
       // Only what was held before this page: a new one is first in line already.
       if ((held.get(listed.id)?.details_read_at) !== undefined && !done.has(listed.id)) {
         const updated = listed.issue['updated_at'] ?? null;

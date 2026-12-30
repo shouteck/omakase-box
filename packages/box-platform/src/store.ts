@@ -97,26 +97,6 @@ const removal = (db: Db, where: string, value: string): Statement[] => [
   db.prepare(`DELETE FROM bounties WHERE ${where}`).bind(value)
 ];
 
-/**
- * PF63: `bounties.amount` is the reward the board first read, and no later read of the issue changes it. While the issue says
- * another figure, that figure is kept under this key, and nothing is charged on merge. The key's absence is agreement, so a
- * bounty stored before PF63 needs no migration.
- */
-export const REWARD_CHANGED = `(SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'reward_changed/' || b.id)`;
-export const rewardChanged = async (db: Db, id: string): Promise<number | null> =>
-  (await db.prepare(`SELECT ${REWARD_CHANGED} AS changed FROM bounties b WHERE b.id = ?`).bind(id).first<{ changed: number | null }>())?.changed ?? null;
-/** The mismatch as the pages state it, or null while the two agree. */
-export const rewardFact = async (db: Db, id: string, promised: number): Promise<{ promised: number; issue: number } | null> => {
-  const issue = await rewardChanged(db, id);
-  return issue === null ? null : { promised, issue };
-};
-/** What the issue says now, against what is stored. Run after the row is written; it does nothing for an id not held. */
-export const rewardSeen = (db: Db, id: string, amount: number): Statement[] => [
-  db.prepare(`DELETE FROM meta WHERE key = 'reward_changed/' || ? AND EXISTS (SELECT 1 FROM bounties WHERE id = ? AND amount = ?)`).bind(id, id, amount),
-  db.prepare(`INSERT INTO meta (key, value) SELECT 'reward_changed/' || id, CAST(? AS TEXT) FROM bounties WHERE id = ? AND amount != ?
-    ON CONFLICT (key) DO UPDATE SET value = excluded.value`).bind(String(amount), id, amount)
-];
-
 /** Where a bounty that left the board keeps its promise: under its repository's name, so the private rule can delete it too. */
 export const promiseKey = (repository: string, id = ''): string => `reward_promise/${repository.toLowerCase()}/${id}`;
 
@@ -153,14 +133,16 @@ export async function claimedBefore(db: Db, claims: readonly string[]): Promise<
   return refused;
 }
 
-/** A repository that is no longer public: all of it but the records of money and what is still owed. */
+/**
+ * A repository that is no longer public: all of it but the records of money and what is still owed. Nothing of its unowed
+ * bounties' rewards is kept, so if it turns public again each is a new listing.
+ */
 export async function purgeRepository(db: Db, name: string, now = Date.now()): Promise<void> {
   const [from, to] = [promiseKey(name), promiseKey(name, '~')];
   const [aboveFrom, aboveTo] = [aboveMaximumKey(name), aboveMaximumKey(name, '~')];
   await db.batch([
     db.prepare('DELETE FROM meta WHERE key > ? AND key < ?').bind(from, to),
     db.prepare('DELETE FROM meta WHERE key > ? AND key < ?').bind(aboveFrom, aboveTo),
-    db.prepare(`DELETE FROM meta WHERE key IN (SELECT 'reward_changed/' || id FROM bounties WHERE repository = ?)`).bind(name),
     ...await claimStatements(db, 'repository = ?', name),
     ...hidden(db, 'b.repository = ?', name, now),
     ...removal(db, 'repository = ?', name),
@@ -173,9 +155,10 @@ export async function purgeRepository(db: Db, name: string, now = Date.now()): P
  * what GitHub showed: an issue still 'readable' leaves an owed bounty as it was, with its locked reward; a 'gone' one is
  * kept hidden. Answers true when the bounty was removed.
  *
- * A bounty that leaves the board can come back from the same issue, so these facts outlive it: the reward first promised (PF63),
- * any payment made, and which issue it was. Without them, an edit to $0 and back would set a new reward or pay a second time,
- * and an issue elsewhere could take the id with its payments.
+ * A bounty that leaves the board can come back from the same issue, so these facts outlive it: its reward (the amount the board first
+ * read, which `bounties.amount` holds for life), any payment made, and which issue it was. With them a returning bounty
+ * keeps its amount, is paid once, and only its own issue can bring it back. A repository that stops being public is the
+ * one exception for the amount (purgeRepository).
  */
 export async function removeBounty(db: Db, id: string, seen: 'readable' | 'gone' = 'readable', now = Date.now()): Promise<boolean> {
   if (await isOwed(db, id)) {
@@ -184,7 +167,6 @@ export async function removeBounty(db: Db, id: string, seen: 'readable' | 'gone'
   }
   await db.batch([
     db.prepare(`INSERT OR IGNORE INTO meta (key, value) SELECT 'reward_promise/' || LOWER(repository) || '/' || id, CAST(amount AS TEXT) FROM bounties WHERE id = ? AND gone_at IS NULL`).bind(id),
-    db.prepare(`DELETE FROM meta WHERE key = 'reward_changed/' || ?`).bind(id),
     ...await claimStatements(db, 'id = ?', id),
     ...removal(db, 'id = ?', id)
   ]);

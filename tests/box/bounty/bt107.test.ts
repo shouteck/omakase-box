@@ -23,7 +23,7 @@ const issueState = (g: GithubFixture) => g.state().issues[0]!.state;
 const headOf = (repo: string) => git(repo, ['rev-parse', 'HEAD']);
 
 describe('BT107 — accept on a posted bounty names the pull request and commit', { timeout: 60000 }, () => {
-  it('every refusal changes nothing: a moved or short commit, no commit, an accept of another pull request, a reward edited by another account', () => fixture(g => {
+  it('every refusal changes nothing: a moved or short commit, no commit, an accept of another pull request', () => fixture(g => {
     const { repo, id } = g;
     /* BT110: config removed; the reward is named by the bounty (create --reward) */
     const first = g.pr('solver');
@@ -32,7 +32,6 @@ describe('BT107 — accept on a posted bounty names the pull request and commit'
     refused(() => acceptOnly(repo, id, 1, { commit: '0000000' }), 'pull-request-moved');
     refused(() => acceptOnly(repo, id, 1, { commit: 'abc' }), 'commit-missing');
     refused(() => acceptOnly(repo, id, 1, {}), 'commit-missing');
-    refused(() => acceptBounty(repo, id, 1, first, { reward: '6' }), 'reward-edited');
     expect(commentsOf(g)).toEqual([]);
     expect(issueState(g)).toBe('open');
     expect(headOf(repo)).toBe(before);

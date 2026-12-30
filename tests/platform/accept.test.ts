@@ -239,11 +239,11 @@ describe('PF71: accepting starts a payment', () => {
     expect(charged()).toHaveLength(0);
   });
 
-  it('reward edited on the issue: not charged', async () => {
+  it('reward edited on the issue: the posted reward is charged, once', async () => {
     await open([pull(7, SHA_A)]);
     board().amount = 50;
     accept(7, SHA_A, 3); await look(); await look();
-    expect(charged()).toHaveLength(0);
+    expect(charged()).toMatchObject([{ amount: 4500 }]);
   });
 
   it('solver not connected: owed, not charged', async () => {

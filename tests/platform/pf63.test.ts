@@ -1,5 +1,5 @@
-// PF63: the reward the board first read is the one promised. An edit to the issue afterwards never changes what is charged:
-// not on merge, not by a click, through Stripe or PayPal. Every test edits the issue through the GitHub stand-in and reads it
+// PF63, RW1: the reward the board first read is the bounty's one reward. An edit to the issue afterwards changes nothing:
+// not what is shown, not what is charged on merge or by a click, through Stripe or PayPal. Every test edits the issue through the GitHub stand-in and reads it
 // with the real refresh, then looks at what the payment stand-ins were asked for.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
@@ -41,6 +41,8 @@ const asked = () => [...stripe.intents.map(intent => intent.amount / 100), ...[.
 async function read(): Promise<void> { r.clock.at += 20 * MINUTE; await refreshUntilDone(r); }
 async function settle(): Promise<void> { for (let turn = 0; turn < 3; turn++) { await settleCharges(r.env); await settlePayPal(r.env); r.clock.at += 10 * MINUTE; } }
 async function edit(amount: number): Promise<void> { issue.amount = amount; await read(); }
+/** The issue is deleted on GitHub, and the board reads until it has noticed. */
+async function disappear(): Promise<void> { r.standin.issues.length = 0; await read(); await read(); }
 const merge = () => { issue.pulls![0] = { ...issue.pulls![0]!, state: 'closed', merged_at: new Date(r.clock.at).toISOString() }; };
 
 /** One saved method, the maximum set at `approved`, and a solver who can be paid by that provider. */
@@ -87,85 +89,44 @@ describe.each(['stripe'] as const)('PF63 through %s', provider => {
     merge(); await read();
     expect((await click(provider)).body.url).toBeTypeOf('string');
     expect(asked()).toEqual([PROMISED]);
-    expect((await bounty()).reward_changed).toBeNull();
   });
 
-  it.each(['before', 'after'] as const)('an edit %s the merge to exactly the approved amount charges nothing on merge', async when => {
+  it.each(['before', 'after'] as const)('an edit %s the merge changes nothing: the posted reward is charged on merge, once', async when => {
     await owned(provider, EDITED);
     if (when === 'before') { await edit(EDITED); merge(); await read(); } else { merge(); await read(); await edit(EDITED); }
-    await settle();
-    expect(asked()).toEqual([]);
-    expect(await stored()).toBe(PROMISED);
+    await settle(); await edit(PROMISED); await settle();
+    expect(asked()).toEqual([PROMISED]);
+    expect((await get(`/api/b/${ID}/payment`)).payment.recorded_paid).toMatchObject({ source: provider, amount: PROMISED });
   });
 
-  it('an edit away from the approved amount stops the automatic charge, says so, and an edit back lets it run, once', async () => {
-    await owned(provider, PROMISED);
-    await edit(EDITED); merge(); await read(); await settle();
+  it('a click on an edited bounty pays the posted reward, once, and refuses any other named amount', async () => {
+    await owned(provider, EDITED);
+    await r.env.DB.prepare('UPDATE automatic_payment SET on_at = NULL').run();
+    merge(); await edit(EDITED);
+    for (const reward of [EDITED, 55, String(PROMISED)]) {
+      const refused = await click(provider, { reward });
+      expect(refused.status, String(reward)).toBe(409);
+      expect(refused.body.error).toBe(`The reward is $${PROMISED}, not the amount sent. Nothing was charged. Next: reload this page.`);
+    }
     expect(asked()).toEqual([]);
-    const seen = await bounty();
-    expect(seen).toMatchObject({ amount: PROMISED, reward_changed: { promised: PROMISED, issue: EDITED }, automatic_with: [] });
-    expect((await get(`/bounties/${ID}.json`)).bounty.automatic_payment_to).toEqual([]);
-    await edit(PROMISED);
-    expect((await bounty()).reward_changed).toBeNull();
-    await settle();
+    expect((await click(provider)).body.url).toBeTypeOf('string');
     expect(asked()).toEqual([PROMISED]);
   });
 
-  it('a click on an edited bounty charges nothing until the owner names one of the two amounts', async () => {
+  it('a $0 edit leaves the bounty listed at its posted reward', async () => {
     await owned(provider, EDITED);
-    merge(); await edit(EDITED);
-    for (const body of [{}, { reward: 55 }, { reward: String(EDITED) }]) {
-      const refused = await click(provider, body);
-      expect(refused.status, JSON.stringify(body)).toBe(409);
-      expect(refused.body.error).toMatch(new RegExp(`\\$${PROMISED}\\b.*\\$${EDITED}\\b.*Nothing was charged`));
-    }
-    expect(asked()).toEqual([]);
-  });
-
-  it.each([PROMISED, EDITED])('the owner\'s explicit choice of $%i is what is paid and recorded, once', async chosen => {
-    await owned(provider, EDITED);
-    merge(); await edit(EDITED);
-    const view = await get(`/api/b/${ID}/payment`, owner);
-    expect(view.reward_changed).toEqual({ promised: PROMISED, issue: EDITED });
-    expect(view[provider === 'stripe' ? 'can_pay' : 'can_pay_paypal']).toBe(true);
-    expect((await click(provider, { reward: chosen })).body.url).toBeTypeOf('string');
-    expect(asked()).toEqual([chosen]);
-    if (provider === 'stripe') stripe.payPage([...stripe.sessions.keys()].at(-1)!); else paypal.approve(paypal.orders.at(-1)!.id);
-    expect((await get(`/api/b/${ID}/payment`, owner)).payment.recorded_paid).toMatchObject({ source: provider, amount: chosen });
-    await settle(); await edit(PROMISED); await settle();
-    expect((await click(provider, { reward: PROMISED })).status).toBe(409);
-    expect(provider === 'stripe' ? stripe.charged().map(intent => intent.amount / 100) : paypal.captures.length).toEqual(provider === 'stripe' ? [chosen] : 1);
-  });
-
-  it('changing the choice leaves only the last page payable', async () => {
-    await owned(provider, EDITED);
-    merge(); await edit(EDITED);
-    await click(provider, { reward: EDITED });
-    await click(provider, { reward: PROMISED });
-    if (provider === 'stripe') expect(asked()).toEqual([PROMISED]);
-    else {
-      paypal.approve(paypal.orders[0]!.id); await settle();
-      expect(paypal.captures).toEqual([]);
-      paypal.approve(paypal.orders[1]!.id); await settle();
-      expect(paypal.captures).toEqual([paypal.orders[1]!.id]);
-    }
-  });
-
-  it('the board does not take an amount the issue no longer says: a stale choice is refused', async () => {
-    await owned(provider, EDITED);
-    merge(); await edit(EDITED); await edit(PROMISED);
-    expect((await click(provider, { reward: EDITED })).status).toBe(409);
-    expect(asked()).toEqual([]);
-  });
-
-  it('taking the bounty off the board with a $0 edit does not reset the promise', async () => {
-    await owned(provider, EDITED);
-    merge(); await edit(0);
-    expect(await stored()).toBeNull();
-    await edit(EDITED); await settle();
+    await edit(0);
     expect(await stored()).toBe(PROMISED);
-    expect(asked()).toEqual([]);
-    expect((await bounty()).reward_changed).toEqual({ promised: PROMISED, issue: EDITED });
+    expect((await get('/bounties.json')).bounties.map((entry: any) => entry.reward)).toEqual([{ amount: PROMISED, currency: 'USD' }]);
+    merge(); await read(); await settle();
+    expect(asked()).toEqual([PROMISED]);
+  });
+
+  it('a bounty that disappears and comes back keeps its posted reward', async () => {
+    await disappear();
+    expect(await stored()).toBeNull();
+    issue.amount = EDITED; r.standin.issues.push(issue); await read();
+    expect(await stored()).toBe(PROMISED);
   });
 
   it('a paid bounty taken off the board and put back is still paid', async () => {
@@ -175,7 +136,10 @@ describe.each(['stripe'] as const)('PF63 through %s', provider => {
     // The provider's own memory must not be what saves it: a search that finds nothing, and keys that have expired.
     stripe.intents.length = 0; (stripe as unknown as { keys: Map<string, unknown> }).keys.clear();
     paypal.orders.length = 0; (paypal as unknown as { byRequest: Map<string, unknown> }).byRequest.clear();
-    await edit(0); await edit(PROMISED); await settle();
+    await disappear();
+    expect(await stored()).toBeNull();
+    r.standin.issues.push(issue); await read(); await settle();
+    expect(await stored()).toBe(PROMISED);
     expect(asked()).toEqual([]);
     expect((await get(`/api/b/${ID}/payment`)).payment.recorded_paid).toMatchObject({ source: provider, amount: PROMISED });
   });
@@ -188,30 +152,40 @@ describe.each(['stripe'] as const)('PF63 through %s', provider => {
     expect(asked()).toEqual([PROMISED]);
   });
 
-  it('a charge already started is only looked up, never made, while the amounts disagree', async () => {
+  it('a charge already started is made at its own recorded amount, whatever the issue says now', async () => {
     await owned(provider, PROMISED);
     merge(); await edit(EDITED);
     await r.env.DB.prepare(`INSERT INTO charges (bounty_id, state, pull_number, solver, account_id, amount, payment_method, provider, at, origin) VALUES (?, 'charging', 7, ?, ?, ?, ?, ?, ?, 'merge')`)
       .bind(ID, SOLVER.login, provider === 'stripe' ? 'acct_solver' : 'SOLVERPAYPAL1', PROMISED, provider === 'stripe' ? 'pm_owner' : 'VAULT1', provider === 'stripe' ? null : 'paypal', r.clock.at - 5 * MINUTE).run();
     await settle();
-    expect(asked()).toEqual([]);
+    expect(asked()).toEqual([PROMISED]);
   });
 });
 
 describe('PF63: what is said and kept', () => {
-  it('the feed and the detail state both amounts while they differ, and only then', async () => {
-    expect((await get('/bounties.json')).bounties[0].reward).toEqual({ amount: PROMISED, currency: 'USD' });
-    await edit(EDITED);
-    expect((await get('/bounties.json')).bounties[0].reward).toMatchObject({ amount: PROMISED, issue_amount: EDITED });
-    expect((await get(`/bounties/${ID}.json`)).bounty.reward).toMatchObject({ amount: PROMISED, issue_amount: EDITED });
+  it('a repository that was private and is public again is a new listing, at what its issue says then', async () => {
+    r.standin.repositories.get(REPO)!.visibility = 'private';
+    await read();
+    expect(await stored()).toBeNull();
+    r.standin.repositories.get(REPO)!.visibility = 'public';
+    issue.amount = EDITED;
+    await read(); await read();
+    expect(await stored()).toBe(EDITED);
   });
 
-  it.each([['still listed', EDITED], ['already off the board', 0]])('a repository gone private leaves nothing of its rewards, keeps its payment record and shows neither: %s', async (_name, amount) => {
+
+  it('the feed and the detail state the posted reward alone, edited issue or not', async () => {
+    await edit(EDITED);
+    expect((await get('/bounties.json')).bounties[0].reward).toEqual({ amount: PROMISED, currency: 'USD' });
+    expect((await get(`/bounties/${ID}.json`)).bounty.reward).toEqual({ amount: PROMISED, currency: 'USD' });
+  });
+
+  it.each([['still listed', 0], ['already off the board', 1]])('a repository gone private leaves nothing of its rewards, keeps its payment record and shows neither: %s', async (_name, kept) => {
     await owned('stripe', PROMISED);
     merge(); await read(); await settle();
     expect(asked()).toEqual([PROMISED]);
-    await edit(amount);
-    expect((await r.env.DB.prepare(`SELECT key FROM meta WHERE key LIKE 'reward_%'`).all()).results).toHaveLength(1);
+    if (kept === 1) await disappear();
+    expect((await r.env.DB.prepare(`SELECT key FROM meta WHERE key LIKE 'reward_%'`).all()).results).toHaveLength(kept);
     expect((await r.env.DB.prepare('SELECT state FROM charges').all()).results).toHaveLength(1);
     r.standin.repositories.get(REPO)!.visibility = 'private';
     await read();

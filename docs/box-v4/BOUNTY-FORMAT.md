@@ -34,7 +34,11 @@ number both read).
 | `branch` | Exactly `box-bounty/` followed by `id`. |
 | `workCommit` | Exactly 40 lowercase hexadecimal digits identifying the published bounty branch tip to work from. |
 | `createdAt` | Creation time as an ISO 8601 UTC string. |
-| `reward` | `{"amount":<whole dollars at or above 0>,"currency":"USD"}`. It is the amount in force at posting. The accepted solution earns all of it. |
+| `reward` | `{"amount":<whole dollars at or above 0>,"currency":"USD"}`. It is the amount in force at posting. The accepted solution earns all of the bounty's reward. |
+
+A bounty has one reward: the amount the website read when it first listed it. Editing the issue afterwards changes
+nothing that is shown, owed, charged or accepted; to offer another reward, the poster closes the bounty and posts again.
+A repository that stops being public has left the site, so a bounty listed after it is public again is a new listing.
 
 The reward is a stated amount, not a paid one, and posting an answer does not guarantee it. The visible issue text
 says the same number in words.

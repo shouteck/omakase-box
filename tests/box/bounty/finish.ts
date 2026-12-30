@@ -12,13 +12,13 @@ export function mergeByHand(repo: string, id: string, n: number, commit: string)
 }
 
 /** `mergeByHand`, then `accept`: the bounty ends with the solution in the branch. */
-export function mergeAndAccept(repo: string, id: string, n: number, options: { readonly commit?: string | undefined; readonly reward?: string | undefined }) {
+export function mergeAndAccept(repo: string, id: string, n: number, options: { readonly commit?: string | undefined }) {
   const commit = options.commit ?? '';
   mergeByHand(repo, id, n, commit);
-  return acceptBounty(repo, id, n, commit, options.reward === undefined ? {} : { reward: options.reward });
+  return acceptBounty(repo, id, n, commit);
 }
 
 /** `accept` alone, with the arguments `mergeAndAccept` takes: nothing is merged. */
-export function acceptOnly(repo: string, id: string, n: number, options: { readonly commit?: string | undefined; readonly reward?: string | undefined }) {
-  return acceptBounty(repo, id, n, options.commit ?? '', options.reward === undefined ? {} : { reward: options.reward });
+export function acceptOnly(repo: string, id: string, n: number, options: { readonly commit?: string | undefined }) {
+  return acceptBounty(repo, id, n, options.commit ?? '');
 }

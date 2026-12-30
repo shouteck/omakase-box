@@ -30,7 +30,7 @@ describe('BT118: the number of GitHub calls of status', { timeout: 300000 }, () 
     expect(renderStatus(repo)).toContain('5 open bounties');
     // The stand-in's listing names no comment count, so each open bounty's comments are read for an accept; a bounty
     // GitHub lists with no comment is not read (collect.ts).
-    expect({ one, five }).toEqual({ one: { all: 5, asked: 5 }, five: { all: 13, asked: 5 } });
+    expect({ one, five }).toEqual({ one: { all: 4, asked: 4 }, five: { all: 12, asked: 4 } });
   }, 'Repair app', undefined, 5));
 });
 

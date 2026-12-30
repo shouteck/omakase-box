@@ -6,6 +6,15 @@ is unknown, and every bounty states the owner's reward — a bounty is not poste
 without one (BT60). The tool is for public repositories on GitHub and has no other route.
 Private repositories and unreadable visibility are refused with no override.
 
+A bounty has one reward: the amount the website read when it first listed it.
+Editing the issue afterwards changes nothing that is shown, owed, charged or
+accepted; to offer another reward, the poster closes the bounty and posts again.
+A repository that stops being public has left the site, so a bounty listed after
+it is public again is a new listing. A bounty above the poster's maximum is not
+listed yet: the amount is the one read when it is first listed. Every amount the
+tool prints or compares for a listed bounty is the website's; when the website
+does not list the bounty or cannot be reached, it is the issue's.
+
 GitHub issues carry the [versioned public format](BOUNTY-FORMAT.md) for readers
 that use none of this tool's code. The block's reward is the amount the owner
 had set when the bounty was posted — at least $1, the least the tool posts — and the
@@ -35,7 +44,7 @@ omakase-box post --task <file|-> --reward <whole dollars> [--json] [--repo <path
 node packages/box-cli/dist/cli.js bounty help
 node packages/box-cli/dist/cli.js bounty status [id] [--full] [--json] [--repo <path>]
 node packages/box-cli/dist/cli.js bounty look <id> [<n>] [--full] [--json] [--repo <path>]
-node packages/box-cli/dist/cli.js bounty accept <id> <n> <commit> [--reward <dollars>] [--repo <path>]
+node packages/box-cli/dist/cli.js bounty accept <id> <n> <commit> [--repo <path>]
 node packages/box-cli/dist/cli.js bounty close [id] [--repo <path>]
 ```
 
@@ -127,8 +136,7 @@ commit it is: the poster may push to it as to any branch. Only the GitHub
 account that posted a bounty can finish it: signed in as another one, it is
 `unknown-bounty` or `github-bounty-not-yours`.
 
-When another account may have changed the issue (its task, commit or reward), `accept` refuses
-`reward-edited` until the amount is stated again with `--reward`, and `look` names the commits beneath.
+`look` names the commits beneath the commit the issue names that the main branch lacks.
 
 The compact `status` view stays bounded as the number of bounties
 grows: past five closed ones only the five most recent are named on the `ended`
@@ -219,6 +227,7 @@ github, accepted, notAccepted, next, corrupt`.
 from GitHub (with an id, that bounty, open or closed). `closed` lists the closed
 ones by `id, title, closedAt, issue, payment` from one listing, `payment` being
 the website's line while money is owed on one of the five most recent.
+`reward` is `null` when neither the website nor the issue states one.
 `payment` on a bounty is `{owed, solver}` on a merged bounty whose bound
 reward is above $0, or `null`. A file that no longer reads is listed with
 `corrupt: true` and every fact `null`. `github`, when present, names the
@@ -325,15 +334,14 @@ ciphertext). Your filters apply when you merge the solution with your own Git.
 
 ## Accept a solution
 
-`accept <id> <n> <commit> [--reward]` records the choice: this solver is owed. It leaves the issue open or closed as it
+`accept <id> <n> <commit>` records the choice: this solver is owed. It leaves the issue open or closed as it
 is. It never merges into, or changes, your current branch, it
 never pushes to, deletes or otherwise touches any branch, and it works with uncommitted changes and in the middle of a
 merge. To use the code, merge the commit with your own Git, before or after accepting; read the solution with `look`
 first, since your own filters, merge drivers and hooks run on that merge.
 
 1. Every refusal comes first, before anything changes: the poster's account, a readable block, this bounty's pull
-   request at that commit, `--reward` when another account may have edited (a `--reward` that is not the reward is said to be that, `the reward is
-   $17, not $5`), no other solution accepted.
+   request at that commit, no other solution accepted.
 2. The accept comment is posted unless one stands, and the website is told. It prints who was accepted and the
    payment line, and ends `next: omakase-box close <id>`.
 
@@ -400,8 +408,6 @@ or the owner; one that shows another solution, or cannot be read, gives the `See
 - `Payment: $N to @solver. See <page>` when the tool cannot tell
 - `Payment: $N to @solver, paid.` when it is paid
 - `Payment: $N to @solver, not known whether paid.` with no board address set
-- `Payment: $N to @solver.` and the reason, with no board address, when a bounty read from GitHub has a reward in doubt;
-  with a board address that is the `See <page>` line
 
 The page is named only where the owner has something to do there. It shows the
 ways the solver set up, some of them to the owner alone, and the owner picks one
@@ -425,8 +431,9 @@ of them:
 
 - **`status` says what the board shows.** For open posted bounties and the
   five most recently merged rewarded ones, `status` reads
-  `/bounties/<id>.json` (at most five reads a command, stalest first, kept
-  five minutes) and prints one line each: `board: listed (…) · <page>`, `board:
+  `/bounties/<id>.json` (all of a command's listed bounties in one batch under
+  one deadline, for their rewards; the payment facts of at most five of them a
+  command, stalest first, kept five minutes) and prints one line each: `board: listed (…) · <page>`, `board:
   not listed yet`, `Not listed: above your maximum per bounty. Change it: omakasebox.dev/me` (the website names this
   bounty's issue as over the owner's maximum; no `next:` then says to wait for a solution, and `--json` `next` is null
   while no pull request is there), or `board: not reachable (<reason>); next: any command when
@@ -606,8 +613,7 @@ remotes: that one. Several: `origin` when it is a GitHub remote; otherwise
 `repository-choice-needed` ("several GitHub repositories, and none is origin;
 next: name the right remote origin (git remote rename <name> origin)").
 
-A reward another account may have edited is in doubt: `accept` refuses
-`reward-edited` until `--reward` states the amount it shows. A bounty
+A bounty
 states its own reward with `post --reward`; without one `post` refuses (`reward-required`).
 
 ## `post`

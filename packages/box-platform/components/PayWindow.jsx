@@ -43,7 +43,6 @@ export default function PayWindow({ id, open, onClose, onChange }) {
   const [failed, setFailed] = useState(false);
   const [chosen, setChosen] = useState(null);
   const [tab, setTab] = useState(null);
-  const [picked, setPicked] = useState(null);
   const [ticked, setTicked] = useState(true);
   const [busy, setBusy] = useState(null);
   const [note, setNote] = useState(null);
@@ -111,7 +110,7 @@ export default function PayWindow({ id, open, onClose, onChange }) {
   }, []);
 
   const closed = () => {
-    setView(null); setFailed(false); setChosen(null); setTab(null); setPicked(null); setTicked(true); setNote(null); setCopied(null);
+    setView(null); setFailed(false); setChosen(null); setTab(null); setTicked(true); setNote(null); setCopied(null);
     onClose();
   };
   const paying = busy === 'saved';
@@ -121,8 +120,6 @@ export default function PayWindow({ id, open, onClose, onChange }) {
   const person = state.kind === 'pay' ? state.person : null;
   const who = state.kind === 'finish' ? state.who : person?.login ?? null;
   const amount = view?.payment.owed?.amount ?? view?.amount;
-  const changed = state.kind === 'pay' ? view.reward_changed ?? null : null;
-  const sum = changed ? (picked ?? changed.promised) : amount;
   const stripeOk = person !== null && (view.payee !== null ? view.can_pay : person.can_pay === true);
   const paypalOk = person !== null && (view.payee !== null ? view.can_pay_paypal : person.can_pay_paypal === true);
   const tabs = state.kind === 'finish' ? TABS.filter(t => t.key === 'stripe')
@@ -145,8 +142,7 @@ export default function PayWindow({ id, open, onClose, onChange }) {
       setBusy(null);
     };
     try {
-      // The reward is sent only when the issue says another one.
-      const response = await postJson(address(path), path === 'authenticate' ? {} : { to: view.payee === null ? person.login : undefined, reward: changed ? sum : undefined });
+      const response = await postJson(address(path), path === 'authenticate' ? {} : { to: view.payee === null ? person.login : undefined });
       const body = await response.json();
       if (!response.ok) failure();
       else if (body.url) window.location.href = body.url; // Leaving: it stays busy.
@@ -161,7 +157,7 @@ export default function PayWindow({ id, open, onClose, onChange }) {
     setBusy('saved'); setNote(null);
     let answer = null;
     try {
-      const response = await postJson(address('pay-saved'), { amount: sum });
+      const response = await postJson(address('pay-saved'), { amount });
       if (response.status < 500) answer = await response.json();
     } catch { /* no answer */ }
     const done = () => { sending.current = false; setBusy(null); };
@@ -253,7 +249,7 @@ export default function PayWindow({ id, open, onClose, onChange }) {
   } else if (oneClick && boxed) {
     rows = (
       <label className="rw1">
-        <input type="checkbox" checked={ticked} disabled={off} onChange={event => setTicked(event.target.checked)} aria-label={`Pay ${who} $${sum} with the saved card`} />
+        <input type="checkbox" checked={ticked} disabled={off} onChange={event => setTicked(event.target.checked)} aria-label={`Pay ${who} $${amount} with the saved card`} />
         {face(who)}
         <div className="m"><div className="n">{who}</div><div className="t">{view.title}</div>{said ? <div className="t whole" role={said.role}>{said.text}</div> : null}</div>
         {paying ? <span className="way">On its way</span> : ticked ? null : finishOnPage('pay')}
@@ -262,7 +258,7 @@ export default function PayWindow({ id, open, onClose, onChange }) {
     foot = (
       <>
         <CardTile saved last4={labelOf(held.label).last4} onCard={onCard} disabled={off} />
-        <button type="button" className="go" disabled={!ticked || off || unknown} onClick={paySaved} aria-live="polite">{ticked ? `Pay $${sum}` : 'Pay'}</button>
+        <button type="button" className="go" disabled={!ticked || off || unknown} onClick={paySaved} aria-live="polite">{ticked ? `Pay $${amount}` : 'Pay'}</button>
       </>
     );
   } else if (oneClick) {
@@ -276,7 +272,7 @@ export default function PayWindow({ id, open, onClose, onChange }) {
   }
 
   const heading = state.kind === 'choose' ? `Who gets the $${amount}?` : who !== null ? `You owe ${who}` : null;
-  const label = state.kind === 'choose' ? heading : who !== null ? `Pay ${who}` : state.kind === 'finish' ? `Pay $${sum}` : 'Pay';
+  const label = state.kind === 'choose' ? heading : who !== null ? `Pay ${who}` : state.kind === 'finish' ? `Pay $${amount}` : 'Pay';
 
   return (
     <dialog ref={ref} className="pc-dialog pw" data-pay-window aria-label={label} onClose={closed}
@@ -289,20 +285,10 @@ export default function PayWindow({ id, open, onClose, onChange }) {
             <div className="hd">
               <div>
                 {heading !== null ? <div className="soft">{heading}</div> : null}
-                {state.kind !== 'choose' ? <div className="a" aria-live="polite">${sum}</div> : null}
+                {state.kind !== 'choose' ? <div className="a" aria-live="polite">${amount}</div> : null}
               </div>
-              {view.payee === null && chosen !== null && state.kind === 'pay' ? <button type="button" className="lnk" disabled={off} onClick={() => { setChosen(null); setTab(null); setPicked(null); setNote(null); }}>Back</button> : null}
+              {view.payee === null && chosen !== null && state.kind === 'pay' ? <button type="button" className="lnk" disabled={off} onClick={() => { setChosen(null); setTab(null); setNote(null); }}>Back</button> : null}
             </div>
-            {changed ? (
-              <div className="chg" data-reward-changed>
-                <span className="hint1">The reward was changed. Pay which?</span>
-                <div role="group" aria-label="Which reward to pay">
-                  {[changed.promised, changed.issue].filter(value => value > 0).map(value => (
-                    <button key={value} type="button" className={`tab txt${sum === value ? ' on' : ''}`} aria-pressed={sum === value} disabled={off} onClick={() => setPicked(value)}>{value === changed.promised ? `$${value}, posted` : `$${value}, now`}</button>
-                  ))}
-                </div>
-              </div>
-            ) : null}
             {current !== null ? <PayTabs tabs={tabs} current={current.key} onPick={key => { setTab(key); setCopied(null); }} panel={PANEL} disabled={paying} /> : null}
           </>
         ) : null}

@@ -27,8 +27,7 @@ import type { BountyTask } from './solving.js';
 import type { PostResult } from './post.js';
 import { readAccountBounties } from './rebuild.js';
 import { isOpenStage,listRecords,loadRecord } from './record.js';
-import { aboveMaximum,boardAddress,boardFact,closedPayLines,payingOf,readBoardFacts } from './board.js';
-import { paymentOf } from './pay.js';
+import { aboveMaximum,boardAddress,boardFact,closedPayLines,paymentOf,payingOf,readBoardFacts,onTheWebsite,rewardOf } from './board.js';
 import { notAccepted } from './accept.js';
 import { bountyAge,nextStep } from './render.js';
 import { CLOSE_FOREIGN_FIELDS,LOOK_FOREIGN_FIELDS,STATUS_FOREIGN_FIELDS,TAKE_FOREIGN_FIELDS,TASK_FOREIGN_FIELDS } from './untrusted.js';
@@ -80,7 +79,7 @@ const bountyEntry = (repoRoot: string, record: BountyRecord): JsonObject => {
     lastActivityAt: age.lastActivityAt,
     // The commit the bounty branch was posted at.
     baseCommit: record.github.commit,
-    reward: boundAmount(record) ?? null,
+    reward: rewardOf(record),
     accepted: record.accepted === undefined ? null : { ...record.accepted },
     // The payment fact (BT36): null unless the website says this is owed; the tool keeps no payment record — `owed` is the amount,
     // `solver` whom to pay.
@@ -137,7 +136,7 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
   account?.lines.forEach(notice);
   const listed = options.id === undefined ? listRecords(repoRoot) : [{ record: loadRecord(repoRoot, options.id), file: `${options.id}.json` }];
   // The website first: its record of an acceptance is what the GitHub read goes by.
-  const keepBoardFacts = readBoardFacts(repoRoot, options.id);
+  const keepBoardFacts = readBoardFacts(repoRoot, options.id, onTheWebsite(listed));
   for (const entry of listed) if (entry.record !== null && entry.record.stage !== 'posting') refreshGitHubStatus(repoRoot, entry.record);
   keepBoardFacts();
   const records = listed.flatMap(entry => entry.record ?? []);
@@ -246,7 +245,7 @@ export function postDocument(result: PostResult, lines: readonly string[], notic
     repository: result.outcome === 'already-open' ? result.repository : result.record.github.repository, branch: `box-bounty/${id}`,
     base: record?.github.base ?? null, commit: record?.github.commit ?? (result.outcome === 'already-open' ? result.found.commit : null),
     issue: { number: issue.number, url: issue.url },
-    reward: result.outcome === 'already-open' ? result.found.reward : boundAmount(result.record) ?? null,
+    reward: result.outcome === 'already-open' ? result.found.reward : result.outcome === 'finished' ? rewardOf(result.record) : boundAmount(result.record) ?? null,
     notIncluded: result.outcome === 'already-open' ? null : result.notIncluded,
     next: `omakase-box status ${id}`
   }, lines, notices);

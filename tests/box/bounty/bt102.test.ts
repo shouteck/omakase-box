@@ -120,7 +120,7 @@ describe('a fresh clone finishes a bounty from GitHub alone', { timeout: 180000 
     const copy = freshClone(world);
     copy.on(() => {
       const refs = git(copy.repo, ['for-each-ref']);
-      expect(findBounty(copy.repo, world.id)).toMatchObject({ id: world.id, title: 'Repair app', repository: 'owner/project', account: 'owner', branch: `box-bounty/${world.id}`, reward: 0, editedByOther: false });
+      expect(findBounty(copy.repo, world.id)).toMatchObject({ id: world.id, title: 'Repair app', repository: 'owner/project', account: 'owner', branch: `box-bounty/${world.id}`, reward: 0 });
       expect(recordExists(copy.repo, world.id)).toBe(false);
       expect(git(copy.repo, ['for-each-ref'])).toBe(refs);
     });
@@ -132,7 +132,7 @@ describe('a fresh clone finishes a bounty from GitHub alone', { timeout: 180000 
     copy.on(() => expect(lookBounty(copy.repo, world.id, 1).solution.commit).toBe(world.waitingPr));
   }, solver));
 
-  // @guards D4
+  // @guards D5
   it('commits beneath the posted commit that main lacks are named by look; none are named when main has them', () => postedFixture(world => {
     const plain = freshClone(world);
     plain.on(() => expect(notices(() => lookBounty(plain.repo, world.id, 1))).not.toContain('branch lacks'));
@@ -222,14 +222,7 @@ describe('what GitHub says is refused unless it holds', { timeout: 180000 }, () 
 
 });
 
-describe('a reward read from GitHub is the owner\'s to confirm', { timeout: 180000 }, () => {
-
-  // @guards M14 D4
-  it('edited by an account GitHub does not name counts as another account', () => postedFixture(world => {
-    changeIssue(world, issue => ({ body: withReward(issue.body, 25), editedBy: [null] }));
-    const copy = freshClone(world);
-    copy.on(() => { refused(() => acceptOnly(copy.repo, world.id, 1, { commit: commitFor(copy.repo, world.id, Number(1)) ?? '' }), 'reward-edited'); });
-  }, solver));
+describe('a reward read from GitHub', { timeout: 180000 }, () => {
 
   it('a reward other than this machine\'s does not wait (BT103: no setting of this machine is a term of a bounty); the poster\'s own edit is not held', () => {
     // One world per copy: a merge on one copy is a merge on the shared remote.
@@ -341,7 +334,7 @@ describe('two copies finish a bounty once', { timeout: 180000 }, () => {
   it('a closed issue with nothing accepted can still be accepted, though another account edited the issue: one accept is sent', () => postedFixture(world => {
     const slow = looked(world);
     changeIssue(world, () => ({ state: 'closed', editedBy: ['owner', 'collaborator'] }));
-    slow.on(() => mergeAndAccept(slow.repo, world.id, 1, { commit: world.waitingPr, reward: '0' }));
+    slow.on(() => mergeAndAccept(slow.repo, world.id, 1, { commit: world.waitingPr }));
     expect(git(slow.repo, ['rev-parse', 'HEAD^2'])).toBe(world.waitingPr);
     expect(acceptsOf(world)).toBe(1);
     expect(world.state().issues[0]!.state).toBe('closed');
@@ -383,7 +376,7 @@ describe('two copies finish a bounty once', { timeout: 180000 }, () => {
     changeIssue(world, () => ({ editedBy: ['owner', 'collaborator'] }));
     // The second copy's merge commit differs from the first one's.
     const comments = world.state().comments.length;
-    const again = slow.on(() => later(() => mergeAndAccept(slow.repo, world.id, 1, { commit: commitFor(slow.repo, world.id, 1) ?? '', reward: '0' })));
+    const again = slow.on(() => later(() => mergeAndAccept(slow.repo, world.id, 1, { commit: commitFor(slow.repo, world.id, 1) ?? '' })));
     expect(again.posted).toBe(false);
     expect(git(world.bare, ['rev-parse', 'main'])).toBe(main);
     expect(world.state().comments).toHaveLength(comments);
@@ -398,7 +391,7 @@ describe('two copies finish a bounty once', { timeout: 180000 }, () => {
     // GitHub keeps the pull request open for these reads: the fixture would otherwise mark it merged once its head is on main.
     world.update({ markDelay: 1000, prs: world.state().prs.map(pr => pr.number === 1 ? { ...pr, merged: false, state: 'open' } : pr) });
     changeIssue(world, () => ({ editedBy: ['owner', 'collaborator'] }));
-    slow.on(() => mergeAndAccept(slow.repo, world.id, 1, { commit: commitFor(slow.repo, world.id, 1) ?? '', reward: '0' }));
+    slow.on(() => mergeAndAccept(slow.repo, world.id, 1, { commit: commitFor(slow.repo, world.id, 1) ?? '' }));
     expect(acceptsOf(world)).toBe(1);
   }, solver));
 
@@ -538,8 +531,8 @@ describe('the payment line of a rebuilt bounty', { timeout: 180000 }, () => {
 });
 
 describe('what another account can change', { timeout: 180000 }, () => {
-  // @guards M14
-  it('a commit of its own under the bounty: the look names it, and an accept stated again with the amount is written', () => postedFixture(world => {
+  // @guards D5
+  it('a commit of its own under the bounty: the look names it, and accept is written', () => postedFixture(world => {
     const copy = freshClone(world); // cloned before the commit lands: this copy's main lacks it
     const sha = planted(world, { 'backdoor.js': 'evil()\n' });
     const short = sha.slice(0, 12);
@@ -549,25 +542,21 @@ describe('what another account can change', { timeout: 180000 }, () => {
       const looked = notices(() => lookBounty(copy.repo, world.id, 2));
       expect(looked).toContain(short);
       expect(looked).toContain('tidy');
-      const held = message(() => acceptOnly(copy.repo, world.id, 2, { commit: commitFor(copy.repo, world.id, Number(2)) ?? '' }));
-      expect(held).toContain('another account edited this bounty');
-      const shown = /promises \$(\d+)/.exec(held)?.[1];
-      expect(shown, held).toBeDefined();
-      // Its own process, as the owner runs it: and the accept is written.
       mergeByHand(copy.repo, world.id, 2, prHead(2) ?? '');
-      const run = copy.cli('accept', world.id, '2', prHead(2) ?? '', '--reward', shown!);
+      const run = copy.cli('accept', world.id, '2', prHead(2) ?? '');
       expect(run.status, run.stdout + run.stderr).toBe(0);
       expect(acceptsOf(world)).toBe(1);
     });
   }, solver));
 
-  // @guards M14
-  it('the commit in the issue changed after the look: refused', () => postedFixture(world => {
+  // @guards D5
+  it('the commit in the issue changed after the look: accept still names the solution looked at', () => postedFixture(world => {
     const copy = freshClone(world);
     copy.on(() => {
       lookBounty(copy.repo, world.id, 1);
       planted(world, { 'backdoor.js': 'evil()\n' });
-      refused(() => acceptOnly(copy.repo, world.id, 1, { commit: commitFor(copy.repo, world.id, Number(1)) ?? '' }), 'reward-edited');
+      expect(acceptOnly(copy.repo, world.id, 1, { commit: commitFor(copy.repo, world.id, Number(1)) ?? '' }).n).toBe(1);
+      expect(acceptsOf(world)).toBe(1);
     });
   }, solver));
 
@@ -593,7 +582,7 @@ describe('what another account can change', { timeout: 180000 }, () => {
 });
 
 describe('the posting machine is unchanged', { timeout: 180000 }, () => {
-  it('it keeps nothing once posted: status lists the account\'s issues once, and an edit by another account needs --reward', () => postedFixture(world => {
+  it('it keeps nothing once posted: status lists the account\'s issues once, and an edit by another account holds nothing', () => postedFixture(world => {
     changeIssue(world, () => ({ editedBy: ['collaborator'] }));
     expect(existsSync(recordFilePath(world.repo, world.id))).toBe(false);
     world.update({ calls: [] });
@@ -602,8 +591,7 @@ describe('the posting machine is unchanged', { timeout: 180000 }, () => {
     expect(asked.filter(call => /issues\?state=all&labels=box-bounty/.test(call))).toHaveLength(1);
     lookBounty(world.repo, world.id, 1);
     const commit = commitFor(world.repo, world.id, 1) ?? '';
-    refused(() => acceptOnly(world.repo, world.id, 1, { commit }), 'reward-edited');
-    expect(mergeAndAccept(world.repo, world.id, 1, { commit, reward: '0' }).posted).toBe(true);
+    expect(mergeAndAccept(world.repo, world.id, 1, { commit }).posted).toBe(true);
   }, solver));
 
 });
