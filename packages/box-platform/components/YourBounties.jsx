@@ -37,8 +37,8 @@ function Row({ b, now }) {
   const icon = (b.stage === 'due' || b.stage === 'paid') && b.merged
     ? <Avatar name={b.merged} className="av l" />
     : <span className="ic"><Svg size={18}>{b.stage === 'closed' ? CLOSED_ICON : (STAGES.find(s => s.key === b.stage)?.icon ?? STAGES[0].icon)}</Svg></span>;
-  const meta = b.by_hand !== undefined
-    ? <><span>{b.repository}</span><b>Accept #{b.by_hand} if you use it.</b></>
+  const meta = b.merged_unaccepted !== undefined
+    ? <><span>{b.repository}</span><b>#{b.merged_unaccepted} is merged, not accepted.</b></>
     : b.stage === 'paid'
     ? <><span>{b.repository}</span>{solved}{b.settled ? null : <span>{paidWith(b.paid_by)}</span>}</>
     : b.stage === 'due'

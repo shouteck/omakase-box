@@ -28,7 +28,6 @@ const count = n => `${n} ${n === 1 ? 'solution' : 'solutions'}`;
 const rank = s => s.stage === 'due' ? 1 : s.stage === 'progress' ? 2 : s.stage === 'paid' ? 3 : 4;
 
 function Chip({ s }) {
-  if (s.stage === 'due' && s.one_of) return <span className="chip blue"><Svg size={14}>{COIN}</Svg>Owner chooses</span>;
   if (s.stage === 'due') return <span className="chip blue"><Svg size={14}>{COIN}</Svg>Owed</span>;
   if (s.settled) return <span className="chip ended">{ENDED[s.settled]}</span>;
   if (s.stage === 'paid') return <span className="chip green"><Svg size={14}>{STAGES[2].icon}</Svg>Paid</span>;

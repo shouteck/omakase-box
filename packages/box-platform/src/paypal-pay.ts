@@ -1,5 +1,5 @@
 // The owner's click through PayPal (PF13). PayPal's `payee` sends the money straight to the
-// account the merged author connected, and only the board's capture moves it: an order the
+// account the accepted solver connected, and only the board's capture moves it: an order the
 // board has dropped can never be paid. The payee and amount are enforced here; PayPal would take any.
 import { afterFreed, afterRefund, claimPage, closeStripePage, decidePay, payeeFacts, recordRefund } from './charge.js';
 import type { ChargeState } from './charge-words.js';
@@ -74,9 +74,9 @@ export async function releaseOrder(env: Env, id: string, held: { payment_intent:
   return status === 'CREATED' || status === 'PAYER_ACTION_REQUIRED' || status === 'VOIDED' ? 'free' : 'coming';
 }
 
-/** The payee rule, with the account tied to the merged author's GitHub id. Never read from anything a solver wrote. */
-async function decidePayPal(env: Env, bounty: { amount: number; poster: string }, id: string, chosen?: string, reward?: unknown) {
-  const facts = await payeeFacts(env, id, chosen);
+/** The payee rule, with the account tied to the accepted author's GitHub id. Never read from anything a solver wrote. */
+async function decidePayPal(env: Env, bounty: { amount: number; poster: string }, id: string, reward?: unknown) {
+  const facts = await payeeFacts(env, id);
   const row = await rowOf(env, id);
   const authorId = facts.landed.length === 1 ? facts.landed[0]!.author_id : null;
   const connected = authorId === null ? null : await env.DB.prepare('SELECT payer_id FROM paypal_accounts WHERE github_id = ?').bind(authorId).first<{ payer_id: string }>();
@@ -85,11 +85,11 @@ async function decidePayPal(env: Env, bounty: { amount: number; poster: string }
 }
 
 /** The poster's click. One bounty has one live order: an unfinished one is opened again, and clicks at once share one key. */
-export async function openPayPalPage(env: Env, id: string, origin: string, now: number, chosen?: string, reward?: unknown): Promise<{ url: string } | { paid: true } | { error: string }> {
+export async function openPayPalPage(env: Env, id: string, origin: string, now: number, reward?: unknown): Promise<{ url: string } | { paid: true } | { error: string }> {
   const bounty = await env.DB.prepare(`SELECT amount, poster FROM bounties WHERE id = ?`).bind(id).first<{ amount: number; poster: string }>();
   if (bounty === null) return { error: 'This bounty is not on Omakase Box. Nothing was charged.' };
   if (await finishOrder(env, id, now) === 'paid') return { paid: true };
-  const { decision, row } = await decidePayPal(env, bounty, id, chosen, reward);
+  const { decision, row } = await decidePayPal(env, bounty, id, reward);
   if (decision.act === 'refuse') return { error: decision.words };
   const { pull, account, amount } = decision;
   const held = row?.provider === 'paypal' && row.state === 'owner-paying' ? row.payment_intent : null;
@@ -119,11 +119,11 @@ export async function openPayPalPage(env: Env, id: string, origin: string, now: 
 }
 
 /** What the poster's page offers. Calls no one: the click checks with PayPal. */
-export async function paypalOffer(env: Env, id: string, githubId: number, chosen?: string): Promise<{ can_pay_paypal: boolean; note: string | null }> {
+export async function paypalOffer(env: Env, id: string, githubId: number): Promise<{ can_pay_paypal: boolean; note: string | null }> {
   if (!paypalOn(env)) return { can_pay_paypal: false, note: null };
   const bounty = await env.DB.prepare(`SELECT amount, poster, poster_id FROM bounties WHERE id = ?`).bind(id).first<{ amount: number; poster: string; poster_id: number | null }>();
   if (bounty === null || bounty.poster_id !== githubId) return { can_pay_paypal: false, note: null };
-  const { decision, facts } = await decidePayPal(env, bounty, id, chosen);
+  const { decision, facts } = await decidePayPal(env, bounty, id);
   if (facts.recorded || facts.landed.length === 0 || bounty.amount <= 0) return { can_pay_paypal: false, note: null };
   return { can_pay_paypal: decision.act === 'open', note: decision.act === 'refuse' && decision.shown ? decision.words : null };
 }

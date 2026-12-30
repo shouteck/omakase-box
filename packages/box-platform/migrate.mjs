@@ -43,4 +43,4 @@ if (recorded === null) console.log('The board has no record yet (a board from be
 if (missing.length === 0) { console.log('Nothing to apply: the board has recorded every file in migrations/.'); process.exit(0); }
 console.log(`To apply, from packages/box-platform, in this order, before deploying the code that needs them (${missing.length}):`);
 for (const name of missing) console.log(`  ${WRANGLER} d1 execute ${DATABASE} --remote --file migrations/${name}`);
-if (missing.includes('pf75.sql')) console.log('Except pf75.sql, which drops what the older code reads: run it after the deploy (see the top of the file).');
+for (const name of ['pf75.sql', 'pf79.sql']) if (missing.includes(name)) console.log(`Except ${name}, which drops what the older code reads: run it after the deploy (see the top of the file).`);

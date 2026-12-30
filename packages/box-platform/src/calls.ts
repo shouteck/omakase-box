@@ -39,7 +39,7 @@ const entryFields = (posterSays: Schema): Record<string, Schema> => ({
   automatic_payment: flag('True when the poster has automatic payment on and it covers this reward. Not a promise.'),
   poster: text(),
   repository: object({ name: text(), language: textOrNull(), url: text() }),
-  state: text('open, solutions-waiting (open, with open pull requests), accepted, merged, merged-more-than-one or closed-none.'),
+  state: text('open, solutions-waiting (open, with open or merged pull requests), accepted or closed-none.'),
   solutions: object({ open: whole(), total: whole() }),
   posted_at: text(),
   age_days: whole(),
@@ -48,19 +48,18 @@ const entryFields = (posterSays: Schema): Record<string, Schema> => ({
 });
 
 const PAYMENT = object({
-  state: text('Where the bounty\'s payment stands: no-reward, nothing-owed, owed, owner-decides, recorded, confirmed or disputed. While a payment is disputed it is neither owed nor paid.'),
-  owed: orNull(object({ to: textOrNull(), to_one_of: list(text()), amount: whole(), since: text(), fact: text(), source: text() }, ['to_one_of'], 'What the merge or acceptance earned; it stays once a payment is recorded.')),
+  state: text('Where the bounty\'s payment stands: no-reward, nothing-owed, owed, recorded, confirmed or disputed. While a payment is disputed it is neither owed nor paid.'),
+  owed: orNull(object({ to: textOrNull(), amount: whole(), since: text(), fact: text(), source: text() }, [], 'What the accepted solution earned; it stays once a payment is recorded.')),
   recorded_paid: orNull(object({
     by: text(), at: text(), amount: whole(), whose_word: text('Who states that it was paid.'),
     source: text('board: a click on Omakase Box by the signed-in person in by; stripe or paypal: the provider.'),
-    origin: textOrNull(), chosen_by_owner_from: list(text())
-  }, ['origin', 'chosen_by_owner_from'])),
+    origin: textOrNull()
+  }, ['origin'])),
   solver_says: orNull(object({ by: text(), at: text(), word: text(), whose_word: text(), source: text() }, [], 'The solver\'s own word; Omakase Box does not decide between the two.')),
   charge: orNull(object({ state: text(), at: text(), origin: textOrNull(), provider: textOrNull(), words: textOrNull(), whose_word: text() })),
   note: text(),
-  by_hand: object({ number: whole(), author: text() }),
   refunded: flag('True while the reward is owed again because the earlier payment was refunded.')
-}, ['note', 'by_hand', 'refunded'], 'What is owed or paid for this bounty, and whose word it is.');
+}, ['note', 'refunded'], 'What is owed or paid for this bounty, and whose word it is.');
 
 export const FEED_SCHEMA = object({
   ...FRESHNESS,
@@ -77,7 +76,7 @@ export const DETAIL_SCHEMA = object({
     payment: PAYMENT,
     automatic_payment_to: list(text(), 'Solution authors who would be paid automatically if theirs is accepted now, or are owed and will be.'),
     solution_list: list(object({ number: whole(), author: text(), state: text(), opened_at: text(), merged_at: textOrNull(), url: text() })),
-    accepted: orNull(object({ pull_request: whole(), commit: text(), author: textOrNull(), at: text() }, [], 'The solution the poster accepted, or null; its author is owed the full reward, merged or not.'))
+    accepted: orNull(object({ pull_request: whole(), commit: text(), author: textOrNull(), at: text() }, [], 'The solution the poster accepted, or null; its author is owed the full reward.'))
   })
 }, ['sample_data']);
 

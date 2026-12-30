@@ -1,6 +1,5 @@
 // The part of D1 the board uses. The local shim (local-db.ts) implements the same
 // shape on node:sqlite, so the same SQL runs in both places.
-import { countsSql } from './merge-counts.js';
 
 export interface Statement {
   bind(...values: readonly (string | number | null)[]): Statement;
@@ -65,13 +64,12 @@ export const isGone = async (db: Db, id: string): Promise<boolean> =>
 export const GONE_TITLE = 'Bounty no longer on GitHub';
 
 /**
- * PF74: owed, or being paid. A payment is on its way, or a solution is accepted or merged and no payment is recorded.
+ * PF74: owed, or being paid. A payment is on its way, or a solution is accepted and no payment is recorded.
  * `b` is a row of bounties. While this is true nothing read from GitHub removes the bounty.
  */
 export const OWED = `(EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = b.id AND c.state IN ('charging', 'owner-paying', 'owner-must-authenticate', 'disputed'))
   OR (b.amount > 0
-    AND (EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id)
-      OR EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND ${countsSql('p')}))
+    AND EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id)
     AND NOT EXISTS (SELECT 1 FROM paid_clicks k WHERE k.bounty_id = b.id AND ${SOLVER_SAID('k')})
     AND NOT EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = b.id AND c.state = 'paid')))`;
 

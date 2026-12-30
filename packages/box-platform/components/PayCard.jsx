@@ -17,7 +17,6 @@ const plural = (n, one, many) => (n === 1 ? one : many);
 
 /** The tabs a payment stands in: every way its solver takes. Only a payment on its way or to be confirmed stays in its own tab. */
 export function tabsOf(row) {
-  if (row.to === null || row.to === undefined) return ['other'];
   if (row.charge === 'coming' || row.charge === 'confirm') return [row.via === 'paypal' ? 'paypal' : 'stripe'];
   const names = new Set((row.ways ?? []).map(way => way.way));
   const keys = TABS.filter(tab => tab.ways.some(way => names.has(way))).map(tab => tab.key);
@@ -54,7 +53,7 @@ export default function PayCard({ me, onChanged, onCard }) {
   const pickable = boxed ? inTab.filter(row => !onWay(row) && row.charge !== 'confirm') : [];
   const chosen = pickable.filter(row => ticked.has(row.id));
   const sum = rows => rows.reduce((total, row) => total + row.amount, 0);
-  const solvers = new Set(live.map(row => row.to ?? row.id)).size;
+  const solvers = new Set(live.map(row => row.to)).size;
   const card = labelOf(me.pay?.card);
 
   const pickTab = key => { setTab(key); setTicked(new Set()); };
@@ -105,7 +104,7 @@ export default function PayCard({ me, onChanged, onCard }) {
     setCopied(c => ({ ...c, [`${row.id}:${current}`]: true }));
   };
 
-  const heading = solvers === 1 ? `You owe ${live[0].to ?? 'one solver'}` : `You owe ${solvers} solvers · ${live.length} ${plural(live.length, 'payment', 'payments')}`;
+  const heading = solvers === 1 ? `You owe ${live[0].to}` : `You owe ${solvers} solvers · ${live.length} ${plural(live.length, 'payment', 'payments')}`;
 
   // A bounty no longer on GitHub has no page: the step its page would open is asked for from here.
   const open = async (row, path) => {
@@ -129,19 +128,17 @@ export default function PayCard({ me, onChanged, onCard }) {
     // The method of this tab's kind only: another way's address never shows here.
     const found = (methods[id] ?? []).find(m => m.kind === KIND_OF[current]) ?? null;
     const second = row.gone
-      ? (row.to == null ? `#${row.gone}` : `#${row.gone} by @${row.to}`)
-      : row.to == null
-      ? 'Choose who to pay'
+      ? `#${row.gone} by @${row.to}`
       : current === 'other'
         ? 'No way to be paid yet'
         : BY_HAND.has(current)
           ? (addressOf(found) ?? row.title)
           : row.title;
-    const avatar = row.to ? <Avatar name={row.to} className="av" /> : null;
+    const avatar = <Avatar name={row.to} className="av" />;
     const cells = (
       <>
         {avatar}
-        <div className="m"><div className={row.gone ? 'n whole' : 'n'}>{row.gone ? row.title : row.to ?? row.title}</div><div className={row.gone ? 't whole' : 't'}>{second}</div>{status[id]?.message ? <div className="t" role="status">{status[id].message}</div> : null}</div>
+        <div className="m"><div className={row.gone ? 'n whole' : 'n'}>{row.gone ? row.title : row.to}</div><div className={row.gone ? 't whole' : 't'}>{second}</div>{status[id]?.message ? <div className="t" role="status">{status[id].message}</div> : null}</div>
         {onWay(row) ? <span className="way">On its way</span> : null}
         <span className="p">${row.amount}</span>
       </>
@@ -153,7 +150,7 @@ export default function PayCard({ me, onChanged, onCard }) {
       return (
         <div className="rw1" key={id}>
           {cells}
-          <ByHandAction kind={KIND_OF[current]} value={found?.value} done={copied[`${id}:${current}`]} onCopy={text => copy(row, text)} who={row.to ?? row.title} />
+          <ByHandAction kind={KIND_OF[current]} value={found?.value} done={copied[`${id}:${current}`]} onCopy={text => copy(row, text)} who={row.to} />
         </div>
       );
     }
@@ -163,7 +160,7 @@ export default function PayCard({ me, onChanged, onCard }) {
     const isOn = ticked.has(id);
     return (
       <label className="rw1" key={id}>
-        <input type="checkbox" checked={isOn} onChange={() => toggle(id)} aria-label={`Pay ${row.to ?? row.title} $${row.amount}, ${row.title}`} />
+        <input type="checkbox" checked={isOn} onChange={() => toggle(id)} aria-label={`Pay ${row.to} $${row.amount}, ${row.title}`} />
         {cells}
         {isOn ? null : step(row, 'Pay ↗', 'pay')}
       </label>

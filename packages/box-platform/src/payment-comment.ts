@@ -42,10 +42,9 @@ function commentWindow(position: number) {
 
 /**
  * True once what the comments can still decide is decided: there is a record, or the list was read to its end and what it
- * says written. `inFlight`, asked just before a charge: a charge was started and its answer never came, so the read
- * counts although it is open. `expected`: a comment the list must hold to count as read.
+ * says written. `expected`: a comment the list must hold to count as read.
  */
-export async function readPaymentComments(env: Env, github: GitHub, id: string, repository: string, number: number, inFlight = false, expected?: number): Promise<boolean> {
+export async function readPaymentComments(env: Env, github: GitHub, id: string, repository: string, number: number, expected?: number): Promise<boolean> {
   const row = await env.DB.prepare(`SELECT b.poster, b.poster_id, b.created_at,
     EXISTS (SELECT 1 FROM charges WHERE bounty_id = b.id AND state = 'charging') AS charging FROM bounties b
     WHERE b.id = ? AND NOT EXISTS (SELECT 1 FROM charges WHERE bounty_id = b.id AND state IN ('paid', 'disputed'))`)
@@ -90,7 +89,7 @@ export async function readPaymentComments(env: Env, github: GitHub, id: string, 
   // The note asks for a new comment, so it is said only while nothing is recorded.
   await noteEdited(env, id, reading === 'no-record' && await commentsDecide(env.DB, id) === 'no-record' ? scan.latest : null);
   // A charge is open: nothing is written while it is, and the read is not complete until it has ended.
-  if (row.charging === 1 && !inFlight) return false;
+  if (row.charging === 1) return false;
   await env.DB.prepare('DELETE FROM meta WHERE key = ?').bind(key).run();
   return expected === undefined || scan.found.some(decision => decision.id === expected);
 }

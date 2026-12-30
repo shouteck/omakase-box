@@ -9,7 +9,6 @@ import { loginAddress, payerFrom, paypalOn, PayPalUnavailable } from './paypal.j
 import { errorWords, redact, stripe, stripeOn, StripeUnavailable } from './stripe.js';
 import { checkMethod, isLink, MAX_METHODS, type Method, parseStored, publicOnly } from './methods.js';
 import { STRIPE_COUNTRIES } from './stripe-countries.js';
-import { countsSql } from './merge-counts.js';
 import { type BountyPayment, emptyPayment, endedOf, factsOf, landedOf, loadPayments, paymentOf } from './payments.js';
 import { endedWords } from './charge-words.js';
 import { freePage } from './free-page.js';
@@ -189,15 +188,15 @@ async function saveMethods(request: Request, env: Env, viewer: Viewer): Promise<
   return json(200, { login: viewer.login, methods: methods.map(shown) });
 }
 
-const OWING = new Set(['owed', 'owner-decides']);
+const OWING = new Set(['owed']);
 const byProvider = (record: unknown): boolean => ['stripe', 'paypal'].includes((record as { source?: string } | null)?.source ?? '');
 
 /** What the signed-in person owes and is owed, by the same facts as each bounty's page. Whom, how much, since when; never a method. Read at render, so a repository gone private leaves. */
 /** `gone` (PF74): the bounty is no longer on GitHub; its pull request number stands where a title and a link would. */
-type DebtRow = { id: string; title: string; amount: number; since: string; to: string | null; from: string; to_one_of?: readonly string[]; gone?: number };
+type DebtRow = { id: string; title: string; amount: number; since: string; to: string; from: string; gone?: number };
 
-/** The pull request a debt is for: the accepted one, else the first that landed. */
-const owedPull = (input: BountyPayment): number => input.accepted?.number ?? landedOf(input)[0]?.number ?? input.pulls[0]?.number ?? 0;
+/** The pull request a debt is for: the accepted one, else the one the payment names. */
+const owedPull = (input: BountyPayment): number => input.accepted?.number ?? input.pulls[0]?.number ?? 0;
 
 async function debtEntries(env: Env, login: string, now: number, where: string, mine: (input: BountyPayment, payment: ReturnType<typeof paymentOf>) => boolean) {
   const entries: { row: DebtRow; input: BountyPayment; payment: ReturnType<typeof paymentOf> }[] = [];
@@ -209,7 +208,7 @@ async function debtEntries(env: Env, login: string, now: number, where: string, 
     const gone = read === null && await isGone(env.DB, input.id);
     if (read === null && !gone) continue;
     const { to, amount, since } = payment.owed;
-    entries.push({ row: { id: input.id, title: gone ? GONE_TITLE : input.title, amount, since, to, from: input.poster, ...('to_one_of' in payment.owed ? { to_one_of: payment.owed.to_one_of } : {}), ...(gone ? { gone: owedPull(input) } : {}) }, input, payment });
+    entries.push({ row: { id: input.id, title: gone ? GONE_TITLE : input.title, amount, since, to, from: input.poster, ...(gone ? { gone: owedPull(input) } : {}) }, input, payment });
   }
   return entries;
 }
@@ -220,9 +219,9 @@ async function debtRows(env: Env, login: string, now: number, where: string, min
 
 /** The way a payment is sent, for the poster's own page: `via` is Stripe when a charge is or was on Stripe; `ways` names how the solver can be paid, in three reads for all rows together. Names only: a method's value stays on the payment page (the rule that no method rides along on Your page). */
 async function withWays(env: Env, entries: readonly { row: DebtRow; input: BountyPayment; payment: ReturnType<typeof paymentOf> }[]): Promise<(DebtRow & { via: 'stripe' | null; charge: 'coming' | 'declined' | 'confirm' | null; ways: { way: string }[] })[]> {
-  const solverId = (entry: (typeof entries)[number]): number | null => entry.row.to === null ? null : entry.input.pulls.find(pull => same(pull.author, entry.row.to))?.author_id ?? null;
+  const solverId = (entry: (typeof entries)[number]): number | null => entry.input.pulls.find(pull => same(pull.author, entry.row.to))?.author_id ?? null;
   const ids = [...new Set(entries.map(solverId).filter((id): id is number => id !== null))];
-  const logins = [...new Set(entries.map(entry => entry.row.to).filter((to): to is string => to !== null))];
+  const logins = [...new Set(entries.map(entry => entry.row.to))];
   const marks = (list: readonly unknown[]) => list.map(() => '?').join(', ');
   const stripe = new Set<number>();
   const paypal = new Set<number>();
@@ -244,8 +243,8 @@ async function withWays(env: Env, entries: readonly { row: DebtRow; input: Bount
     // What the owner's page shows on the row: on its way, declined, or to be confirmed on the provider's page (names only).
     const state = charge?.state ?? null;
     const shown = state === 'charging' ? 'coming' as const : state === 'declined' ? 'declined' as const : state === 'owner-paying' || state === 'owner-must-authenticate' ? 'confirm' as const : null;
-    // A payment on its way has no ways to offer; neither has an owner's choice that names nobody yet.
-    if (charge?.state === 'charging' || row.to === null) return { ...row, via, charge: shown, ways: [] };
+    // A payment on its way has no ways to offer.
+    if (charge?.state === 'charging') return { ...row, via, charge: shown, ways: [] };
     const id = solverId(entry);
     const ways: { way: string }[] = [];
     if (id !== null && stripe.has(id)) ways.push({ way: 'stripe' });
@@ -260,8 +259,8 @@ async function withWays(env: Env, entries: readonly { row: DebtRow; input: Bount
 }
 
 
-/** PF73: a solution its author is owed for: merged, or accepted by the owner (merged or not). */
-const OWED_TO_LOGIN = `((${countsSql('p')}) OR EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = p.bounty_id AND a.pull_number = p.number))`;
+/** PF73: a solution its author is owed for: accepted by the owner. */
+const OWED_TO_LOGIN = `EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = p.bounty_id AND a.pull_number = p.number)`;
 
 const youOwe = async (env: Env, login: string, now: number) => withWays(env, await debtEntries(env, login, now, 'b.poster = ? COLLATE NOCASE', (_input, payment) => !same(payment.owed!.to, login)));
 
@@ -269,7 +268,7 @@ const youOwe = async (env: Env, login: string, now: number) => withWays(env, awa
 function goneOwed(youOwe: readonly DebtRow[]) {
   return youOwe.filter(row => row.gone !== undefined).map(row => ({
     id: row.id, title: row.title, repository: '', issue_number: 0, created_at: row.since, reward: row.amount, solutions: 1, stage: 'due' as const,
-    merged: row.to, merged_one_of: row.to === null ? row.to_one_of ?? [] : undefined, note: null, card_failed: false, gone: row.gone,
+    merged: row.to, note: null, card_failed: false, gone: row.gone,
   }));
 }
 
@@ -277,7 +276,7 @@ async function debtsOf(env: Env, login: string, now: number) {
   const lists = (where: string, mine: (input: BountyPayment, payment: ReturnType<typeof paymentOf>) => boolean) => debtRows(env, login, now, where, mine);
   return {
     you_owe: await youOwe(env, login, now),
-    owed_to_you: await lists(`EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND ${OWED_TO_LOGIN} AND p.author = ? COLLATE NOCASE)`, (input, payment) => !same(input.poster, login) && landedOf(input).some(pull => same(pull.author, login)) && (payment.owed!.to === null || same(payment.owed!.to, login)))
+    owed_to_you: await lists(`EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND ${OWED_TO_LOGIN} AND p.author = ? COLLATE NOCASE)`, (input, payment) => !same(input.poster, login) && same(payment.owed!.to, login))
   };
 }
 
@@ -289,13 +288,13 @@ type OwnRow = { id: string; title: string; repository: string; issue_number: num
 /** How a recorded payment was initiated, separately from its provider. */
 const paidBy = (source: string, origin: string | null | undefined): string => {
   const provider = source === 'stripe' ? 'Stripe' : source === 'paypal' ? 'PayPal' : null;
-  return provider === null ? 'Recorded by you' : origin === 'merge' ? `${provider}, pay on merge` : origin === 'owner' ? `${provider}, one click` : `${provider} payment`;
+  return provider === null ? 'Recorded by you' : origin === 'merge' ? `${provider}, automatic` : origin === 'owner' ? `${provider}, one click` : `${provider} payment`;
 };
 
 /**
  * Every bounty GitHub says this person opened (the issue's author id, never a typed name), newest first, each in the
  * stage its facts put it (PF21): waiting, solutions, due, paid or closed. Due holds only what waits on the owner: a bounty
- * pay on merge pays goes from merged to paid, and is due only when the charge did not go through. Listed repositories only.
+ * automatic payment pays goes from accepted to paid, and is due only when the charge did not go through. Listed repositories only.
  */
 async function bountiesOf(env: Env, viewer: Viewer, now: number) {
   const read = (await env.DB.prepare(`SELECT b.id, b.title, b.repository, b.issue_number, b.issue_state, b.amount, b.created_at,
@@ -307,7 +306,9 @@ async function bountiesOf(env: Env, viewer: Viewer, now: number) {
     if (await readBounty(env, read.find(row => row.repository.toLowerCase() === repository)!.id, now) === null) gone.add(repository);
   }
   const rows = read.filter(row => !gone.has(row.repository.toLowerCase()));
-  const pulls = (await env.DB.prepare(`SELECT p.bounty_id, p.state FROM pull_requests p JOIN bounties b ON b.id = p.bounty_id WHERE b.poster_id = ? AND ${SOLUTION}`).bind(viewer.github_id).all<{ bounty_id: string; state: string }>()).results;
+  const pulls = (await env.DB.prepare(`SELECT p.bounty_id, p.state, p.number FROM pull_requests p JOIN bounties b ON b.id = p.bounty_id WHERE b.poster_id = ? AND ${SOLUTION} ORDER BY p.number`).bind(viewer.github_id).all<{ bounty_id: string; state: string; number: number }>()).results;
+  // The first merged solution of a bounty nobody accepted: the row says so.
+  const mergedNow = (id: string): number | undefined => pulls.find(pull => pull.bounty_id === id && pull.state === 'merged')?.number;
   // PF73: an accepted bounty is `accepted` in its stage's facts, whatever its pull requests say.
   const accepted = new Map((await env.DB.prepare('SELECT a.bounty_id, a.pull_number FROM acceptances a JOIN bounties b ON b.id = a.bounty_id WHERE b.poster_id = ?').bind(viewer.github_id).all<{ bounty_id: string; pull_number: number }>()).results.map(row => [row.bounty_id, { pull_number: row.pull_number }] as const));
   const inputs = new Map((await loadPayments(env.DB, 'b.poster_id = ?', viewer.github_id)).map(input => [input.id, input]));
@@ -316,40 +317,41 @@ async function bountiesOf(env: Env, viewer: Viewer, now: number) {
     const input = inputs.get(row.id);
     if (input === undefined) {
       const state = stateOf(row.issue_state, pulls.filter(pull => pull.bounty_id === row.id), accepted.get(row.id) ?? null);
-      return { ...base, stage: state === 'closed-none' ? 'closed' : state === 'solutions-waiting' ? 'solutions' : 'waiting' };
+      const merged = accepted.has(row.id) ? undefined : mergedNow(row.id);
+      return { ...base, stage: state === 'closed-none' ? 'closed' : state === 'solutions-waiting' ? 'solutions' : 'waiting', ...(merged === undefined || state === 'closed-none' ? {} : { merged_unaccepted: merged }) };
     }
     const payment = paymentOf(input);
     const charge = payment.charge !== null && payment.charge.state !== 'looked' ? payment.charge : null;
-    if (payment.state === 'owed' || payment.state === 'owner-decides') {
-      const note = (charge?.state === 'refunded' ? null : charge?.words) ?? (payment.state === 'owner-decides' ? 'More than one solution was merged. You choose whom to pay.' : null);
-      return { ...base, stage: 'due', merged: payment.owed!.to, merged_one_of: payment.owed!.to === null ? (payment.owed as { to_one_of?: readonly string[] }).to_one_of ?? [] : undefined, note, card_failed: charge !== null && CARD_FAILED.has(charge.state) };
+    if (payment.state === 'owed') {
+      const note = (charge?.state === 'refunded' ? null : charge?.words) ?? null;
+      return { ...base, stage: 'due', merged: payment.owed!.to, note, card_failed: charge !== null && CARD_FAILED.has(charge.state) };
     }
     if (payment.state === 'recorded' || payment.state === 'confirmed') {
       return { ...base, stage: 'paid', merged: payment.owed!.to, paid_by: paidBy(payment.recorded_paid!.source, input.charge?.origin), note: null };
     }
     const settled = endedOf(payment.state);
     if (settled !== null) return { ...base, stage: 'paid', merged: payment.owed!.to, settled, note: null };
-    if (payment.state === 'no-reward') return { ...base, stage: 'paid', merged: landedOf(input)[0]?.author ?? null, paid_by: null, note: 'No reward was stated.' };
-    if ('by_hand' in payment) return { ...base, stage: 'solutions', by_hand: payment.by_hand!.number };
-    // What the board says of a merge that owes nobody yet, or nobody at all.
-    const merged = input.pulls.some(pull => pull.state === 'merged');
-    return { ...base, stage: 'solutions', note: merged && 'note' in payment ? payment.note : null };
+    const solver = landedOf(input)[0]?.author;
+    if (payment.state === 'no-reward' && solver !== undefined) return { ...base, stage: 'paid', merged: solver, paid_by: null, note: 'No reward was stated.' };
+    const merged = mergedNow(row.id);
+    if (merged !== undefined) return { ...base, stage: 'solutions', merged_unaccepted: merged };
+    return { ...base, stage: 'solutions', note: null };
   });
   // Each due payment says what it waits for: four reads for all of them together (dueNeeds).
   const needs = await dueNeeds(env, list.filter(row => row.stage === 'due').map(row => row.id), now);
   return { list: list.map(row => row.stage === 'due' && needs.has(row.id) ? { ...row, ...needs.get(row.id)! } : row), more: read.length > OWN_MAX };
 }
 
-type SolutionRow = { id: string; title: string; repository: string; issue_number: number; amount: number; poster: string; number: number; state: string; pushed: number | null; opened_at: string; merged_at: string | null };
+type SolutionRow = { id: string; title: string; repository: string; issue_number: number; amount: number; poster: string; number: number; state: string; opened_at: string; merged_at: string | null };
 
 /**
  * PF31c: every bounty this person opened a pull request on (GitHub's author id), their latest pull request each, newest
- * first, in the stage its facts put it: progress (open), due (merged, owed to them), paid (a payment recorded to them), or
- * closed (not merged, or another solution was the one merged or paid). Never their own bounty; listed repositories only,
+ * first, in the stage its facts put it: progress (open, or merged and not accepted), due (accepted, owed to them), paid (a
+ * payment recorded to them), or closed (closed unmerged, or another solution was the one accepted or paid). Never their own bounty; listed repositories only,
  * gone-private at render, as the owner's list. The stage is decided here and nowhere else.
  */
 async function solutionsOf(env: Env, viewer: Viewer, now: number) {
-  const read = (await env.DB.prepare(`SELECT b.id, b.title, b.repository, b.issue_number, b.amount, b.poster, p.number, p.state, p.pushed, p.opened_at, p.merged_at
+  const read = (await env.DB.prepare(`SELECT b.id, b.title, b.repository, b.issue_number, b.amount, b.poster, p.number, p.state, p.opened_at, p.merged_at
     ${FROM_LISTED} JOIN pull_requests p ON p.bounty_id = b.id
     WHERE p.author_id = ? AND (b.poster_id IS NULL OR b.poster_id != ?) AND p.number = (SELECT MAX(p.number) FROM pull_requests p WHERE p.bounty_id = b.id AND p.author_id = ? AND ${SOLUTION})
     ORDER BY p.opened_at DESC, b.id LIMIT ?`).bind(viewer.github_id, viewer.github_id, viewer.github_id, OWN_MAX + 1).all<SolutionRow>()).results;
@@ -366,8 +368,8 @@ async function solutionsOf(env: Env, viewer: Viewer, now: number) {
     const row = hidden[index]!;
     const payment = input === undefined ? null : paymentOf(input);
     if (input === undefined || payment === null || payment.owed === null || !(OWING.has(payment.state))) return [];
-    if (!same(payment.owed.to, viewer.login) && !(payment.owed.to === null && ((payment.owed as { to_one_of?: readonly string[] }).to_one_of ?? []).some(to => same(to, viewer.login)))) return [];
-    return [{ id: row.id, title: GONE_TITLE, repository: '', issue_number: 0, pull_number: owedPull(input), gone: owedPull(input), created_at: row.opened_at, reward: row.amount, from: row.poster, pr_merged: true, stage: 'due' as const, since: payment.owed.since, one_of: payment.owed.to === null }];
+    if (!same(payment.owed.to, viewer.login)) return [];
+    return [{ id: row.id, title: GONE_TITLE, repository: '', issue_number: 0, pull_number: owedPull(input), gone: owedPull(input), created_at: row.opened_at, reward: row.amount, from: row.poster, pr_merged: true, stage: 'due' as const, since: payment.owed.since }];
   });
   const ids = rows.map(row => row.id);
   const inputs = new Map(ids.length === 0 ? [] : (await loadPayments(env.DB, `b.id IN (${ids.map(() => '?').join(', ')})`, ...ids)).map(input => [input.id, input]));
@@ -377,21 +379,21 @@ async function solutionsOf(env: Env, viewer: Viewer, now: number) {
     const payment = input === undefined ? null : paymentOf(input);
     const mine = (login: string | null | undefined) => same(login ?? null, viewer.login);
     if (payment !== null && payment.owed !== null) {
-      const owedToMe = mine(payment.owed.to) || (payment.owed.to === null && ((payment.owed as { to_one_of?: readonly string[] }).to_one_of ?? []).some(mine));
       const settled = endedOf(payment.state);
       if (settled !== null && mine(payment.owed.to)) return { ...base, stage: 'paid', settled };
       if (payment.recorded_paid !== null || settled !== null) {
         if (!mine(payment.owed.to)) return { ...base, stage: 'closed', note: 'Another solution was paid.' };
         return { ...base, stage: 'paid', paid_by: paidBy(payment.recorded_paid!.source, input?.charge?.origin), paid_at: payment.recorded_paid!.at };
       }
-      if (owedToMe) return { ...base, stage: 'due', since: payment.owed.since, one_of: payment.owed.to === null };
-      return { ...base, stage: 'closed', note: 'Another solution was merged.' };
+      if (mine(payment.owed.to)) return { ...base, stage: 'due', since: payment.owed.since };
+      return { ...base, stage: 'closed', note: 'Another solution was accepted.' };
     }
     if (row.state === 'open') return { ...base, stage: 'progress' };
-    if (row.state === 'merged' && row.pushed === 1) return { ...base, stage: 'progress', note: `Waiting for ${row.poster} to accept it.` };
-    if (row.state === 'merged') return row.amount === 0
-      ? { ...base, stage: 'paid', paid_by: null, note: 'No reward was stated.' }
-      : { ...base, stage: 'progress', note: payment !== null && 'note' in payment ? payment.note : null };
+    if (row.state === 'merged') {
+      const accepted = input === undefined ? undefined : landedOf(input)[0]?.author;
+      if (row.amount !== 0 || accepted === undefined) return { ...base, stage: 'progress', note: `Waiting for ${row.poster} to accept it.` };
+      return mine(accepted) ? { ...base, stage: 'paid', paid_by: null, note: 'No reward was stated.' } : { ...base, stage: 'closed', note: 'Another solution was accepted.' };
+    }
     return { ...base, stage: 'closed', note: null };
   });
   // A due payment says only whether it goes by itself ("coming"): the owner's card's facts and settings never reach the solver.
@@ -422,13 +424,13 @@ const isPoster = async (env: Env, id: string, viewer: Viewer): Promise<boolean> 
   (await env.DB.prepare('SELECT poster_id FROM bounties WHERE id = ?').bind(id).first<{ poster_id: number | null }>())?.poster_id === viewer.github_id;
 
 /** What the poster may click, across the providers. A note only when no click is offered. */
-async function offers(env: Env, id: string, viewer: Viewer, chosen?: string) {
-  const stripeOffer = await payOffer(env, id, viewer.github_id, chosen);
-  const { can_pay_paypal, note } = await paypalOffer(env, id, viewer.github_id, chosen);
+async function offers(env: Env, id: string, viewer: Viewer) {
+  const stripeOffer = await payOffer(env, id, viewer.github_id);
+  const { can_pay_paypal, note } = await paypalOffer(env, id, viewer.github_id);
   return { can_pay: stripeOffer.can_pay, can_pay_paypal, pay_note: stripeOffer.can_pay || can_pay_paypal ? null : [stripeOffer.pay_note, note].filter(Boolean).join(' ') || null };
 }
 
-/** The public payment facts, and every merged author's methods as this viewer may see them. */
+/** The public payment facts, and the solver's methods as this viewer may see them. */
 async function payeeReady(env: Env, githubId: number): Promise<boolean> {
   const stripe = await env.DB.prepare('SELECT ready FROM stripe_accounts WHERE github_id = ?').bind(githubId).first<{ ready: number }>();
   if (stripe?.ready === 1) return true;
@@ -448,24 +450,15 @@ async function paymentView(env: Env, id: string, viewer: Viewer | null, now: num
   const role = roleOf(facts, viewer);
   const payee = payeeOf(facts);
   const payeeNumber = payeePull(facts)?.number ?? null;
-  // A bounty that names nobody yet is paid by hand only once one solution is accepted: the owner gets the command for each.
-  const heads = role === 'owner' && payee === null && facts.record === null
-    ? (await env.DB.prepare('SELECT number, head_sha FROM pull_requests WHERE bounty_id = ?').bind(id).all<{ number: number; head_sha: string | null }>()).results : [];
-  const acceptFirst = (number: number) => {
-    const head = heads.find(pull => pull.number === number)?.head_sha;
-    return head == null ? {} : { accept: `omakase-box accept ${id} ${number} ${head.slice(0, 12)}` };
-  };
-  const payees = facts.amount > 0 ? await Promise.all(facts.merged.map(async ({ author, number }) => {
+  const payees = facts.amount > 0 ? await Promise.all(facts.solvers.map(async ({ author, number }) => {
     const all = await methodsOfLogin(env, author);
     const methods = (number === payeeNumber && ownerOnlyAllowed(facts, viewer) ? all : publicOnly(all)).map(shown);
     // Once a payment is recorded, asking how to be paid is no longer the next step (PF19).
-    // PF32: when nobody is named yet, each candidate carries their own one-click offers, so the window shows every way.
-    const own = role === 'owner' && payee === null && facts.record === null ? await offers(env, id, viewer!, author) : null;
-    const state = input.pulls.find(pull => pull.number === number)?.state ?? 'merged';
-    return { login: author, number, state, url: input.repository === '' ? null : `https://github.com/${input.repository}/pull/${number}`, methods, next: methods.length === 0 && facts.record === null ? ask(author, number) : null, ...acceptFirst(number), ...(own === null ? {} : { can_pay: own.can_pay, can_pay_paypal: own.can_pay_paypal }) };
+    const state = input.pulls.find(pull => pull.number === number)?.state;
+    return { login: author, number, state, url: input.repository === '' ? null : `https://github.com/${input.repository}/pull/${number}`, methods, next: methods.length === 0 && facts.record === null ? ask(author, number) : null };
   })) : [];
   // What a due payment waits for (Your page and this page read the same function). While automatic payment is charging it, nothing here offers a payment.
-  const needs = role === 'owner' && facts.amount > 0 && ['owed', 'owner-decides'].includes(paymentOf(input).state) ? (await dueNeeds(env, [id], now)).get(id) ?? null : null;
+  const needs = role === 'owner' && facts.amount > 0 && paymentOf(input).state === 'owed' ? (await dueNeeds(env, [id], now)).get(id) ?? null : null;
   const onWay = needs?.need === 'coming';
   const onMerge = input.charge?.origin === 'merge';
   // Sent only to the solver themself: whether they can receive a payment now (Stripe ready, or PayPal connected).
@@ -513,7 +506,6 @@ async function answerReceipt(request: Request, env: Env, id: string, viewer: Vie
   const at = new Date(now).toISOString();
   if (facts.record === null) {
     if (says !== 'received') return json(409, { error: 'No payment is recorded on this bounty. Nothing to answer. Next: nothing to do until the owner records one.' });
-    if (facts.merged.length !== 1) return json(409, { error: 'More than one solution is owed, so the owner chooses who is paid. Nothing changed.' });
     // A page that can still be paid is closed first, at either provider. One that is held answers below.
     try {
       if (await freePage(env, id, now) === 'paid') return paymentView(env, id, viewer, now);
@@ -899,9 +891,8 @@ export async function accountResponse(request: Request, env: Env, url: URL, now:
         if (payment[2] === 'pay' && paypalOn(env) && await finishOrder(env, id, now) === 'paid') return json(200, { paid: true });
         const body = await readBody(request);
         if ('refused' in body) return body.refused;
-        const { to, reward } = (body.value ?? {}) as { to?: unknown; reward?: unknown };
-        const chosen = typeof to === 'string' && LOGIN.test(to) ? to : undefined;
-        const page = payment[2] === 'pay-paypal' ? await openPayPalPage(env, id, url.origin, now, chosen, reward) : payment[2] === 'pay' ? await openPayPage(env, id, url.origin, now, chosen, reward) : await authenticationPage(env, id, url.origin, now);
+        const { reward } = (body.value ?? {}) as { reward?: unknown };
+        const page = payment[2] === 'pay-paypal' ? await openPayPalPage(env, id, url.origin, now, reward) : payment[2] === 'pay' ? await openPayPage(env, id, url.origin, now, reward) : await authenticationPage(env, id, url.origin, now);
         return 'error' in page ? json(409, page) : json(200, page);
       } catch (error) {
         if (error instanceof StripeUnavailable || error instanceof PayPalUnavailable) return json(503, { error: `${redact(error.message)}. Nothing was charged. Next: try again.` });

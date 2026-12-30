@@ -10,9 +10,9 @@ const sum = rows => rows.reduce((total, row) => total + row.reward, 0);
 // The window's own shape: its amount is the reward.
 const windowRow = row => ({ id: row.id, from: row.from, title: row.title, amount: row.reward });
 
-/** The payments that belong on the card: owed to this person, one payment (not a choice between several solvers). */
+/** The payments that belong on the card: owed to this person. */
 export function cardRows(list) {
-  return (list ?? []).filter(row => row.stage === 'due' && !row.one_of);
+  return (list ?? []).filter(row => row.stage === 'due');
 }
 
 /** The poster whose oldest payment is oldest comes first; within a poster, the oldest payment first. */

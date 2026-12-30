@@ -3,7 +3,6 @@
 // next refresh.
 import { RepositoryUnanswered } from './github.js';
 import { MINIMUM_REWARD_USD, readFormat } from '../../box-bounty/format.js';
-import { mergedByGitHub } from '../../box-bounty/decisions.js';
 import { readPaymentComments } from './payment-comment.js';
 import { BudgetSpent, type Env, GitHub, GitHubUnavailable, isPublicRepository } from './github.js';
 import { defaultMaximum } from './automatic.js';
@@ -388,7 +387,7 @@ async function search(env: Env, github: GitHub, now: number, short: boolean, sto
 }
 
 /** The fields a list of pull requests is read for: what is held between runs of a list of several pages. */
-const PULL_FIELDS = ['number', 'state', 'created_at', 'merged_at', 'draft', 'merge_commit_sha', 'repository_url'] as const;
+const PULL_FIELDS = ['number', 'state', 'created_at', 'merged_at', 'draft', 'repository_url'] as const;
 function trimmed(pull: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = Object.fromEntries(PULL_FIELDS.flatMap(name => name in pull ? [[name, pull[name]]] : []));
   if (record(pull['user'])) out['user'] = { login: pull['user']['login'], id: pull['user']['id'] };
@@ -431,14 +430,11 @@ export async function readPullRequests(env: Env, github: GitHub, id: string, rep
     const merged = typeof pull['merged_at'] === 'string' ? pull['merged_at'] : null;
     const head = record(pull['head']) && typeof pull['head']['sha'] === 'string' && /^[a-f\d]{40}$/.test(pull['head']['sha']) ? pull['head']['sha'] : null;
     const authorId = pull['user']['id'];
-    // In the same list. Marked merged counts only with a readable merge commit that is not the head (merge-counts.ts).
-    const mergeCommit = typeof pull['merge_commit_sha'] === 'string' && /^[a-f\d]{40}$/.test(pull['merge_commit_sha']) ? pull['merge_commit_sha'] : null;
-    const pushed = merged === null ? null : mergedByGitHub(merged, mergeCommit, head) ? 0 : 1;
     // A draft is not a solution yet: it is kept under its own state, so no list shows it.
     const state = merged !== null ? 'merged' : pull['state'] === 'closed' ? 'closed' : pull['draft'] === true ? 'draft' : 'open';
-    writes.push(env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, head_sha, pushed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT (bounty_id, number) DO UPDATE SET author = excluded.author, author_id = excluded.author_id, state = excluded.state, merged_at = excluded.merged_at, head_sha = excluded.head_sha, pushed = excluded.pushed`)
-      .bind(id, pull['number'] as number, author, Number.isSafeInteger(authorId) ? authorId as number : null, state, pull['created_at'], merged, head, pushed));
+    writes.push(env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, head_sha) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (bounty_id, number) DO UPDATE SET author = excluded.author, author_id = excluded.author_id, state = excluded.state, merged_at = excluded.merged_at, head_sha = excluded.head_sha`)
+      .bind(id, pull['number'] as number, author, Number.isSafeInteger(authorId) ? authorId as number : null, state, pull['created_at'], merged, head));
   }
   await runAll(env.DB, writes.length === 0 ? [] : [...writes, payLine(env.DB, env.now?.() ?? Date.now(), 'b.id = ?', [id])]);
   return true;

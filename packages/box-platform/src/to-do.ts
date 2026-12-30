@@ -2,13 +2,12 @@
 // time" and nothing else: no amount, no solver, no decision. Every check before a charge is made again when the line is looked
 // at, so a line too many does nothing. A line is written in the same batch as the fact that makes it due, and a pass once a
 // day adds any that is missing.
-import { countsSql } from './merge-counts.js';
 import { type Db, metaStatement, ON_GITHUB, type Statement, UNSETTLED_WHERE } from './store.js';
 
 export const MINUTE_MS = 60000;
 export const HOUR_MS = 3600000;
 export const DAY_MS = 86400000;
-/** A bounty closed with nothing accepted or merged is read once a day for this long after it closed. */
+/** A bounty closed with nothing accepted is read once a day for this long after it closed. */
 const CLOSED_WATCH_MS = 30 * DAY_MS;
 /** How long a paid PayPal capture is read again for a refund. Our choice: after this the record stays as it stands. */
 export const WATCH_MS = 180 * DAY_MS;
@@ -25,8 +24,7 @@ export const OWNER_SETUP = `LEFT JOIN automatic_payment auto ON auto.github_id =
 /** The conditions of a due charge that do not depend on the charge row: the run and the owner's Your page both use them, so they are never copied. Joins: bounties b, OWNER_SETUP (auto, s). */
 export const DUE_CONDITIONS = `${ON_GITHUB} AND b.amount > 0 AND s.payment_method IS NOT NULL AND auto.on_at IS NOT NULL
     AND NOT EXISTS (SELECT 1 FROM meta WHERE key = 'merge_payment_off/' || b.id)
-    AND (EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND ${countsSql('p')} AND julianday(p.merged_at) >= julianday(${DEPLOYED_AT}))
-      OR EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id AND julianday(a.accepted_at) >= julianday(${DEPLOYED_AT})))`;
+    AND EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id AND julianday(a.accepted_at) >= julianday(${DEPLOYED_AT}))`;
 /** The charge rows, as `c`, the run may look at. */
 export const DUE_STATES = `(c.state IS NULL OR c.state NOT IN ('paid', 'refunded', 'disputed', 'owner-must-authenticate', 'owner-paying', 'solver-not-ready', 'solver-disconnected'))
     AND NOT (c.state = 'charging' AND c.provider IS 'paypal')`;
@@ -45,13 +43,13 @@ export const payLine = (db: Db, at: number, where: string, values: readonly (str
 // ---- read ---------------------------------------------------------------------
 
 const UNSETTLED = UNSETTLED_WHERE.join(' AND ');
-const SOLVED = `(EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id) OR EXISTS (SELECT 1 FROM pull_requests m WHERE m.bounty_id = b.id AND ${countsSql('m')}))`;
+const SOLVED = `EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id)`;
 /**
  * A bounty `b` read every minute: open, nothing accepted, not settled. Merging a pull request does not change the issue on
  * GitHub, so search does not say when to read one of these.
  */
 export const LIVE = `(b.issue_state = 'open' AND NOT EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id) AND ${UNSETTLED})`;
-/** How long after a read the next one is due: a minute while live, an hour once accepted or merged, else a day. */
+/** How long after a read the next one is due: a minute while live, an hour once accepted, else a day. */
 const PACE = `CASE WHEN ${LIVE} THEN ${MINUTE_MS} WHEN ${SOLVED} THEN ${HOUR_MS} ELSE ${DAY_MS} END`;
 /** Whether `b` is read at a pace at all. Takes one value: the time 30 days ago, as ISO. A settled bounty is not. */
 const WATCHED = `(${ON_GITHUB} AND ${UNSETTLED} AND (b.issue_state = 'open' OR ${SOLVED} OR b.closed_at IS NULL OR julianday(b.closed_at) >= julianday(?)))`;
