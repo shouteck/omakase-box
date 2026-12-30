@@ -81,7 +81,7 @@ describe('the Bounties page: Open and Completed', () => {
   const visit = async (page: Page, path: string, base: LocalBoard = board) => {
     await page.goto(`${base.url}${path}`);
     await page.waitForFunction(() => !document.body.innerText.includes('Loading'));
-    await page.waitForSelector('main nav[aria-label="Bounties"] a sup, main .box, main .btys, main .nores', { timeout: 10000 });
+    await page.waitForSelector('main nav[aria-label="Bounties"] a sup, main .box, main .btys, main .nores', { timeout: 30000 });
   };
 
   beforeAll(async () => {

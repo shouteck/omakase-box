@@ -56,7 +56,10 @@ describe('the pay window', () => {
   const rowWords = async ({ pay }: Opened) => (await pay.locator('.rw1').allInnerTexts()).map(text => text.replace(/\s+/g, ' ').trim());
   const foot = async ({ pay }: Opened) => (await pay.locator('.ft').count()) === 0 ? null : (await pay.locator('.ft').innerText()).replace(/\s+/g, ' ').trim();
   const head = async ({ pay }: Opened) => (await pay.locator('.hd').innerText()).replace(/\s+/g, ' ').trim();
-  const names = ({ pay }: Opened) => pay.getByRole('tab').evaluateAll(tabs => tabs.map(tab => tab.getAttribute('aria-label')));
+  const names = async ({ page, pay }: Opened) => {
+    await page.waitForSelector('[data-pay-window] [role=tab]');
+    return pay.getByRole('tab').evaluateAll(tabs => tabs.map(tab => tab.getAttribute('aria-label')));
+  };
   const ready = async (opened: Opened) => { await expect.poll(() => opened.pay.locator('.rw1').count()).toBeGreaterThan(0); };
   const tab = (opened: Opened, name: string) => opened.pay.getByRole('tab', { name, exact: true }).click();
   const never = async ({ pay }: Opened) => expect(await pay.innerText()).not.toMatch(/one click|by hand/i);

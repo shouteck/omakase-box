@@ -80,6 +80,7 @@ describe('the pages', () => {
   it('the front page\'s sections are never blank before they are scrolled to: a full-page capture and a print show them', async () => {
     const { page, close } = await fresh();
     await page.goto(`${board.url}/`);
+    await page.waitForSelector('.rv', { state: 'attached' });
     const shown = () => page.evaluate(() => [...document.querySelectorAll('.rv')].map(el => getComputedStyle(el).opacity));
     const arriving = await shown();
     expect(arriving.length).toBeGreaterThan(0);
@@ -194,7 +195,10 @@ describe('the pages', () => {
     await page.waitForSelector('[data-stage-tab]');
     const stages = await page.locator('[data-stage-tab]').allInnerTexts();
     expect(stages.map(text => text.replace(/\s+/g, ' ').trim())).toEqual(['Waiting $90 3 bounties', 'Solutions in $90 2 bounties', 'Payment due $45 1 bounty', 'Paid $45 1 bounty']);
-    const shown = async () => page.locator('[data-bounty]').evaluateAll(rows => rows.map(row => `${(row as HTMLElement).dataset['stage']} ${(row.querySelector('.b') as HTMLElement).innerText}`));
+    const shown = async () => {
+      await page.waitForSelector('[data-bounty]');
+      return page.locator('[data-bounty]').evaluateAll(rows => rows.map(row => `${(row as HTMLElement).dataset['stage']} ${(row.querySelector('.b') as HTMLElement).innerText}`));
+    };
     await page.click('[data-stage-tab="paid"]');
     expect(await shown()).toEqual(['paid Totals round the wrong way']);
     expect(await page.locator(`[data-bounty="${STATE_IDS.merged}"] .meta`).innerText()).toMatch(/Solved by example-quill[\s\S]*Paid by hand/);
@@ -308,6 +312,8 @@ describe('the pages', () => {
   it('keyboard: skip link first, then the site name; a visible focus ring', async () => {
     const { page, close } = await fresh();
     await visit(page, '/board/');
+    // The skip link is visually hidden until it takes focus, so it is waited for as attached.
+    await page.waitForSelector('a[href="#main"]', { state: 'attached' });
     await page.keyboard.press('Tab');
     expect(await page.evaluate(() => document.activeElement?.textContent)).toBe('Skip to content');
     await page.keyboard.press('Tab');
@@ -350,6 +356,8 @@ describe('the pages', () => {
       for (const path of ['/', '/start/', '/board/', `/b/${STATE_IDS.waiting}/`]) {
         await visit(page, path);
         // Before the list or the bounty is drawn, the page has only its header or nothing: wait for what only the drawn page has.
+        if (path === '/') await page.waitForSelector('main .hero .sub');
+        if (path === '/start/') await page.waitForSelector('main .guide');
         if (path === '/board/') await page.waitForSelector('main a.bty');
         if (path.startsWith('/b/')) await page.waitForSelector('main button:has-text("Copy prompt")');
         const pairs = await page.evaluate(() => {
@@ -740,6 +748,8 @@ describe('PF41: the empty board says what will be here and how one gets here', (
       const { page, close } = await startContext({ width, reduce: true });
       try {
         await page.goto(`${board.url}/`, { waitUntil: 'networkidle' });
+        await page.waitForSelector('.hero .sub');
+        await page.waitForSelector('.home a');
         const hits = await page.evaluate(() => {
           // The painting is pointer-events:none, which elementFromPoint skips; switch it on so the test sees what paints on top.
           const painting = document.querySelector<HTMLElement>('.home .aur');

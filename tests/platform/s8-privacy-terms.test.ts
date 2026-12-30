@@ -42,7 +42,10 @@ describe('Privacy and Terms: the sections fold', () => {
     await page.goto(`${board.url}${path}`);
     await page.waitForSelector('main .doc details summary h2', { timeout: 10000 });
   };
-  const openStates = (page: Page) => page.locator('main .doc details').evaluateAll(list => list.map(node => (node as HTMLDetailsElement).open));
+  const openStates = async (page: Page) => {
+    await page.waitForSelector('main .doc details', { state: 'attached' });
+    return page.locator('main .doc details').evaluateAll(list => list.map(node => (node as HTMLDetailsElement).open));
+  };
 
   beforeAll(async () => {
     const built = spawnSync(process.execPath, [join(PACKAGE, 'node_modules/next/dist/bin/next'), 'build'], { cwd: PACKAGE, encoding: 'utf8', env: { ...process.env, NEXT_TELEMETRY_DISABLED: '1' } });
@@ -137,6 +140,7 @@ describe('Privacy and Terms: the sections fold', () => {
     try {
       await visit(page, '/privacy/');
       await page.emulateMedia({ media: 'print' });
+      await page.waitForSelector('main .doc details ul', { state: 'attached' });
       const heights = await page.locator('main .doc details ul').evaluateAll(list => list.map(node => (node as HTMLElement).getBoundingClientRect().height));
       expect(heights.length).toBe(6);
       expect(heights.every(height => height > 0)).toBe(true);
@@ -147,6 +151,7 @@ describe('Privacy and Terms: the sections fold', () => {
     const { page, close } = await fresh();
     try {
       await visit(page, '/terms/');
+      await page.waitForSelector('main .doc', { state: 'attached' });
       const lastChild = await page.locator('main .doc').evaluate(node => node.lastElementChild?.tagName.toLowerCase() ?? '');
       expect(lastChild).not.toBe('details');
       const insideDetails = await page.locator('main .doc details').evaluateAll(list => list.some(node => (node.textContent ?? '').includes('Questions?')));
