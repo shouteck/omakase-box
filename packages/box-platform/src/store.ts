@@ -1,6 +1,11 @@
 // The part of D1 the board uses. The local shim (local-db.ts) implements the same
 // shape on node:sqlite, so the same SQL runs in both places.
 
+import { ON_GITHUB, SOLVER_SAID } from './conditions.js';
+import { pictureLine } from './to-do.js';
+
+export { ON_GITHUB, SOLVER_SAID, UNSETTLED_WHERE } from './conditions.js';
+
 export interface Statement {
   bind(...values: readonly (string | number | null)[]): Statement;
   all<T>(): Promise<{ readonly results: readonly T[] }>;
@@ -46,11 +51,6 @@ export async function log(db: Db, at: number, reason: string, issue: string | nu
 export const SOLUTION = `(p.state != 'draft' OR EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = p.bounty_id AND a.pull_number = p.number))`;
 /** A pull request row, as `p` of bounty `b`, is a merged solution: merged on GitHub and not the poster's own. */
 export const MERGED_SOLUTION = `(p.state = 'merged' AND NOT (COALESCE(p.author_id = b.poster_id, 0) OR p.author = b.poster COLLATE NOCASE))`;
-/** A paid_clicks row is a record of payment only when the solver wrote it about themself ("I got paid") and has not withdrawn it. */
-export const SOLVER_SAID = (row = 'paid_clicks'): string => `${row}.withdrawn = 0 AND ${row}.by_login = ${row}.to_login COLLATE NOCASE`;
-/** Not settled: no provider has the payment, and the solver has not said they got paid. `b` is a row of bounties. */
-export const UNSETTLED_WHERE = [`NOT EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = b.id AND c.state IN ('paid', 'disputed'))`,
-  `NOT EXISTS (SELECT 1 FROM paid_clicks k WHERE k.bounty_id = b.id AND ${SOLVER_SAID('k')})`];
 
 /**
  * Taking bounties off the board. Records of money outlive them: charges, paid_clicks and receipts, kept by bounty id and
@@ -58,8 +58,6 @@ export const UNSETTLED_WHERE = [`NOT EXISTS (SELECT 1 FROM charges c WHERE c.bou
  * (PF71): it holds only a pull request number and a commit, and its comments are never read again, so a returning bounty is
  * still owed the solution the owner accepted.
  */
-/** A bounty kept only for what is owed (PF74): its issue or repository can no longer be read. Every public read has this. */
-export const ON_GITHUB = 'b.gone_at IS NULL';
 export const isGone = async (db: Db, id: string): Promise<boolean> =>
   await db.prepare('SELECT 1 AS yes FROM bounties WHERE id = ? AND gone_at IS NOT NULL').bind(id).first() !== null;
 /** The title such a bounty has on the two people's own pages: nothing copied from GitHub is left to show. */
@@ -88,18 +86,20 @@ const heldPages = (db: Db, where: string, value: string): Statement =>
  */
 const hidden = (db: Db, where: string, value: string, now: number): Statement[] => [
   heldPages(db, `id IN (SELECT b.id FROM bounties b WHERE ${where} AND ${OWED})`, value),
+  pictureLine(db, now, `${where} AND ${OWED}`, [value]),
   // A bounty kept hidden is neither read nor paid by the run. A refund of what was paid is still looked for.
-  db.prepare(`DELETE FROM to_do WHERE what != 'refund' AND bounty_id IN (SELECT b.id FROM bounties b WHERE ${where} AND ${OWED})`).bind(value),
+  db.prepare(`DELETE FROM to_do WHERE what NOT IN ('picture', 'refund') AND bounty_id IN (SELECT b.id FROM bounties b WHERE ${where} AND ${OWED})`).bind(value),
   db.prepare(`UPDATE bounties AS b SET gone_at = ?, title = '', task = '', repository = '', issue_number = 0, work_commit = '', issue_state = 'closed', closed_at = NULL WHERE ${where} AND b.gone_at IS NULL AND ${OWED}`).bind(new Date(now).toISOString(), value),
   db.prepare(`DELETE FROM pull_requests WHERE bounty_id IN (SELECT id FROM bounties WHERE gone_at IS NOT NULL) AND state != 'merged'
     AND NOT EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = pull_requests.bounty_id AND a.pull_number = pull_requests.number)`),
   db.prepare(`UPDATE pull_requests SET head_sha = NULL WHERE bounty_id IN (SELECT id FROM bounties WHERE gone_at IS NOT NULL)`)
 ];
 
-const removal = (db: Db, where: string, value: string): Statement[] => [
+const removal = (db: Db, where: string, value: string, now: number): Statement[] => [
   heldPages(db, where, value),
+  pictureLine(db, now, where, [value]),
   db.prepare(`DELETE FROM pull_requests WHERE bounty_id IN (SELECT id FROM bounties WHERE ${where})`).bind(value),
-  db.prepare(`DELETE FROM to_do WHERE what != 'refund' AND bounty_id IN (SELECT id FROM bounties WHERE ${where})`).bind(value),
+  db.prepare(`DELETE FROM to_do WHERE what NOT IN ('picture', 'refund') AND bounty_id IN (SELECT id FROM bounties WHERE ${where})`).bind(value),
   db.prepare(`DELETE FROM bounties WHERE ${where}`).bind(value)
 ];
 
@@ -151,7 +151,7 @@ export async function purgeRepository(db: Db, name: string, now = Date.now()): P
     db.prepare('DELETE FROM meta WHERE key > ? AND key < ?').bind(aboveFrom, aboveTo),
     ...await claimStatements(db, 'repository = ?', name),
     ...hidden(db, 'b.repository = ?', name, now),
-    ...removal(db, 'repository = ?', name),
+    ...removal(db, 'repository = ?', name, now),
     db.prepare('DELETE FROM repositories WHERE name = ?').bind(name)
   ]);
 }
@@ -174,7 +174,7 @@ export async function removeBounty(db: Db, id: string, seen: 'readable' | 'gone'
   await db.batch([
     db.prepare(`INSERT OR IGNORE INTO meta (key, value) SELECT 'reward_promise/' || LOWER(repository) || '/' || id, CAST(amount AS TEXT) FROM bounties WHERE id = ? AND gone_at IS NULL`).bind(id),
     ...await claimStatements(db, 'id = ?', id),
-    ...removal(db, 'id = ?', id)
+    ...removal(db, 'id = ?', id, now)
   ]);
   return true;
 }

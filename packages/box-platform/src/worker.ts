@@ -4,6 +4,7 @@ import { handle } from './api.js';
 import { settleCharges } from './charge.js';
 import { freePages } from './free-page.js';
 import { settlePayPal } from './paypal-pay.js';
+import { makePictures } from './picture.js';
 import type { Env } from './github.js';
 import { refresh } from './refresh.js';
 
@@ -20,5 +21,7 @@ export default {
     await settleCharges(env);
     await settlePayPal(env);
     await freePages(env);
+    // Last: a picture waits for everything else.
+    await makePictures(env);
   }
 };

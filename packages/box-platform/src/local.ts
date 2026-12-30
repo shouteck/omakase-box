@@ -9,9 +9,11 @@ import { localDb } from './local-db.js';
 import { settleCharges } from './charge.js';
 import { freePages } from './free-page.js';
 import { settlePayPal } from './paypal-pay.js';
+import { makePictures } from './picture.js';
 import { refresh } from './refresh.js';
 import { seedDemo, Standin } from '../standin/standin.js';
 import { replayReads } from '../standin/replay.js';
+import { StandinBucket } from '../standin/bucket.js';
 
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.woff2': 'font/woff2', '.woff': 'font/woff', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.png': 'image/png' };
 
@@ -65,7 +67,7 @@ export async function startLocal(options: { schema: string; out: string; port?: 
   }
   const testing = options.testing ?? true;
   const github = options.github === undefined ? { api, web: api } : { api: options.github.api, web: options.github.web };
-  const env: Env = { DB: db, GITHUB_API: github.api, GITHUB_WEB: github.web, GITHUB_OAUTH_CLIENT_ID: standin.oauthClientId, GITHUB_OAUTH_CLIENT_SECRET: standin.oauthClientSecret, ASSETS: assetsFrom(options.out), SAMPLE: options.github === undefined,
+  const env: Env = { DB: db, PICTURES: new StandinBucket(), GITHUB_API: github.api, GITHUB_WEB: github.web, GITHUB_OAUTH_CLIENT_ID: standin.oauthClientId, GITHUB_OAUTH_CLIENT_SECRET: standin.oauthClientSecret, ASSETS: assetsFrom(options.out), SAMPLE: options.github === undefined,
     // BT60: this board runs on invented data and is never deployed; its designed states include a bounty with no reward, so it keeps the testing allowance (the live board never has it: wrangler.toml, and a test).
     ...(testing ? { ALLOW_ZERO_FOR_TESTING: '1', DEFAULT_MAXIMUM_FOR_TESTING: '100000' } : {}),
     ...(options.github?.token === undefined ? {} : { GITHUB_TOKEN: options.github.token }),
@@ -104,7 +106,7 @@ export async function startLocal(options: { schema: string; out: string; port?: 
     url: `http://localhost:${address.port}`, standin, env,
     refresh: () => refresh(env),
     // What the Worker's run does after its read.
-    settle: async () => { await settleCharges(env); await settlePayPal(env); await freePages(env); },
+    settle: async () => { await settleCharges(env); await settlePayPal(env); await freePages(env); await makePictures(env); },
     stop: async () => {
       server.closeAllConnections();
       await new Promise(done => server.close(done));

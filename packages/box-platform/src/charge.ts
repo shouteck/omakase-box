@@ -10,7 +10,7 @@ import { notCounted, type AcceptedPull } from './payments.js';
 import { accountGone, errorCode, errorWords, isCardError, stripe, StripeUnavailable, stripeOn } from './stripe.js';
 import { getMeta, isGone, log, runAll, setMeta, SOLVER_SAID, type Statement } from './store.js';
 import { acceptedOf } from './accept.js';
-import { DUE_CONDITIONS, DUE_STATES, LOOK_AGAIN_MS, payLine } from './to-do.js';
+import { DUE_CONDITIONS, DUE_STATES, LOOK_AGAIN_MS, payLine, pictureLine } from './to-do.js';
 
 export { DUE_CONDITIONS, LOOK_AGAIN_MS };
 
@@ -126,6 +126,7 @@ export async function recordRefund(env: Env, payment: string, provider: 'paypal'
     env.DB.prepare(`DELETE FROM receipts WHERE bounty_id IN (SELECT bounty_id FROM charges WHERE ${held})`).bind(payment, provider),
     env.DB.prepare(`INSERT INTO to_do (bounty_id, what, due_at) SELECT bounty_id, 'read', ?3 FROM charges WHERE ${held} AND EXISTS (SELECT 1 FROM bounties b WHERE b.id = charges.bounty_id AND b.gone_at IS NULL)
       ON CONFLICT (bounty_id, what) DO UPDATE SET due_at = excluded.due_at`).bind(payment, provider, now),
+    pictureLine(env.DB, now, `b.id IN (SELECT bounty_id FROM charges WHERE payment_intent = ? AND provider IS ? AND state IN ('paid', 'disputed'))`, [payment, provider]),
     env.DB.prepare(`UPDATE charges SET state = 'refunded', payment_intent = NULL, account_id = NULL, payment_method = NULL, at = ?3 WHERE ${held}`).bind(payment, provider, now)
   ]);
 }
@@ -142,7 +143,10 @@ async function settleStanding(env: Env, intent: string, account: string, now: nu
   if (await env.DB.prepare(`SELECT 1 AS yes FROM charges WHERE ${where}`).bind(intent, account).first() === null) return;
   const stands = await paymentStands(env, intent, account);
   if (stands === 'refunded') await recordRefund(env, intent, null, now);
-  else if (stands !== 'none') await env.DB.prepare(`UPDATE charges SET state = ?, at = ? WHERE ${where} AND state != ?`).bind(stands, now, intent, account, stands).run();
+  else if (stands !== 'none') await env.DB.batch([
+    pictureLine(env.DB, now, `b.id IN (SELECT bounty_id FROM charges WHERE ${where} AND state != ?)`, [intent, account, stands]),
+    env.DB.prepare(`UPDATE charges SET state = ?, at = ? WHERE ${where} AND state != ?`).bind(stands, now, intent, account, stands)
+  ]);
 }
 
 type Attempt = { state: ChargeState; payment_intent: string | null };
@@ -556,11 +560,14 @@ export async function chargeStripe(env: Env, id: string, amount: number, decisio
 async function saveCharge(env: Env, id: string, state: ChargeState, pull: Owed | null, account: string | null, card: string | null, intent: string | null, amount: number, now: number, claimAt: number | null = null): Promise<boolean> {
   const off = () => env.DB.prepare(`INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)`).bind(`merge_payment_off/${id}`, state).run();
   if (claimAt === null && TERMINAL_SOLVER.includes(state)) await off();
-  await env.DB.prepare(`INSERT INTO charges (bounty_id, state, pull_number, solver, account_id, amount, payment_method, payment_intent, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  const write = env.DB.prepare(`INSERT INTO charges (bounty_id, state, pull_number, solver, account_id, amount, payment_method, payment_intent, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (bounty_id) DO UPDATE SET state = excluded.state, pull_number = excluded.pull_number, solver = excluded.solver, account_id = excluded.account_id, amount = excluded.amount, payment_method = excluded.payment_method, payment_intent = excluded.payment_intent, at = excluded.at, provider = NULL
     WHERE charges.state NOT IN ('paid', 'disputed') AND (? IS NOT NULL OR charges.state NOT IN ('charging', 'owner-paying', 'owner-must-authenticate'))
       AND (?11 IS NULL OR (charges.state = 'charging' AND charges.at = ?11))`)
-    .bind(id, state, pull?.number ?? null, pull?.author ?? null, account, amount, card, intent, now, account, claimAt).run();
+    .bind(id, state, pull?.number ?? null, pull?.author ?? null, account, amount, card, intent, now, account, claimAt);
+  // Of the states this writes, these two change the picture; no row leaves them here.
+  if (state === 'paid' || state === 'disputed') await env.DB.batch([write, pictureLine(env.DB, now, 'b.id = ?', [id])]);
+  else await write.run();
   // Under a claim the write moves the row to this state at this time; a newer claim has a time of its own and keeps the row.
   const written = claimAt === null || await env.DB.prepare('SELECT 1 AS yes FROM charges WHERE bounty_id = ? AND state = ? AND at = ?').bind(id, state, now).first() !== null;
   if (written && claimAt !== null && TERMINAL_SOLVER.includes(state)) await off();
@@ -614,14 +621,20 @@ export async function applyEvent(env: Env, event: Event, now: number): Promise<v
   if (event.type === 'checkout.session.completed') {
     // From here on the row holds the payment's id, because a refund or a dispute names the payment and not the session.
     if (object['payment_status'] !== 'paid' || typeof object['id'] !== 'string' || typeof object['payment_intent'] !== 'string') return;
-    await db.prepare('UPDATE charges SET state = ?, payment_intent = ?, at = ? WHERE payment_intent = ? AND account_id = ?').bind('paid', object['payment_intent'], now, object['id'], account).run();
+    await db.batch([
+      pictureLine(db, now, 'b.id IN (SELECT bounty_id FROM charges WHERE payment_intent = ? AND account_id = ?)', [object['id'], account]),
+      db.prepare('UPDATE charges SET state = ?, payment_intent = ?, at = ? WHERE payment_intent = ? AND account_id = ?').bind('paid', object['payment_intent'], now, object['id'], account)
+    ]);
     await settleStanding(env, object['payment_intent'], account, now); // A refund may have come before the row knew this payment.
     return;
   }
   if (event.type === 'payment_intent.succeeded') {
     if (typeof object['id'] !== 'string') return;
     // An event can come twice: a repeat must not undo a refund or a dispute.
-    await db.prepare(`UPDATE charges SET state = 'paid', at = ? WHERE payment_intent = ? AND account_id = ? AND state NOT IN ('refunded', 'disputed')`).bind(now, object['id'], account).run();
+    await db.batch([
+      pictureLine(db, now, `b.id IN (SELECT bounty_id FROM charges WHERE payment_intent = ? AND account_id = ? AND state NOT IN ('paid', 'refunded', 'disputed'))`, [object['id'], account]),
+      db.prepare(`UPDATE charges SET state = 'paid', at = ? WHERE payment_intent = ? AND account_id = ? AND state NOT IN ('refunded', 'disputed')`).bind(now, object['id'], account)
+    ]);
     await settleStanding(env, object['id'], account, now);
     return;
   }
@@ -782,7 +795,12 @@ const isPaid = (session: Record<string, unknown>): boolean => session['status'] 
 /** Stripe says it was paid, so the board's row does. The same words as the webhook, for when that one is late. */
 async function recordPage(env: Env, id: string, session: Record<string, unknown>, now: number): Promise<void> {
   const intent = typeof session['payment_intent'] === 'string' ? session['payment_intent'] : null;
-  const row = await env.DB.prepare(`UPDATE charges SET state = 'paid', payment_intent = ?, at = ? WHERE bounty_id = ? AND state IN ('owner-paying', 'owner-must-authenticate') AND provider IS NULL RETURNING account_id`).bind(intent, now, id).first<{ account_id: string }>();
+  const open = `state IN ('owner-paying', 'owner-must-authenticate') AND provider IS NULL`;
+  const row = await env.DB.prepare(`SELECT account_id FROM charges WHERE bounty_id = ? AND ${open}`).bind(id).first<{ account_id: string }>();
+  if (row !== null) await env.DB.batch([
+    env.DB.prepare(`UPDATE charges SET state = 'paid', payment_intent = ?, at = ? WHERE bounty_id = ? AND ${open}`).bind(intent, now, id),
+    pictureLine(env.DB, now, 'b.id = ?', [id])
+  ]);
   // It may have been refunded already. No answer: the payment's own event brings it here again.
   if (row === null || intent === null) return;
   try { await settleStanding(env, intent, row.account_id, now); } catch (error) { if (!(error instanceof StripeUnavailable)) throw error; }
