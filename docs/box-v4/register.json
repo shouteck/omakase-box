@@ -201,6 +201,10 @@
    "surface",
    "exit-sites"
   ],
+  "packages/box-bounty/webhook.ts": [
+   "surface",
+   "exit-sites"
+  ],
   "packages/box-bounty/post.ts": [
    "surface",
    "exit-sites"
@@ -293,6 +297,7 @@
   "packages/box-platform/src/feed.ts": "not pinned",
   "packages/box-platform/src/free-page.ts": "not pinned",
   "packages/box-platform/src/github.ts": "not pinned",
+  "packages/box-platform/src/github-message.ts": "not pinned",
   "packages/box-platform/src/llms.ts": "not pinned",
   "packages/box-platform/src/needs.ts": "not pinned",
   "packages/box-platform/src/local-db.ts": "not pinned",

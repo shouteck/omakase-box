@@ -21,6 +21,7 @@ import { showPath } from './notice.js';
 import { notIncluded, planGitHub, type GitHubPlan } from './publish-plan.js';
 import { sendIssue } from './reconcile.js';
 import { listRecords, loadRecord, saveRecord, type BountyRecord } from './record.js';
+import { addWebhook, type Webhook } from './webhook.js';
 import { packageVersion } from '../box-cli/src/version.js';
 
 // BT72: the label stored on every new record (never published): the real package name and version, from the one place the
@@ -207,11 +208,12 @@ function publish(root: string, id: string): BountyRecord {
 }
 
 export type PostResult =
-  /** `website`: the line saying the website does not list it (yet); null when it does, or none is set. */
-  | { readonly outcome: 'posted' | 'finished'; readonly record: BountyRecord; readonly notIncluded: number; readonly website: string | null }
+  /** `website`: the line saying the website does not list it (yet); null when it does, or none is set. `webhook`: null when
+      no website with an https address is set. */
+  | { readonly outcome: 'posted' | 'finished'; readonly record: BountyRecord; readonly notIncluded: number; readonly website: string | null; readonly webhook: Webhook | null }
   | { readonly outcome: 'already-open'; readonly repository: string; readonly found: OpenBounty };
 
-type Unannounced = DistributiveOmit<PostResult, 'website'>;
+type Unannounced = DistributiveOmit<PostResult, 'website' | 'webhook'>;
 type DistributiveOmit<T, K extends string> = T extends unknown ? Omit<T, K> : never;
 
 // Two posts of one task on this computer run one after the other: the second waits for the first. The pause is uneven, so
@@ -259,6 +261,8 @@ export function postBounty(options: PostOptions): PostResult {
   if (result.outcome === 'already-open') return result;
   // Outside the task's turn: the website may take its time, and the post is complete without it.
   const { id, github } = result.record;
-  return { ...result, website: tellPosted(id, github.repository, github.issue!.number) };
+  const website = tellPosted(id, github.repository, github.issue!.number);
+  // After the website was told, so that it holds the repository when GitHub's first message arrives.
+  return { ...result, website, webhook: addWebhook(root, github.repository) };
 }
 

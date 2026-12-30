@@ -37,6 +37,7 @@ omakase-box close <id>
 - The solver sees only TASK.md and the code. Write everything they need in TASK.md.
 - The task can also be changed on GitHub: edit the issue above the line that says so.
 - `post` makes TASK.md and every commit on your current branch public, even commits you have not pushed yet. Uncommitted changes are not included.
+- If you are an admin of the project, `post` adds a webhook that tells Omakase Box about pull requests; `close` removes it with the last open bounty.
 - The highest reward you can post is the owner's maximum per bounty: $1 until they raise it at https://omakasebox.dev/me/.
 - Only accepting makes the owner owe the reward, and it is final. Merging does not accept.
 - Nothing notifies you of new solutions. `omakase-box status` shows them.
