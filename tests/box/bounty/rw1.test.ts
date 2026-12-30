@@ -3,7 +3,8 @@
 // `reward_changed` mark that an earlier version left. Against the stand-in GitHub, and the website's own answer for each
 // state of payment (website-answer.ts) served by the stand-in website.
 import { setBoardAddress } from './test-env.js';
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import childProcess, { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -145,5 +146,78 @@ describe('RW1: accept takes no reward', () => {
     expect(reward.stderr).toBe(unknown.stderr.replaceAll('--nonsense', '--reward'));
     expect(reward.status).not.toBe(0);
     expect(state().comments).toEqual([]);
+  }, posted));
+});
+
+/** Makes the world hold twelve open bounties: eleven copies of the posted one, each with its own id, issue, branch and the
+    amount `amountOf` gives its issue. Returns their ids and issue numbers, the posted one first. */
+function twelve(bare: string, id: string, state: () => GhState, update: (change: Partial<GhState>) => void, amountOf: (n: number) => number) {
+  const own = state().issues[0]!;
+  const tip = git(bare, ['rev-parse', `refs/heads/box-bounty/${id}`]);
+  const bounties = Array.from({ length: 12 }, (_, n) => ({ id: n === 0 ? id : `bt-${n.toString(16).padStart(12, '0')}`, number: n === 0 ? own.number : 100 + n }));
+  update({ issues: bounties.map((bounty, n) => {
+    if (n > 0) git(bare, ['update-ref', `refs/heads/box-bounty/${bounty.id}`, tip]);
+    const body = own.body.replaceAll(id, bounty.id);
+    const read = readFormat(body);
+    if (read.kind !== 'present') throw new Error('the fixture issue has no format block');
+    return { ...own, number: bounty.number, title: own.title.replaceAll(id, bounty.id), html_url: own.html_url.replace(/\d+$/, String(bounty.number)),
+      body: body.slice(0, read.start) + renderFormat({ ...read.value, reward: { amount: amountOf(n), currency: 'USD' } }) };
+  }) });
+  return bounties;
+}
+
+/** `status --json`, with the number of child processes it started to call the website. */
+function statusCountingCalls(repo: string): { rewards: Map<string, unknown>; calls: number } {
+  const real = childProcess.spawnSync;
+  let calls = 0;
+  childProcess.spawnSync = ((command: string, args: readonly string[], options: never) => {
+    if (args?.[0] === '-e' && args[1]!.includes('fetch(')) calls += 1;
+    return real(command, args, options);
+  }) as typeof real;
+  syncBuiltinESMExports();
+  try {
+    const document = statusDocument(repo, {}, () => {}) as { bounties: { id: string; reward: unknown }[] };
+    return { rewards: new Map(document.bounties.map(entry => [entry.id, entry.reward])), calls };
+  } finally {
+    childProcess.spawnSync = real;
+    syncBuiltinESMExports();
+  }
+}
+
+describe('RW1: status asks the website once for all the open bounties', () => {
+  // @guards PY2
+  it('a website that accepts connections and never answers: one call, and every reward is the issue\'s', { timeout: 180000 }, async () => {
+    const silent = spawn(process.execPath, ['-e', "require('node:net').createServer(() => {}).listen(0, '127.0.0.1', function () { console.log(this.address().port); })"], { stdio: ['ignore', 'pipe', 'inherit'] });
+    try {
+      const port = await new Promise<string>(done => silent.stdout!.once('data', chunk => done(String(chunk).trim())));
+      postedFixture(({ bare, repo, id, state, update }) => {
+        const bounties = twelve(bare, id, state, update, n => 10 + n);
+        setBoardAddress(`http://127.0.0.1:${port}`);
+        const { rewards, calls } = statusCountingCalls(repo);
+        expect(rewards).toEqual(new Map(bounties.map((bounty, n) => [bounty.id, 10 + n])));
+        expect(calls).toBe(1);
+      }, posted);
+    } finally { silent.kill(); }
+  });
+
+  // @guards PY2
+  it('twelve edited issues: every reward is the website\'s', { timeout: 180000 }, () => postedFixture(({ bare, repo, id, state, update }) => {
+    const bounties = twelve(bare, id, state, update, () => 3);
+    writeFileSync(join(folder, 'routes.json'), JSON.stringify(Object.fromEntries(bounties.map((bounty, n) => [`/bounties/${bounty.id}.json`, { status: 200, body: { bounty: {
+      id: bounty.id, repository: { name: 'owner/project' }, links: { issue: `https://github.com/owner/project/issues/${bounty.number}` }, reward: { amount: 45 + n, currency: 'USD' }
+    } } }]))));
+    setBoardAddress(board);
+    const { rewards, calls } = statusCountingCalls(repo);
+    expect(rewards).toEqual(new Map(bounties.map((bounty, n) => [bounty.id, 45 + n])));
+    expect(calls).toBe(1);
+  }, posted));
+});
+
+describe('RW1: a reward nobody states', () => {
+  // @guards PY2
+  it('status --json says null, never 0', { timeout: 180000 }, () => postedFixture(({ repo, state, update }) => {
+    setBoardAddress('');
+    update({ issues: state().issues.map(issue => ({ ...issue, body: issue.body.slice(0, readFormat(issue.body).kind === 'present' ? (readFormat(issue.body) as { start: number }).start : undefined) })) });
+    expect((statusDocument(repo, {}, () => {}) as any).bounties[0].reward).toBeNull();
   }, posted));
 });

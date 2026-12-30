@@ -227,6 +227,7 @@ github, accepted, notAccepted, next, corrupt`.
 from GitHub (with an id, that bounty, open or closed). `closed` lists the closed
 ones by `id, title, closedAt, issue, payment` from one listing, `payment` being
 the website's line while money is owed on one of the five most recent.
+`reward` is `null` when neither the website nor the issue states one.
 `payment` on a bounty is `{owed, solver}` on a merged bounty whose bound
 reward is above $0, or `null`. A file that no longer reads is listed with
 `corrupt: true` and every fact `null`. `github`, when present, names the
@@ -430,8 +431,9 @@ of them:
 
 - **`status` says what the board shows.** For open posted bounties and the
   five most recently merged rewarded ones, `status` reads
-  `/bounties/<id>.json` (at most five reads a command, stalest first, kept
-  five minutes) and prints one line each: `board: listed (…) · <page>`, `board:
+  `/bounties/<id>.json` (all of a command's listed bounties in one batch under
+  one deadline, for their rewards; the payment facts of at most five of them a
+  command, stalest first, kept five minutes) and prints one line each: `board: listed (…) · <page>`, `board:
   not listed yet`, `Not listed: above your maximum per bounty. Change it: omakasebox.dev/me` (the website names this
   bounty's issue as over the owner's maximum; no `next:` then says to wait for a solution, and `--json` `next` is null
   while no pull request is there), or `board: not reachable (<reason>); next: any command when

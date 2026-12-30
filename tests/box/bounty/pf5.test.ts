@@ -244,7 +244,7 @@ describe('status', { timeout: 180000 }, () => {
     expect(renderStatus(repo, { id }).split('\n').filter(line => /^ *(?:payment:|board:|pay:)/i.test(line)).map(line => line.trim())).toEqual(['Payment: $5 to @solver1, disputed.']);
   }, undefined, undefined, 5));
 
-  it('asks at most five reads per command and speaks of a stated number of merged bounties', { timeout: 120000 }, () => fixture(({ repo, id, scratch }) => {
+  it('reads the payment facts of at most five bounties per command and speaks of a stated number of merged bounties', { timeout: 120000 }, () => fixture(({ repo, id, scratch }) => {
     rewarded(scratch, board);
     // K69: five more posted bounties, as records. The cap under test is on how many of the open posted records the board is asked about
     // in one command; reaching them by creating and posting five bounties through the real flow (about 25 s) said nothing more.
@@ -253,8 +253,9 @@ describe('status', { timeout: 180000 }, () => {
     writeFileSync(join(folder, 'requests.jsonl'), '');
     // BT118: one status command, as the CLI runs it — board answers are not kept between commands.
     const said = renderStatus(repo);
-    expect(requests().filter(request => request.path.startsWith('/bounties/')).length).toBe(5);
-    expect(said).toContain('Omakase Box: not read yet; next: omakase-box status ');
+    // Six open records: all are asked in the one batch, for their rewards; payment facts are kept for five.
+    expect(requests().filter(request => request.path.startsWith('/bounties/')).length).toBe(6);
+    expect(said.split('Omakase Box: not read yet; next: omakase-box status ')).toHaveLength(2);
   }, undefined, undefined, 5));
 
   it('--json carries the same facts, on stdout alone', () => {

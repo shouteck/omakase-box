@@ -144,7 +144,7 @@ export function acceptedLines(record: BountyRecord, n: number, solver: string, w
   if (held !== null && held.number !== n) return [...lines, `The website has #${held.number} as accepted.`];
   const pending = told?.listed === true && held === null;
   if (pending) lines.push('The website has not recorded it yet; it will follow by itself.');
-  if (amount <= 0) return lines;
+  if (amount === null || amount <= 0) return lines;
   if (board === '') return [...lines, paymentLine(id, amount, solver, undefined)];
   const paying: Paying = pending ? { way: 'unknown', board }
     : told?.listed === true && told.detail !== null ? payingFrom(told.detail, id, n, solver, board)
@@ -279,7 +279,7 @@ export function mergeMeaningLine(root: string, record: BountyRecord, attempt: { 
   if (record.github.issue !== null && closedUnmerged(root, record.github.repository, record.github.branch, attempt.n)
     && issueStateOf(root, record.github.repository, record.github.issue.number) === 'closed') return '';
   const amount = rewardOf(record);
-  const owed = amount > 0 ? ` (you then owe ${solverPayee(attempt.author ?? null)} $${amount})` : '';
+  const owed = amount !== null && amount > 0 ? ` (you then owe ${solverPayee(attempt.author ?? null)} $${amount})` : '';
   return `next: omakase-box accept ${record.id} ${attempt.n} ${attempt.commit.slice(0, 7)}${owed}`;
 }
 

@@ -64,10 +64,10 @@ process.stdin.on('data', chunk => { input += chunk; });
 process.stdin.on('end', async () => {
   const { calls, deadline, max } = JSON.parse(input);
   const end = Date.now() + deadline;
-  const replies = [];
-  for (const call of calls) {
+  // All at once: one deadline covers the whole batch, however many there are.
+  const replies = await Promise.all(calls.map(async call => {
     const left = end - Date.now();
-    if (left <= 0) { replies.push({ failed: 'it took too long' }); continue; }
+    if (left <= 0) return { failed: 'it took too long' };
     try {
       const response = await fetch(call.url, {
         redirect: 'error', signal: AbortSignal.timeout(left),
@@ -75,11 +75,11 @@ process.stdin.on('end', async () => {
         ...(call.body === undefined ? {} : { method: 'POST', body: call.body })
       });
       const bytes = new Uint8Array(await response.arrayBuffer());
-      replies.push(bytes.length > max ? { failed: 'its answer was too large' } : { status: response.status, text: new TextDecoder().decode(bytes) });
+      return bytes.length > max ? { failed: 'its answer was too large' } : { status: response.status, text: new TextDecoder().decode(bytes) };
     } catch (error) {
-      replies.push({ failed: error && error.name === 'TimeoutError' ? 'it took too long' : 'it could not be reached' });
+      return { failed: error && error.name === 'TimeoutError' ? 'it took too long' : 'it could not be reached' };
     }
-  }
+  }));
   process.stdout.write(JSON.stringify(replies));
 });
 `;
@@ -161,17 +161,18 @@ export function listedReward(id: string, repository: string, number: number): nu
   return bounty !== null && isObject(bounty['reward']) ? countOr(bounty['reward']['amount']) : null;
 }
 
-/** The amount a bounty is for, everywhere the tool prints or compares it: the website's where it lists this bounty, else the issue's. */
-export function rewardOf(record: BountyRecord): number {
+/** The amount a bounty is for, everywhere the tool prints or compares it: the website's where it lists this bounty, else the
+    issue's. Null when neither states one. */
+export function rewardOf(record: BountyRecord): number | null {
   const { repository, issue } = record.github;
-  return (issue === null ? null : listedReward(record.id, repository, issue.number)) ?? boundAmount(record) ?? 0;
+  return (issue === null ? null : listedReward(record.id, repository, issue.number)) ?? boundAmount(record) ?? null;
 }
 
 /** The payment fact of one record: what an accepted bounty with a reward owes, and whom. Null when nothing is owed. */
 export function paymentOf(record: BountyRecord): { readonly amount: number; readonly solver: string } | null {
   if (record.accepted === undefined) return null;
   const amount = rewardOf(record);
-  return amount > 0 ? { amount, solver: record.accepted.solver } : null;
+  return amount !== null && amount > 0 ? { amount, solver: record.accepted.solver } : null;
 }
 
 /** The record an answer holds for this very issue, or null. */
@@ -338,6 +339,10 @@ function aboveMaximumOf(text: string, github: BountyRecord['github']): boolean {
 export const boardScope = (root: string): readonly BountyRecord[] =>
   listRecords(root).flatMap(entry => entry.record !== null && postedOnGitHub(entry.record) ? [entry.record] : []);
 
+/** The listed bounties whose amount the website may state: those with an issue. */
+export const onTheWebsite = (listed: readonly { readonly record: BountyRecord | null }[]): readonly string[] =>
+  listed.flatMap(({ record }) => record !== null && record.github.issue !== null ? [record.id] : []);
+
 /** The payment line of closed bounties `status` names without reading them: the website's word, and nothing unless it says money is owed,
     or, with `andPaid`, paid. */
 export function closedPayLines(ids: readonly string[], andPaid = false): ReadonlyMap<string, string> {
@@ -358,8 +363,9 @@ export function closedPayLines(ids: readonly string[], andPaid = false): Readonl
 // Before `status` prints: reads what is not fresh, stalest first, and keeps
 // checked facts for the renderer, which reads only what is kept. The website is
 // read before GitHub, so what it returns keeps the same answers again, with the
-// accepted solver the GitHub read found.
-export function readBoardFacts(root: string, onlyId?: string): () => void {
+// accepted solver the GitHub read found. The bounties in `amountsFor` are asked in the same one child: their amounts are
+// the command's, so they are asked whether or not their payment facts are fresh, and nothing of them is kept past it.
+export function readBoardFacts(root: string, onlyId?: string, amountsFor: readonly string[] = []): () => void {
   const nothing = (): void => {};
   if (!boardOn()) return nothing;
   try {
@@ -370,9 +376,11 @@ export function readBoardFacts(root: string, onlyId?: string): () => void {
       .filter(({ fact }) => fact === null || fact.kind !== 'listed' || now - Date.parse(fact.at) >= READ_FRESH_MS)
       .sort((a, b) => (a.fact?.at ?? '').localeCompare(b.fact?.at ?? ''))
       .slice(0, READS_PER_COMMAND);
-    if (stale.length === 0) return nothing;
+    const ids = [...new Set([...stale.map(({ id }) => id), ...amountsFor])];
+    if (ids.length === 0) return nothing;
     const at = new Date(now).toISOString();
-    const replies = readDetails(stale.map(({ id }) => id));
+    const answers = readDetails(ids);
+    const replies = stale.map(({ id }) => answers[ids.indexOf(id)]!);
     const factsFor = (payee: (id: string) => string | null) => stale.map(({ id, github }, index): { id: string; fact: BoardFact } => {
       const reply = replies[index]!;
       if ('failed' in reply) return { id, fact: { kind: 'unreachable', at, reason: reply.failed } };
@@ -433,5 +441,6 @@ export function payLine(root: string, record: BountyRecord): string | null {
   }
   // Nothing accepted here, though the board already saw a merge, or leaves the choice to the owner.
   if (fact === null || !isOpenStage(record.stage) || !['owed', 'owner-decides'].includes(fact.payment)) return null;
-  return paymentLine(record.id, fact.amount ?? rewardOf(record), fact.to, fact.paying);
+  const amount = fact.amount ?? rewardOf(record);
+  return amount === null ? null : paymentLine(record.id, amount, fact.to, fact.paying);
 }

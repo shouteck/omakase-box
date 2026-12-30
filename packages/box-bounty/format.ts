@@ -48,7 +48,7 @@ export const publicText = (text: string): string => text.replaceAll('<', '&lt;')
 // block is bound to the record's amount, $0 when it names none.
 export function boundAmount(record: BountyRecord): number | undefined {
   const posted = readFormat(record.github.body);
-  return posted.kind === 'present' ? posted.value.reward.amount : record.reward?.amount ?? 0;
+  return posted.kind === 'present' ? posted.value.reward.amount : record.reward?.amount;
 }
 export const formatFor = (record: BountyRecord): BountyFormat => ({
   schemaVersion: 4, kind: 'box-bounty', id: record.id, repository: record.github.repository, branch: record.github.branch,

@@ -27,7 +27,7 @@ import type { BountyTask } from './solving.js';
 import type { PostResult } from './post.js';
 import { readAccountBounties } from './rebuild.js';
 import { isOpenStage,listRecords,loadRecord } from './record.js';
-import { aboveMaximum,boardAddress,boardFact,closedPayLines,paymentOf,payingOf,readBoardFacts,rewardOf } from './board.js';
+import { aboveMaximum,boardAddress,boardFact,closedPayLines,paymentOf,payingOf,readBoardFacts,onTheWebsite,rewardOf } from './board.js';
 import { notAccepted } from './accept.js';
 import { bountyAge,nextStep } from './render.js';
 import { CLOSE_FOREIGN_FIELDS,LOOK_FOREIGN_FIELDS,STATUS_FOREIGN_FIELDS,TAKE_FOREIGN_FIELDS,TASK_FOREIGN_FIELDS } from './untrusted.js';
@@ -136,7 +136,7 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
   account?.lines.forEach(notice);
   const listed = options.id === undefined ? listRecords(repoRoot) : [{ record: loadRecord(repoRoot, options.id), file: `${options.id}.json` }];
   // The website first: its record of an acceptance is what the GitHub read goes by.
-  const keepBoardFacts = readBoardFacts(repoRoot, options.id);
+  const keepBoardFacts = readBoardFacts(repoRoot, options.id, onTheWebsite(listed));
   for (const entry of listed) if (entry.record !== null && entry.record.stage !== 'posting') refreshGitHubStatus(repoRoot, entry.record);
   keepBoardFacts();
   const records = listed.flatMap(entry => entry.record ?? []);

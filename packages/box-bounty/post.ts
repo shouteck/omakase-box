@@ -112,7 +112,7 @@ function unfinishedPost(request: Request): BountyRecord | undefined {
   const held = listRecords(request.root).flatMap(entry => entry.record ?? []).filter(record => record.stage === 'posting'
     && record.github.repository === request.repository && record.github.account === request.account
     && record.content !== undefined && sameTask(record.content.task.text) === sameTask(request.task.text)).at(-1);
-  const amount = held === undefined ? request.reward : rewardOf(held);
+  const amount = held === undefined ? request.reward : rewardOf(held) ?? 0;
   if (held !== undefined && amount !== request.reward) {
     invalid('post-unfinished', `This task has an unfinished post for $${amount}; nothing was posted; next: omakase-box post --task <file> --reward ${amount}, or omakase-box close ${held.id}`);
   }

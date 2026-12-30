@@ -25,6 +25,12 @@ Tool (`packages/box-bounty`, `packages/box-cli`):
 
 - For a listed bounty every amount printed or compared is the website's (`board.ts` `rewardOf`). When the website does
   not list the bounty or cannot be reached, it is the issue's.
+- One `status` asks the website for all its listed bounties in one child process, under one 2.5 s deadline for the
+  batch; the calls inside it run at the same time. A bounty the batch did not answer for has the issue's amount and is
+  not asked again in that command. Payment facts stay at five bounties a command, fresh for five minutes. Closed
+  bounties keep their own one batch. No amount is stored on the computer.
+- Where neither the website nor the issue states a reward, `status --json` says `reward: null`, and the `next:` line of
+  an unfinished post says `--reward <dollars>`.
 - `accept` takes no `--reward`; the refusal `reward-edited`, `rewardDoubts` and the reads of the issue's edit history
   are gone. `post --reward` is unchanged.
 
@@ -72,6 +78,7 @@ not write a removal without a new schema version, and the removal is ordered. `n
 - bt118-stops.test.ts::stopped after call %i (%s), the rerun finishes it — the same four rows, so one stop fewer in each
 - pf68.test.ts::6b. a listed bounty removed, then back under a lower maximum, is listed again at its first reward — the removal is the issue being deleted: an edit of the reward does not remove a listed bounty
 - bt60.test.ts::11. a row stored at 5 and read again at 0 is removed — now "…stays listed at 5": an edit of the reward changes nothing
+- pf5.test.ts::asks at most five reads per command and speaks of a stated number of merged bounties — renamed to "reads the payment facts of at most five bounties…": all six open records are asked in the one batch, for their rewards; the sixth still has no payment fact and says "not read yet"
 
 Test setup, with the same expectations: `finish.ts` passes no reward to accept.
 

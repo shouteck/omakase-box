@@ -108,7 +108,7 @@ export function acceptBounty(root: string, id: string, n: number, commit: string
   const { record, solver, pending } = checkAccept(root, id, n, commit);
   const { posted, website } = recordAcceptance(root, id, pending);
   return {
-    n, commit: pending.head, solver, posted, amount: rewardOf(record), recorded: website.recorded,
+    n, commit: pending.head, solver, posted, amount: rewardOf(record) ?? 0, recorded: website.recorded,
     lines: [...acceptedLines(record, n, solver, website), `next: omakase-box close ${id}`]
   };
 }
