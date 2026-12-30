@@ -62,7 +62,9 @@ describe('setup over an older install', { timeout: 180000 }, () => {
     for (const dir of [home, npxBin]) mkdirSync(dir, { recursive: true });
     const windows = process.platform === 'win32';
     const globalBin = windows ? prefix : join(prefix, 'bin');
-    const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: home, npm_config_prefix: prefix, npm_config_cache: join(root, 'npm-cache'), npm_config_userconfig: join(root, 'npmrc'), npm_config_offline: 'true' };
+    // Windows reads a variable's name in any case, and GitHub's runners there set NPM_CONFIG_PREFIX: none is inherited.
+    const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^npm_config_(prefix|cache|userconfig|offline)$/i.test(name)));
+    const env: NodeJS.ProcessEnv = { ...inherited, HOME: home, USERPROFILE: home, npm_config_prefix: prefix, npm_config_cache: join(root, 'npm-cache'), npm_config_userconfig: join(root, 'npmrc'), npm_config_offline: 'true' };
     /** npm and an installed command are command files on Windows. */
     const program = (command: string, args: string[], cwd = root) => spawnSync(windows ? 'cmd.exe' : command, windows ? ['/d', '/s', '/c', command, ...args] : args, { cwd, encoding: 'utf8', env });
     /** A package of the tool's name whose command says `version`. */
@@ -77,6 +79,9 @@ describe('setup over an older install', { timeout: 180000 }, () => {
     };
     const installed = program('npm', ['install', '-g', tarball('0.0.1'), '--no-audit', '--no-fund']);
     expect(installed.status, installed.stderr).toBe(0);
+    const modules = windows ? join(prefix, 'node_modules') : join(prefix, 'lib', 'node_modules');
+    const installedVersion = (): string => (JSON.parse(readFileSync(join(modules, 'omakase-box', 'package.json'), 'utf8')) as { version: string }).version;
+    expect(installedVersion()).toBe('0.0.1');
     // The copy npx runs: first on PATH for this one run, and it says the running version.
     writeFileSync(join(npxBin, 'omakase-box'), `#!/bin/sh\necho "omakase-box ${RUNNING}"\n`);
     chmodSync(join(npxBin, 'omakase-box'), 0o755);
@@ -86,8 +91,7 @@ describe('setup over an older install', { timeout: 180000 }, () => {
     const run = setup();
     expect(run.status, run.stderr).toBe(0);
     expect(run.stdout.split('\n')[0]).toBe(`omakase-box: updated from 0.0.1 to ${RUNNING}`);
-    const modules = windows ? join(prefix, 'node_modules') : join(prefix, 'lib', 'node_modules');
-    expect((JSON.parse(readFileSync(join(modules, 'omakase-box', 'package.json'), 'utf8')) as { version: string }).version).toBe(RUNNING);
+    expect(installedVersion()).toBe(RUNNING);
     // Setup reads the installed command again: there is nothing left to update.
     expect(setup().stdout.split('\n')[0]).toBe('omakase-box: up to date');
   });
