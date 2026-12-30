@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import type { Env } from '../../packages/box-platform/src/github.js';
 import { localDb } from '../../packages/box-platform/src/local-db.js';
 import { refresh } from '../../packages/box-platform/src/refresh.js';
-import { Standin } from '../../packages/box-platform/standin/standin.js';
+import { Standin, type StandinIssue } from '../../packages/box-platform/standin/standin.js';
 
 export const SCHEMA = fileURLToPath(new URL('../../packages/box-platform/schema.sql', import.meta.url));
 export const NOW = Date.parse('2026-10-31T12:00:00.000Z');
@@ -68,3 +68,15 @@ export const askJson = async (r: Rig, handle: (request: Request, env: Env) => Pr
 export const recordByHand = (db: Env['DB'], id: string, to: string, at: string, amount = 45, by = to) =>
   db.prepare(`INSERT INTO paid_clicks (bounty_id, by_login, to_login, amount, withdrawn, at) VALUES (?, ?, ?, ?, 0, ?)
     ON CONFLICT (bounty_id) DO UPDATE SET by_login = excluded.by_login, to_login = excluded.to_login, amount = excluded.amount, withdrawn = 0, at = excluded.at`).bind(id, by, to, amount, at).run();
+
+/**
+ * The poster's accept of an issue's one merged solution, written as of its merge: what makes that solver owed. An issue with
+ * none or several merged, or whose one is the poster's own or was pushed by hand, is left without an accept.
+ */
+export function accepting<T extends StandinIssue>(issue: T): T {
+  const merged = (issue.pulls ?? []).filter(pull => pull.merged_at !== undefined && pull.pushed !== true && pull.author !== issue.poster);
+  if (merged.length !== 1 || (issue.comments ?? []).some(comment => comment.body.startsWith('omakase accept'))) return issue;
+  const { number, merged_at: at } = merged[0]!;
+  (issue.comments ??= []).push({ login: issue.poster, association: 'OWNER', body: `omakase accept ${issue.id} #${number} ${'a'.repeat(40)}`, created_at: at!, updated_at: at! });
+  return issue;
+}

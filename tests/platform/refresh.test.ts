@@ -114,8 +114,8 @@ describe('finding bounties', () => {
     expect(text).not.toContain('A SOLVER WROTE THIS TITLE');
     const { bounty } = JSON.parse(text);
     expect(bounty.solutions.map((s: { number: number; author: string; state: string }) => [s.number, s.author, s.state])).toEqual([[45, 'example-fern', 'open'], [46, 'example-quill', 'merged']]);
-    expect(bounty.state).toBe('merged');
-    expect((await askJson(r, handle, '/api/board')).body.count).toBe(0);
+    expect(bounty.state).toBe('solutions-waiting');
+    expect((await askJson(r, handle, '/api/board')).body.count).toBe(1);
   });
 
   it('removes a bounty whose issue GitHub no longer has', async () => {

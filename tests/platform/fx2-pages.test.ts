@@ -8,7 +8,7 @@ import { finishOrder, settlePayPal } from '../../packages/box-platform/src/paypa
 import { type StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
-import { MINUTE, NOW, type Rig, refreshUntilDone, rig } from './support.js';
+import { accepting, MINUTE, NOW, type Rig, refreshUntilDone, rig } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const OWNER = 'example-mara';
@@ -66,7 +66,7 @@ async function merged(...issues: StandinIssue[]): Promise<void> {
   r.standin.issues = closed.map(one => ({ ...one, state: 'open' as const, closedAt: undefined, pulls: one.pulls?.map(pull => ({ ...pull, state: 'open' as const, merged_at: undefined, merged: false })) }) as unknown as StandinIssue);
   r.clock.at = NOW - 20 * MINUTE;
   await refreshUntilDone(r);
-  r.standin.issues = closed;
+  r.standin.issues = closed.map(accepting);
   r.clock.at = NOW + 10 * MINUTE;
   await refreshUntilDone(r);
 }

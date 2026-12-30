@@ -7,7 +7,7 @@ import { refresh } from '../../packages/box-platform/src/refresh.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
-import { MINUTE, NOW, rig, type Rig } from './support.js';
+import { accepting, MINUTE, NOW, rig, type Rig } from './support.js';
 
 const REPO = 'owner/project';
 const at = (minutes: number) => new Date(NOW + minutes * MINUTE).toISOString();
@@ -54,7 +54,7 @@ describe.each(['stripe'] as const)('a pull request first seen merged: %s', rail 
 
   it.each([['open', 1], ['closed', 1], ['open', 2], ['closed', 2], ['open', 3], ['closed', 3]] as const)('it is paid once: issue %s, %i on the board', async (state, bounties) => {
     await save(true); r.clock.at += 20 * MINUTE;
-    for (let n = 1; n <= bounties; n += 1) r.standin.issues.push(merged(n, state === 'closed'));
+    for (let n = 1; n <= bounties; n += 1) r.standin.issues.push(accepting(merged(n, state === 'closed')));
     await minutes(180, () => count() === bounties);
     expect(count()).toBe(bounties);
     await minutes(60); expect(count()).toBe(bounties);
@@ -62,7 +62,7 @@ describe.each(['stripe'] as const)('a pull request first seen merged: %s', rail 
 
   it('a pay comment on it charges nothing while automatic payment is off', async () => {
     await save(false); r.clock.at += 20 * MINUTE;
-    const issue = merged(1, false); r.standin.issues.push(issue);
+    const issue = accepting(merged(1, false)); r.standin.issues.push(issue);
     await minutes(60);
     const said = new Date(r.clock.at).toISOString();
     issue.comments = [{ login: 'owner', association: 'OWNER', body: `omakase pay ${idOf(1)} $45 to @solver`, created_at: said, updated_at: said }];

@@ -61,12 +61,11 @@ describe('AC1 — accept records the choice, close ends the bounty', { timeout: 
     const sha = g.pr('solver');
     mergeOnGitHub(g, sha);
     const result = closeBounty(g.repo, g.id);
-    expect(result.lines[0]).toBe(`Closed: ${g.id}.`);
-    expect(result.lines[1]).toBe('Accepted: #1 by @solver.');
-    expect(result.outcome).toBe('accepted');
+    expect(result.lines[0]).toBe(`Closed: ${g.id}. Nothing was accepted.`);
+    expect(result).toMatchObject({ outcome: 'closed', accepted: null });
     expect(issueState(g)).toBe('closed');
     expect(tipOf(g)).toBe('');
-    expect(comments(g)).toEqual([acceptText(g.id, 1, sha)]);
+    expect(comments(g)).toEqual([]);
   }));
 
   // @guards D5

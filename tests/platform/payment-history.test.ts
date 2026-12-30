@@ -7,7 +7,7 @@ import { refresh } from '../../packages/box-platform/src/refresh.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
-import { MINUTE, NOW, refreshUntilDone, rig, type Rig } from './support.js';
+import { accepting, MINUTE, NOW, refreshUntilDone, rig, type Rig } from './support.js';
 
 const REPO = 'owner/project';
 const POSTED = 'bt-aaaaaaaaaaaa';
@@ -28,7 +28,7 @@ beforeEach(async () => {
   r.standin.accountIds.set('owner', 8001); r.standin.accountIds.set('solver', 7001);
   issue = { id: POSTED, repository: REPO, number: 20, title: 'Posted', task: 'Do it', poster: 'owner', amount: 45, createdAt: at(1), state: 'open',
     pulls: [{ number: 41, author: 'solver', state: 'closed', merged_at: at(5), created_at: at(2) }] };
-  r.standin.issues.push(issue);
+  r.standin.issues.push(accepting(issue));
   const native = globalThis.fetch;
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));

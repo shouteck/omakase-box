@@ -1,11 +1,11 @@
-// BT112 (D): a solution merged on GitHub is the accepted one. Status says so and offers close, with no "wait for one" line;
+// BT112 (D): an accepted solution merged on GitHub. Status says so and offers close, with no "wait for one" line;
 // after close, status names the solver the owner owes, the same line accept prints. Against the GitHub stand-in, like BT116.
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { closeBounty, postBounty } from '../../../packages/box-bounty/index.js';
+import { acceptBounty, closeBounty, postBounty } from '../../../packages/box-bounty/index.js';
 import { fixture, type GithubFixture } from './github-fixture.js';
 import { git, runRoot } from './support.js';
 import { setBoardAddress } from './test-env.js';
@@ -45,6 +45,7 @@ describe('BT112: status of a merged solution', { timeout: 60000 }, () => {
   it('accepted and merged: status offers close and says no "wait for one"; after close it names the solver owed', () => fixture(g => {
     const { repo, id } = g;
     const sha = g.pr('solver');
+    acceptBounty(repo, id, 1, sha);
     markMerged(g, 1, landOn(g, sha));
     const before = status(repo, id);
     expect(before.status).toBe(0);
@@ -66,6 +67,7 @@ describe('BT112: status of a merged solution', { timeout: 60000 }, () => {
       [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, automatic_payment: false, solutions: { open: 0, total: 2 }, payment: { state: 'owed', owed: { to: 'solver', amount: 25 } }, solution_list: [], links: { page: board + '/b/' + id + '/' }, poster_says: { title: 'x' } } } }
     }));
     const sha = g.pr('solver');
+    acceptBounty(repo, id, 1, sha);
     markMerged(g, 1, landOn(g, sha));
     closeBounty(repo, id);
     expect(status(repo, id).stdout).toContain(`  Payment: you owe @solver $25. Pay: ${board}/b/${id}/\n`);

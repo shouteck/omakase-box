@@ -11,7 +11,7 @@ import { settlePayPal } from '../../packages/box-platform/src/paypal-pay.js';
 import { type StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
-import { MINUTE, NOW, type Rig, refreshUntilDone, rig } from './support.js';
+import { accepting, MINUTE, NOW, type Rig, refreshUntilDone, rig } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const OWNER = 'example-mara';
@@ -70,7 +70,7 @@ async function merged(...issues: StandinIssue[]): Promise<void> {
   r.standin.issues = closed.map(one => ({ ...one, state: 'open' as const, closedAt: undefined, pulls: one.pulls?.map(pull => ({ ...pull, state: 'open' as const, merged_at: undefined, merged: false })) }) as unknown as StandinIssue);
   r.clock.at = NOW - 20 * MINUTE;
   await refreshUntilDone(r);
-  r.standin.issues = closed;
+  r.standin.issues = closed.map(accepting);
   r.clock.at = NOW + 10 * MINUTE;
   await refreshUntilDone(r);
 }
@@ -131,7 +131,7 @@ async function byPayPalPage(): Promise<string> {
 }
 const marker = async () => (await env.DB.prepare(`SELECT value FROM meta WHERE key = 'merge_payment_off/${ID}'`).first<{ value: string }>())?.value ?? null;
 const stateNow = async () => (await rowOf())?.state ?? null;
-const side = async (token: string | null) => sideState(await view(token), { poster: OWNER, solutions: [{ number: 7, state: 'merged', author: SOLVER }] }, 45, 'merged');
+const side = async (token: string | null) => sideState(await view(token), { poster: OWNER, accepted: { pull_request: 7 }, solutions: [{ number: 7, state: 'merged', author: SOLVER }] }, 45, 'merged');
 const completedIds = async () => (await send('GET', '/api/board?show=completed', null)).body.bounties.map((row: any) => row.id);
 
 describe('a refunded bounty is owed again', () => {
@@ -297,7 +297,7 @@ describe('paying again after a refund makes exactly one new payment', () => {
     const first = await refundedOnce();
     const card = (await env.DB.prepare('SELECT customer_id, payment_method FROM pay_settings').first<{ customer_id: string; payment_method: string }>())!;
     // The claim is taken and the charge made, and the answer never arrives.
-    expect(await claimCharge(env, ID, 45, { number: 7, author: SOLVER, author_id: SOLVER_ID, merged_at: after }, account, card.payment_method, (await rowOf())!.at, r.clock.at, 'owner')).toBe(true);
+    expect(await claimCharge(env, ID, 45, { number: 7, author: SOLVER, author_id: SOLVER_ID, accepted_at: after }, account, card.payment_method, (await rowOf())!.at, r.clock.at, 'owner')).toBe(true);
     s.intents.push({ id: 'pi_new', account, amount: 4500, status: 'succeeded', metadata: { bounty: ID }, application: 'ca_platform', created: Math.floor(Date.now() / 1000) });
     r.clock.at += 10 * MINUTE;
     await settleCharges(env);
@@ -588,7 +588,7 @@ describe('a disputed bounty', () => {
     expect(theirs.owed_to_you).toEqual([]);
     expect(theirs.solutions.list[0]).toMatchObject({ stage: 'paid', settled: 'disputed' });
     expect(await completedIds()).toContain(ID);
-    await env.DB.prepare(`UPDATE pull_requests SET state = 'open', merged_at = NULL, pushed = NULL`).run();
+    await env.DB.prepare(`UPDATE pull_requests SET state = 'open', merged_at = NULL`).run();
     await env.DB.prepare(`UPDATE bounties SET issue_state = 'open'`).run();
     expect(await completedIds()).toContain(ID);
     expect((await send('GET', '/bounties.json', null)).body.bounties.map((row: any) => row.id)).not.toContain(ID);

@@ -8,7 +8,7 @@ import { settlePayPal } from '../../packages/box-platform/src/paypal-pay.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
-import { MINUTE, NOW, refreshUntilDone, rig, type Rig } from './support.js';
+import { accepting, MINUTE, NOW, refreshUntilDone, rig, type Rig } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const LEDGER = 'example-org/ledger';
@@ -71,6 +71,7 @@ async function landed(id: string): Promise<void> {
   const now = new Date(r.clock.at).toISOString();
   Object.assign(issue, { state: 'closed', closedAt: now });
   Object.assign(issue.pulls![0]!, { state: 'closed', merged_at: now });
+  accepting(issue);
   await read(); await settle();
 }
 /** The owner comments on the issue, as a new comment: earlier comments keep their ids. */

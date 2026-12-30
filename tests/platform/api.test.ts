@@ -99,11 +99,12 @@ describe('a bounty state from its facts', () => {
     ['open', [{ state: 'open' }], 'solutions-waiting'],
     ['open', [{ state: 'closed' }], 'open'],
     ['closed', [{ state: 'closed' }], 'closed-none'],
-    ['closed', [{ state: 'merged', counts: 1 }, { state: 'open' }], 'merged'],
-    ['closed', [{ state: 'merged', counts: 1 }, { state: 'merged', counts: 1 }], 'merged-more-than-one'],
-    // Marked merged but pushed by hand, or the poster's own: it does not solve the bounty.
-    ['open', [{ state: 'merged', counts: 0 }], 'open'],
-    ['closed', [{ state: 'pushed-by-hand', counts: 0 }], 'closed-none']
+    // A merged solution nobody accepted waits like an open one, while the issue is open.
+    ['open', [{ state: 'merged', merged_solution: 1 }], 'solutions-waiting'],
+    ['open', [{ state: 'merged', merged_solution: 1 }, { state: 'merged', merged_solution: 1 }], 'solutions-waiting'],
+    ['closed', [{ state: 'merged', merged_solution: 1 }, { state: 'open' }], 'closed-none'],
+    // The poster's own merged pull request is not a solution.
+    ['open', [{ state: 'merged', merged_solution: 0 }], 'open']
   ])('issue %s, pulls %j: %s', (issue, pulls, expected) => {
     expect(stateOf(issue, pulls)).toBe(expected);
   });

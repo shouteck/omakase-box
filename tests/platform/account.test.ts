@@ -292,7 +292,7 @@ describe('writes', () => {
 describe('the rule, as a table', () => {
   // PF61: the rule reads GitHub IDs; logins are names only.
   const as = (who: { id: number; login: string }) => ({ github_id: who.id, login: who.login });
-  const base: PaymentFacts = { amount: 45, poster: OWNER.login, poster_id: OWNER.id, merged: [{ number: 1, author: PAYEE.login, author_id: PAYEE.id }], record: null, receipt: null };
+  const base: PaymentFacts = { amount: 45, poster: OWNER.login, poster_id: OWNER.id, solvers: [{ number: 1, author: PAYEE.login, author_id: PAYEE.id }], record: null, receipt: null };
   const recorded = { at: '2026-10-30T00:00:00Z', amount: 45, withdrawn: 0 };
   const says = (value: 'received' | 'not-received', record_at = recorded.at) => ({ says: value, record_at, at: '2026-10-31T00:00:00Z' }) as Receipt;
   it.each<[string, PaymentFacts, { github_id: number; login: string } | null, boolean]>([
@@ -305,9 +305,8 @@ describe('the rule, as a table', () => {
     ['owed, the payee (their own view is /me/)', base, as(PAYEE), false],
     ['recorded, the poster', { ...base, record: recorded }, as(OWNER), false],
     ['recorded, says received, the poster', { ...base, record: recorded, receipt: says('received') }, as(OWNER), false],
-    ['two merged, the poster', { ...base, merged: [{ number: 1, author: PAYEE.login, author_id: PAYEE.id }, { number: 2, author: 'example-rook', author_id: OTHER_MERGED.id }] }, as(OWNER), false],
     ['no reward, the poster', { ...base, amount: 0 }, as(OWNER), false],
-    ['nothing merged, the poster', { ...base, merged: [] }, as(OWNER), false]
+    ['nothing accepted or recorded, the poster', { ...base, solvers: [] }, as(OWNER), false]
   ])('%s', (_name, facts, viewer, allowed) => {
     expect(ownerOnlyAllowed(facts, viewer)).toBe(allowed);
   });
@@ -318,8 +317,8 @@ describe('the rule, as a table', () => {
     expect(currentReceipt(recorded, says('not-received'))).toBeNull(); // a row from before S5 is no answer
   });
 
-  it('nobody merged names nobody', () => {
-    expect(payeeOf({ amount: 45, merged: [] })).toBeNull();
+  it('no solver names nobody', () => {
+    expect(payeeOf({ amount: 45, solvers: [] })).toBeNull();
   });
 });
 
@@ -407,16 +406,12 @@ describe('visibility, on the real routes', () => {
     expect(after.payees[0].next).toBeNull();
   });
 
-  it('more than one merged: public methods only, for each author, even to the owner, with the next step for one with none', async () => {
+  it('two merged, none accepted: no solver is named and no method is shown', async () => {
     await saveQuill(await signIn({ id: 7400, login: 'example-fern' }));
-    const owner = await signIn(OWNER);
-    const view = await payment(owner, STATE_IDS.moreThanOne);
+    const view = await payment(await signIn(OWNER), STATE_IDS.moreThanOne);
     expect(view.payee).toBeNull();
     expect(JSON.stringify(view)).not.toContain(SECRET_EMAIL);
-    expect(view.payees.map((p: any) => p.login)).toEqual(['example-fern', 'example-rook']);
-    expect(view.payees[0].methods.map((m: any) => m.value)).toEqual([PUBLIC_LINK]);
-    expect(view.payees[1].next).toBe('Next: ask on pull request #66 how example-rook wants to be paid.');
-    expect(OTHER_MERGED.login).toBe(view.payees[1].login);
+    expect(view.payees).toEqual([]);
   });
 
   it('a no-reward bounty shows no one\'s methods', async () => {
@@ -477,7 +472,7 @@ describe('your bounties (PF21)', () => {
     expect(list.get(STATE_IDS.closed)).toMatchObject({ stage: 'closed' });
     // On a board without pay on merge, a due bounty names whose work was merged, and nothing about pay on merge.
     expect(list.get(STATE_IDS.owed)).toMatchObject({ stage: 'due', merged: PAYEE.login, card_failed: false, note: null });
-    expect(list.get(STATE_IDS.moreThanOne)).toMatchObject({ stage: 'due', merged: null, merged_one_of: ['example-fern', 'example-rook'], note: 'More than one solution was merged. You choose whom to pay.' });
+    expect(list.get(STATE_IDS.moreThanOne)).toMatchObject({ stage: 'solutions', merged_unaccepted: 65 });
     expect(list.get(STATE_IDS.merged)).toMatchObject({ stage: 'paid', merged: PAYEE.login, paid_by: 'Recorded by you' });
     expect(list.has(STATE_IDS.private)).toBe(false);
     expect([...list.values()].map(b => b.created_at)).toEqual([...list.values()].map(b => b.created_at).sort().reverse());
@@ -524,7 +519,7 @@ describe('your bounties (PF21)', () => {
     expect(await owed()).toMatchObject({ stage: 'due', card_failed: false, note: 'A charge has been started and has not finished.' });
     await charge('paid', 'pm_saved');
     await r.env.DB.prepare(`UPDATE charges SET origin = 'merge' WHERE bounty_id = ?`).bind(STATE_IDS.owed).run();
-    expect(await owed()).toMatchObject({ stage: 'paid', paid_by: 'Stripe, pay on merge', merged: PAYEE.login });
+    expect(await owed()).toMatchObject({ stage: 'paid', paid_by: 'Stripe, automatic', merged: PAYEE.login });
     await charge('paid', null);
     await r.env.DB.prepare(`UPDATE charges SET origin = 'owner' WHERE bounty_id = ?`).bind(STATE_IDS.owed).run();
     expect(await owed()).toMatchObject({ stage: 'paid', paid_by: 'Stripe, one click' });

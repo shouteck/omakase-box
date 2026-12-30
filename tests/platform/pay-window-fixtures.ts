@@ -21,8 +21,3 @@ export const view = (over: Record<string, unknown> = {}) => ({
   recorded: null, owner_only_hidden: false, receipt: null, can_answer: false, can_remove: false, source: 'posted', amount: 5,
   can_authenticate: false, needs: 'pay', declined_by: null, can_pay: true, can_pay_paypal: true, pay_note: null, card: CARD, ...over
 });
-/** Nobody accepted yet and two solutions: the owner chooses. */
-export const choosing = (over: Record<string, unknown> = {}) => view({
-  payee: null, card: null, can_pay: false, can_pay_paypal: false, payment: { state: 'owner-decides', owed: { to: null, amount: 5, since }, recorded_paid: null, charge: null },
-  payees: [person('sam', [WISE], { can_pay: true, can_pay_paypal: false }), person('kim', [SPONSOR], { number: 14, state: 'open', can_pay: false, can_pay_paypal: false })], ...over
-});

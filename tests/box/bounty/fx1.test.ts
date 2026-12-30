@@ -303,9 +303,9 @@ describe('posting an open task again with another reward', { timeout: 240000 }, 
   }, { reward: 1, prAuthor: 'solver' }));
 
   // @guards D5
-  it('a merged solution nobody accepted counts as one', () => postedFixture(({ repo, id, state, update }) => {
+  it('a merged solution nobody accepted counts as one that waits, not as accepted', () => postedFixture(({ repo, id, state, update }) => {
     update({ prs: state().prs.map(pr => ({ ...pr, state: 'closed', merged: true, merged_at: '2026-12-25T10:00:00Z', merge_commit_sha: 'b'.repeat(40) })) });
-    expect(() => again(repo, '1')).toThrow(`${id} has an accepted solution and is not closed yet`);
+    expect(() => again(repo, '3')).toThrow(refusal(id, ' with 1 solution waiting'));
   }, { reward: 1, prAuthor: 'solver' }));
 });
 

@@ -46,7 +46,7 @@ describe.each(['stripe', 'paypal', 'manual'] as const)('PF52 records and PF61 id
 
   it('loads a standing record even after there are no remaining merged pulls', async () => {
     await record();
-    await r.env.DB.prepare("UPDATE pull_requests SET state = 'closed', pushed = NULL WHERE bounty_id = ? AND number != 901").bind(ID).run();
+    await r.env.DB.prepare("UPDATE pull_requests SET state = 'closed' WHERE bounty_id = ? AND number != 901").bind(ID).run();
     const [input] = await loadPayments(r.env.DB, 'b.id = ?', ID);
     expect(input).toBeDefined();
     const facts = factsOf(input!);
@@ -68,7 +68,7 @@ describe.each(['stripe', 'paypal', 'manual'] as const)('PF52 records and PF61 id
 it('keeps numeric ownership in the empty-payment fallback, with no name-based fallback', () => {
   const row = { id: ID, title: 'Not merged', repository: 'example/repository', amount: 45, poster: 'poster', poster_id: 61 };
   const facts = factsOf(emptyPayment(row));
-  expect(facts.merged).toEqual([]);
+  expect(facts.solvers).toEqual([]);
   expect(payeeOf(facts)).toBeNull();
   expect(roleOf(facts, { github_id: 61, login: 'renamed-poster' })).toBe('owner');
   expect(roleOf(facts, { github_id: 62, login: row.poster })).toBe('other');

@@ -9,7 +9,7 @@ import { settlePayPal } from '../../packages/box-platform/src/paypal-pay.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
-import { MINUTE, NOW, refreshUntilDone, rig, type Rig } from './support.js';
+import { accepting, MINUTE, NOW, refreshUntilDone, rig, type Rig } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const [LEDGER, LITE] = ['example-org/ledger', 'example-org/lite'];
@@ -98,7 +98,7 @@ async function merged(amount: number, over: Partial<StandinIssue> & { mergedAt?:
   if (maximum !== null) await setMaximumRow(maximum);
   if (closed.state !== 'closed') return id;
   // GitHub moves the issue's updated_at when it closes.
-  Object.assign(r.standin.issues.at(-1)!, closed, { updatedAt: new Date(r.clock.at).toISOString() });
+  Object.assign(r.standin.issues.at(-1)!, accepting(closed), { updatedAt: new Date(r.clock.at).toISOString() });
   await read();
   return id;
 }

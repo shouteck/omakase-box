@@ -113,7 +113,6 @@
    "exit-sites"
   ],
   "packages/box-bounty/decisions.ts": "not pinned",
-  "packages/box-bounty/merged-solutions.ts": "not pinned",
   "packages/box-bounty/args.ts": [
    "surface",
    "exit-sites"
@@ -290,7 +289,6 @@
   "packages/box-platform/src/local-db.ts": "not pinned",
   "packages/box-platform/src/local.ts": "not pinned",
   "packages/box-platform/src/mcp.ts": "not pinned",
-  "packages/box-platform/src/merge-counts.ts": "not pinned",
   "packages/box-platform/src/methods.ts": "not pinned",
   "packages/box-platform/src/openapi.ts": "not pinned",
   "packages/box-platform/src/payment-comment.ts": "not pinned",

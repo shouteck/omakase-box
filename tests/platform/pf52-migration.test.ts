@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import worker from '../../packages/box-platform/src/worker.js';
 import { automaticTo } from '../../packages/box-platform/src/charge.js';
 import { commitFor, type StandinIssue } from '../../packages/box-platform/standin/standin.js';
-import { MINUTE, rig, schemaFileAt, type Rig } from './support.js';
+import { accepting, MINUTE, rig, schemaFileAt, type Rig } from './support.js';
 import { StripeStandin } from './stripe-standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 
@@ -74,7 +74,7 @@ describe.each(['stripe'] as const)('PF52 migrated pre-PF52 data: %s scheduled wo
     const issue: StandinIssue = { id: ID, repository: REPO, number: 12, title: 'Old merge', task: 'A pre-PF52 bounty', poster: 'owner', amount: 45, createdAt: at(-120),
       state: 'closed', closedAt: at(-60),
       pulls: [{ number: 41, author: 'solver', state: scenario.postDeployMerge ? 'open' : 'closed', ...(scenario.postDeployMerge ? {} : { merged_at: at(-60) }), created_at: at(-90), head: HEAD }] };
-    r.standin.issues.push(issue);
+    r.standin.issues.push(accepting(issue));
     await r.env.DB.prepare("INSERT INTO repositories (name, default_branch, read_at) VALUES (?, 'main', ?)").bind(REPO, NOW).run();
     await r.env.DB.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, amount, created_at, work_commit, seen_at, listed_seq)
       VALUES (?, ?, 12, 'Old merge', 'A pre-PF52 bounty', 'owner', 8001, 'closed', 45, ?, ?, ?, 1)`)
@@ -116,17 +116,18 @@ describe.each(['stripe'] as const)('PF52 migrated pre-PF52 data: %s scheduled wo
       await r.env.DB.prepare('UPDATE stripe_accounts SET ready = 1 WHERE github_id = 7001').run();
       expect(await r.env.DB.prepare('SELECT ready_at FROM stripe_accounts WHERE github_id = 7001').first()).toEqual(ready);
       r.clock.at += 5 * MINUTE;
-      issue.pulls![0]!.state = 'closed'; issue.pulls![0]!.merged_at = new Date(r.clock.at).toISOString();
+      issue.pulls![0]!.state = 'closed'; issue.pulls![0]!.merged_at = new Date(r.clock.at).toISOString(); accepting(issue);
     }
 
     for (let tick = 0; tick < 360; tick++) { r.clock.at += MINUTE; await worker.scheduled({}, r.env); }
 
     expect(await r.env.DB.prepare('SELECT id FROM bounties WHERE id = ?').bind(ID).first()).toEqual({ id: ID });
-    expect(await r.env.DB.prepare('SELECT pushed FROM pull_requests WHERE bounty_id = ?').bind(ID).first()).toEqual({ pushed: 0 });
+    expect(await r.env.DB.prepare('SELECT pushed FROM pull_requests WHERE bounty_id = ?').bind(ID).first()).toEqual({ pushed: null }); // Not written.
     expect(stripe.charged()).toHaveLength(scenario.postDeployMerge ? 1 : 0);
     expect(stripe.calls.filter(call => call.startsWith('POST /v1/payment_intents'))).toHaveLength(scenario.postDeployMerge ? 1 : 0);
     expect(await r.env.DB.prepare("SELECT COUNT(*) AS n FROM charges WHERE state = 'paid'").first()).toEqual({ n: scenario.postDeployMerge ? 1 : 0 });
-    if (!scenario.postDeployMerge) expect(await automaticTo(r.env, ID, r.clock.at)).toEqual([]);
+    // The in-flight claim kept the accept from being read so far, so its solver is named as any solution's author is.
+    if (!scenario.postDeployMerge) expect(await automaticTo(r.env, ID, r.clock.at)).toEqual(scenario.inFlight ? ['solver'] : []);
     if (scenario.refused) expect(await r.env.DB.prepare('SELECT state FROM charges WHERE bounty_id = ?').bind(ID).first()).toEqual({ state: 'solver-not-ready' });
     if (scenario.inFlight) expect(await r.env.DB.prepare('SELECT state FROM charges WHERE bounty_id = ?').bind(ID).first()).toEqual({ state: 'looked' });
   });

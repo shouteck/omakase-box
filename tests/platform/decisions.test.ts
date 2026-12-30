@@ -97,15 +97,15 @@ async function byWebsite(pulls: StandinPull[]): Promise<Answer> {
 }
 
 /** One case through the module, the tool and the website. */
-async function oneAnswer(name: string, pulls: StandinPull[], comments: Said[], expected: Answer): Promise<void> {
-  const issue: StandinIssue = { id: ID, repository: REPOSITORY, number: 1, title: 'Fix it', task: 'Fix it.', poster: OWNER, amount: 45, createdAt: at(-10), state: 'open', pulls, comments: comments.filter(comment => comment.deleted !== true) };
+async function oneAnswer(name: string, pulls: readonly StandinPull[], comments: Said[], expected: Answer): Promise<void> {
+  const issue: StandinIssue = { id: ID, repository: REPOSITORY, number: 1, title: 'Fix it', task: 'Fix it.', poster: OWNER, amount: 45, createdAt: at(-10), state: 'open', pulls: [...pulls], comments: comments.filter(comment => comment.deleted !== true) };
   r.standin.issues = [issue];
   r.clock.at = NOW + 100 * MINUTE;
   await refreshUntilDone(r);
-  expect(byModule(pulls, comments)).toEqual(expected);
+  expect(byModule([...pulls], comments)).toEqual(expected);
   toTheTool();
   expect(readChoice(`/case/${name}`, PLACE, null)).toEqual(expected);
-  expect(await byWebsite(pulls)).toEqual(expected);
+  expect(await byWebsite([...pulls])).toEqual(expected);
 }
 
 // Every combination of two pull requests, each open or merged, the poster's own or a solver's, with no accept or an accept of

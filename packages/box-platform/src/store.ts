@@ -44,6 +44,8 @@ export async function log(db: Db, at: number, reason: string, issue: string | nu
 
 /** A pull request row, as `p`, is a solution: not a draft, unless the owner already accepted it. */
 export const SOLUTION = `(p.state != 'draft' OR EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = p.bounty_id AND a.pull_number = p.number))`;
+/** A pull request row, as `p` of bounty `b`, is a merged solution: merged on GitHub and not the poster's own. */
+export const MERGED_SOLUTION = `(p.state = 'merged' AND NOT (COALESCE(p.author_id = b.poster_id, 0) OR p.author = b.poster COLLATE NOCASE))`;
 /** A paid_clicks row is a record of payment only when the solver wrote it about themself ("I got paid") and has not withdrawn it. */
 export const SOLVER_SAID = (row = 'paid_clicks'): string => `${row}.withdrawn = 0 AND ${row}.by_login = ${row}.to_login COLLATE NOCASE`;
 /** Not settled: no provider has the payment, and the solver has not said they got paid. `b` is a row of bounties. */

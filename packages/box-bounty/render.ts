@@ -6,7 +6,7 @@
 
 import { notAccepted } from './accept.js';
 import { CLOSE_WORDS } from './how-to.js';
-import { solverPayee } from './untrusted.js';
+import { solverAccount, solverPayee } from './untrusted.js';
 import { GIT_LEAST } from './git.js';
 import { GH_LEAST } from './gh.js';
 import { refreshGitHubStatus } from './collect.js';
@@ -200,7 +200,7 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
     if (unread(record)) { lines.push(...unavailableLines(record)); continue; }
     const accepted = record.accepted;
     lines.push(accepted === undefined ? '  closed, nothing accepted' : `  accepted: #${accepted.n} by ${solverPayee(accepted.solver)}`);
-    if (accepted === undefined) for (const { n, author } of record.merged ?? []) lines.push(`  #${n} by ${author}, merged, not accepted`);
+    if (accepted === undefined) for (const { n, author } of record.merged ?? []) lines.push(`  #${n} by ${solverAccount(author)}, merged, not accepted`);
     const owed = payLine(repoRoot, record);
     if (owed !== null) lines.push(`  ${owed}`);
     const next = nextStep(record);

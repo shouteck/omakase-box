@@ -12,7 +12,7 @@ import { fillToDo } from '../../packages/box-platform/src/to-do.js';
 import { redact } from '../../packages/box-platform/src/stripe.js';
 import { dueNeeds, needOf } from '../../packages/box-platform/src/needs.js';
 import { type StandinIssue } from '../../packages/box-platform/standin/standin.js';
-import { MINUTE, NOW, recordByHand, rig, type Rig, refreshUntilDone, schemaAt } from './support.js';
+import { accepting, MINUTE, NOW, recordByHand, rig, type Rig, refreshUntilDone, schemaAt } from './support.js';
 import { StripeStandin } from './stripe-standin.js';
 
 const ORIGIN = 'https://board.test';
@@ -79,7 +79,7 @@ async function merged(...issues: StandinIssue[]): Promise<void> {
   r.clock.at = NOW - 20 * MINUTE;
   await refreshUntilDone(r);
   if (row !== null) await env.DB.prepare('UPDATE automatic_payment SET maximum = ? WHERE github_id = ?').bind(row.maximum, OWNER_ID).run();
-  r.standin.issues = closed;
+  r.standin.issues = closed.map(accepting);
   r.clock.at = NOW + 10 * MINUTE;
   await refreshUntilDone(r);
 }
@@ -210,12 +210,12 @@ describe('nothing is charged', () => {
     expect(await stateOf()).toBe('paid');
     expect(s.intents).toHaveLength(1);
   });
-  it('when two solutions landed: the owner decides', async () => {
+  it('when two solutions landed and none is accepted', async () => {
     await ownerOn();
     await solverReady();
     await merged(issue({ pulls: [{ number: 7, author: SOLVER, state: 'closed', merged_at: after, created_at: after }, { number: 8, author: 'example-rook', state: 'closed', merged_at: after, created_at: after }] }));
     await settle();
-    expect(await stateOf()).toBe('owner-decides');
+    expect(await stateOf()).toBeNull();
     expect(s.intents).toEqual([]);
   });
   it('when the merge brought nothing the posted commit did not have', async () => {
@@ -335,7 +335,7 @@ describe('never twice', () => {
 describe('decide alone', () => {
   const facts = (row: ChargeFacts['row']): ChargeFacts => ({
     amount: 45, poster: OWNER, on_at: new Date(NOW).toISOString(), recorded: false, row,
-    landed: [{ number: 7, author: SOLVER, author_id: SOLVER_ID, merged_at: after }],
+    landed: [{ number: 7, author: SOLVER, author_id: SOLVER_ID, accepted_at: after }],
     card: { payment_method: 'pm_saved', customer: 'cus_1', limit: 45 }, solver: { account_id: 'acct_1', ready: true }
   });
   const at = NOW + 10 * MINUTE;
@@ -649,11 +649,11 @@ describe('the owner\'s own click (PF13)', () => {
     const started = await pay(token);
     expect(started.status).toBe(200);
   });
-  it('two that landed offer nothing: the owner chooses by hand', async () => {
+  it('two that landed and none accepted offer nothing', async () => {
     const token = await signIn(OWNER_ID, OWNER);
     await solverReady();
     await merged(issue({ pulls: [{ number: 7, author: SOLVER, state: 'closed', merged_at: after, created_at: after }, { number: 8, author: 'example-rook', state: 'closed', merged_at: after, created_at: after }] }));
-    expect((await pay(token)).body.error).toContain('More than one solution');
+    expect((await pay(token)).body.error).toContain('Nothing is owed');
     expect(s.sessions.size).toBe(0);
   });
   it('a second click, and three at once, are one page', async () => {
@@ -947,7 +947,6 @@ describe('what each due payment waits for, read in sets', () => {
     expect(needOf(pure({ held: { state: 'declined', payment_method: 'pm_new', provider: null, at: NOW }, route, landed: one, covered: false })).need).toBe('pay');
     expect(needOf(pure({ held: { state: 'owner-paying', payment_method: 'pm_old', provider: null, at: NOW }, route, landed: one })).need).toBe('confirm');
     expect(needOf(pure({ held: { state: 'owner-must-authenticate', payment_method: 'pm_old', provider: null, at: NOW }, route, landed: one })).need).toBe('confirm');
-    expect(needOf(pure({ landed: [...one, { number: 8, author: 'example-fern', author_id: 7002 }] as never })).need).toBe('choose');
   });
   it('a payment that automatic payment does not cover is pay, never coming, whatever else is true', () => {
     expect(needOf(pure({ route, landed: one, covered: false })).need).toBe('pay');
@@ -1218,13 +1217,13 @@ describe('S5 rule 2: the solver says they got paid by hand', () => {
     expect((await receipt(solver, null)).status).toBe(200);
     expect(await view(solver)).toMatchObject({ payment: { state: 'owed' } });
   });
-  it('a stranger, and a solver when two are owed, cannot record it', async () => {
+  it('a stranger, and a solver when nothing is owed, cannot record it', async () => {
     await ownerOn();
     await solverReady();
     const stranger = await signIn(9999, 'example-rook');
     await merged(issue({ pulls: [{ number: 7, author: SOLVER, state: 'closed', merged: true, merged_at: after, created_at: new Date(NOW).toISOString() }, { number: 8, author: 'example-fern', state: 'closed', merged: true, merged_at: after, created_at: new Date(NOW).toISOString() }] } as Partial<StandinIssue>));
     expect((await receipt(stranger, 'received')).status).toBe(403);
-    // With two solutions owed there is no single payee, so the solver is not the one owed: refused, the owner chooses.
+    // Neither merged solution is accepted, so nobody is owed: the solver is refused.
     const solver = await signIn(SOLVER_ID, SOLVER);
     expect((await receipt(solver, 'received')).status).toBe(403);
   });

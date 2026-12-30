@@ -1,6 +1,5 @@
-// BT117 — merges are read from GitHub. A merged solution (the merge commit is not the head) is accepted when it is the only
-// one; one whose head is the merge commit may be merged and waits for the poster, unless the posted commit already contains
-// it; the poster's own pull request is never a solution. Against the GitHub stand-in.
+// BT117, OA1 — merges are read from GitHub and say nothing about the deal: a merged solution, however it was merged, waits
+// for the poster's accept; the poster's own pull request is never a solution. Against the GitHub stand-in.
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -28,82 +27,74 @@ function mergeB(g: GithubFixture, n: number): void {
   markMerged(g, n, headOfPull(g, n)!);
 }
 
+// A squash and a rebase leave one new commit on the branch: the head's files, the tip as its only parent.
+function mergeOnto(g: GithubFixture, n: number, message: string): void {
+  const merged = onBare(g, ['commit-tree', `${headOfPull(g, n)!}^{tree}`, '-p', tipOf(g), '-m', message]);
+  onBare(g, ['update-ref', `refs/heads/box-bounty/${g.id}`, merged]);
+  markMerged(g, n, merged);
+}
+const WAYS: [string, (g: GithubFixture, n: number) => void][] = [
+  ['a merge commit', mergeA],
+  ['a squash', (g, n) => mergeOnto(g, n, 'Solution (#1)')],
+  ['a rebase', (g, n) => mergeOnto(g, n, 'Solution')],
+  ['a push by hand', mergeB]
+];
+
 const solve = (g: GithubFixture, author: string, file = `${author}.txt`) => g.pr(author, { [file]: `${author}\n` });
 const posted = (run: (g: GithubFixture) => void, reward = 0) => () => fixture(g => { run(g); }, undefined, undefined, reward);
 const entry = (g: GithubFixture) => (statusDocument(g.repo, { id: g.id }, () => {})['bounties'] as { next: string | null; notAccepted: { n: number; state: string }[] }[])[0]!;
 const texts = (g: GithubFixture) => [renderStatus(g.repo), renderStatus(g.repo, { id: g.id })];
 const writes = (g: GithubFixture) => ({ comments: g.state().comments.length, body: g.state().issues[0]!.body, state: g.state().issues[0]!.state, tip: tipOf(g) });
-const message = (action: () => unknown): string => { try { action(); } catch (error) { return (error as Error).message; } return 'no error'; };
 const short = (g: GithubFixture, n: number) => headOfPull(g, n)!.slice(0, 12);
 
 describe('BT117: the rule table', { timeout: 180000 }, () => {
-  it('one merged solution is accepted', posted(g => {
-    solve(g, 'solver1'); mergeA(g, 1);
-    for (const text of texts(g)) expect(text).toContain('accepted: #1 by');
-    expect(renderStatus(g.repo, { id: g.id })).toContain(', merged on GitHub');
-    expect(entry(g)).toMatchObject({ notAccepted: [], next: `omakase-box close ${g.id}` });
-    expect(closeBounty(g.repo, g.id).outcome).toBe('accepted');
-  }));
-
-  it('one that may be merged is named and waits; accept takes it', posted(g => {
-    solve(g, 'solver1'); mergeB(g, 1);
+  it.each(WAYS)('merged by %s and not accepted: status names it and offers accept, which takes it', (_way, merge) => posted(g => {
+    solve(g, 'solver1'); merge(g, 1);
     for (const text of texts(g)) {
-      expect(text).toContain('#1 may be merged; accept it if it is the solution');
+      expect(text).toContain('#1 by solver1, merged: "app.txt", "solver1.txt"');
       expect(text).toContain(`omakase-box accept ${g.id} 1 ${short(g, 1)}`);
       expect(text).not.toContain('accepted: #1');
     }
-    expect(entry(g)).toMatchObject({ notAccepted: [{ n: 1, state: 'may-be-merged' }], next: `omakase-box accept ${g.id} 1 ${short(g, 1)}` });
+    expect(entry(g)).toMatchObject({ notAccepted: [{ n: 1, state: 'merged' }], next: `omakase-box accept ${g.id} 1 ${short(g, 1)}` });
+    expect(g.state().comments).toEqual([]);
     expect(acceptBounty(g.repo, g.id, 1, headOfPull(g, 1)!).posted).toBe(true);
+    expect(renderStatus(g.repo, { id: g.id })).toContain('accepted: #1 by');
+    expect(renderStatus(g.repo, { id: g.id })).toContain(', merged on GitHub');
     expect(closeBounty(g.repo, g.id).outcome).toBe('accepted');
-  }));
+  })());
 
-  it('with only one that may be merged, close ends the bounty with nobody accepted', posted(g => {
-    solve(g, 'solver1'); mergeB(g, 1);
+  it.each(WAYS)('merged by %s and not accepted: close ends the bounty with nobody accepted', (_way, merge) => posted(g => {
+    solve(g, 'solver1'); merge(g, 1);
+    const tip = tipOf(g);
     expect(closeBounty(g.repo, g.id).outcome).toBe('closed');
     expect(g.state().comments).toEqual([]);
     expect(g.state().issues[0]!.state).toBe('closed');
-  }));
+    expect(tipOf(g)).toBe(tip);
+    expect(renderStatus(g.repo, { id: g.id })).toContain('#1 by solver1, merged, not accepted');
+  })());
 
-  it('with only one that may be merged, another solution can be accepted', posted(g => {
-    solve(g, 'solver1'); solve(g, 'solver2'); mergeB(g, 1);
+  it('with one merged, another solution can be accepted', posted(g => {
+    solve(g, 'solver1'); solve(g, 'solver2'); mergeA(g, 1);
     expect(acceptBounty(g.repo, g.id, 2, headOfPull(g, 2)!).posted).toBe(true);
     expect(renderStatus(g.repo, { id: g.id })).toContain('accepted: #2 by');
   }));
 
-  it('several that may be merged: named, and close ends the bounty with nobody accepted', posted(g => {
-    solve(g, 'solver1'); solve(g, 'solver2'); mergeB(g, 1); mergeB(g, 2);
-    for (const text of texts(g)) expect(text).toContain('#1, #2 are merged');
-    expect(entry(g)).toMatchObject({ next: `omakase-box accept ${g.id} <number> <commit>` });
-    expect(closeBounty(g.repo, g.id).outcome).toBe('closed');
-    expect(g.state().comments).toEqual([]);
-  }));
-
-  it('a merged one beside one that may be: only the merged one can be accepted', posted(g => {
-    solve(g, 'solver1'); solve(g, 'solver2'); solve(g, 'solver3'); mergeA(g, 1); mergeB(g, 2);
-    // The pushed-by-hand one does not count, so the one real merge is the accepted solution and no other can be accepted over it.
-    expect(renderStatus(g.repo, { id: g.id })).toContain('accepted: #1 by');
-    expect(entry(g).notAccepted).toEqual([]);
+  it('two merged: both are listed and either can be accepted; once one is, no other', posted(g => {
+    solve(g, 'solver1'); solve(g, 'solver2'); mergeA(g, 1); mergeA(g, 2);
+    for (const text of texts(g)) {
+      expect(text).toContain('#1 by solver1, merged');
+      expect(text).toContain('#2 by solver2, merged');
+    }
+    expect(entry(g).notAccepted).toEqual([expect.objectContaining({ n: 1, state: 'merged' }), expect.objectContaining({ n: 2, state: 'merged' })]);
+    expect(acceptBounty(g.repo, g.id, 2, headOfPull(g, 2)!).posted).toBe(true);
     const before = writes(g);
-    refused(() => acceptBounty(g.repo, g.id, 3, headOfPull(g, 3)!), 'already-accepted');
-    refused(() => acceptBounty(g.repo, g.id, 2, headOfPull(g, 2)!), 'already-accepted');
+    refused(() => acceptBounty(g.repo, g.id, 1, headOfPull(g, 1)!), 'already-accepted');
     expect(writes(g)).toEqual(before);
-    expect(acceptBounty(g.repo, g.id, 1, headOfPull(g, 1)!).posted).toBe(true);
-    expect(closeBounty(g.repo, g.id).outcome).toBe('accepted');
-  }));
-
-  it('a head the posted commit contains, named as its own merge, is no solution', posted(g => {
-    const contained = loadRecord(g.repo, g.id).github!.commit;
-    solve(g, 'solver1');
-    g.update({ prs: g.state().prs.map(pr => ({ ...pr, head: { sha: contained } })) });
-    markMerged(g, 1, contained);
-    for (const text of texts(g)) expect(text).not.toMatch(/accepted: #|may be merged|are merged|in main/);
-    expect(entry(g).notAccepted).toEqual([]);
-    expect(closeBounty(g.repo, g.id).outcome).toBe('closed');
   }));
 
   it('the poster\'s own merged pull request is no solution', posted(g => {
     solve(g, 'owner'); mergeA(g, 1);
-    for (const text of texts(g)) expect(text).not.toMatch(/accepted: #|may be merged|is merged/);
+    for (const text of texts(g)) expect(text).not.toMatch(/accepted: #|, merged/);
     expect(entry(g).notAccepted).toEqual([]);
     expect(closeBounty(g.repo, g.id).outcome).toBe('closed');
   }));

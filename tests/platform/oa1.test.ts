@@ -122,6 +122,7 @@ describe('OA1 a: merged and never accepted', () => {
     await settle();
     expect(await bounty()).toMatchObject({ state: 'solutions-waiting', accepted: null, payment: { state: 'nothing-owed', owed: null } });
     expect((await send('/api/board')).body.open_total).toBe(1);
+    expect((await send('/bounties.json')).body.bounties).toMatchObject([{ state: 'solutions-waiting' }]);
     expect(await payLines()).toEqual([]);
     expect(charged()).toBe(0);
     expect(await paid()).toBeNull();

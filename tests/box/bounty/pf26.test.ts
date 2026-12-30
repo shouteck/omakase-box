@@ -95,8 +95,8 @@ describe('status on a taken bounty', { timeout: 120000 }, () => {
     expect(attemptStatus(id)).toBe(`${id} submitted #${number}, waiting for @owner`);
     // The poster's tool lands the attempt on the bounty branch; GitHub then marks the pull request merged.
     git(bare, ['update-ref', `refs/heads/box-bounty/${id}`, `refs/heads/box-solve/${id}-solver`]);
-    // Merged without an accept still counts as accepted (BT109); the website has not read it yet.
-    expect(attemptStatus(id)).toBe(`${id} accepted; the website has not read it yet`);
+    // Merged is not accepted (OA1): the line says so.
+    expect(attemptStatus(id)).toBe(`${id} submitted #${number}, merged, not accepted yet; waiting for @owner`);
   }));
 
   it('each payment state reads from the board\'s public answer as its own line, from the solver\'s side; no board session is used', () => postedFixture(({ bare, id, state, update }) => {
@@ -108,7 +108,6 @@ describe('status on a taken bounty', { timeout: 120000 }, () => {
       [{ state: 'nothing-owed' }, `${id} accepted; the website has not read it yet`],
       [{ state: 'owed', owed: { to: 'solver', amount: 45, since: SINCE } }, `${id} accepted, @owner owes you $45`],
       [{ state: 'owed', owed: { to: 'fern', amount: 45, since: SINCE } }, `${id} accepted, @owner owes @fern $45`],
-      [{ state: 'owner-decides', owed: { to_one_of: ['solver', 'fern'], amount: 45, since: SINCE } }, `${id} accepted; @owner chooses whom to pay`],
       [{ state: 'recorded', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID } }, `${id} marked as paid; confirm it: ${page}`],
       [{ state: 'recorded', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID, source: 'stripe' } }, `${id} paid $45 through Stripe`],
       [{ state: 'recorded', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID, source: 'paypal' } }, `${id} paid $45 through PayPal`],

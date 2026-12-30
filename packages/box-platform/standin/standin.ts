@@ -312,6 +312,11 @@ export function seedStates(standin: Standin, now: number): void {
     { ...base, id: STATE_IDS.owed, number: 55, title: 'Duplicate rows after a retry', state: 'closed', closedAt: ago(1), pulls: [pull(68, 'example-quill', ago(1))] },
     { ...base, id: STATE_IDS.private, repository: 'example-hidden/vault', number: 3, title: 'PRIVATE SAMPLE', task: 'PRIVATE SAMPLE TASK' }
   );
+  // The two that are owed or paid have the poster's accept; the one with two merged solutions has none.
+  for (const [id, number] of [[STATE_IDS.merged, 64], [STATE_IDS.owed, 68]] as const) {
+    const at = ago(1);
+    standin.issues.find(issue => issue.id === id)!.comments = [{ login: base.poster, association: 'OWNER', body: `omakase accept ${id} #${number} ${'a'.repeat(40)}`, created_at: at, updated_at: at }];
+  }
   standin.gotPaid.push({ bounty: STATE_IDS.merged, solver: 'example-quill', amount: 45, at: ago(0) });
 }
 

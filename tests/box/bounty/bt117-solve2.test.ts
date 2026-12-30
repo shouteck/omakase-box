@@ -204,17 +204,15 @@ describe('status of a taken bounty with nothing submitted (BT117)', { timeout: 1
     });
   });
 
-  it('closed on GitHub, merged into the bounty branch with no comment, the website not yet knowing: "#<n> was accepted"', async () => {
+  it('closed on GitHub, merged into the bounty branch with no comment, the website not yet knowing: "closed, nothing accepted"', async () => {
     const { id, base } = postedWorld();
     serve(id, await websiteAnswer(id, async (run: Run) => { await postedRow(run, id, base); }));
     withBoard(({ bare, waitingPr, state, update }) => {
-      const number = state().prs[0]!.number;
       takeAndCommit(update, id);
-      // The solver's pull request, not the owner's own, merged by a merge commit of its own (a head named as the merge is unconfirmed,
-      // and only an accept comment chooses that one).
+      // Someone else's pull request, merged: merging accepts nothing.
       update({ prs: state().prs.map(pr => ({ ...pr, user: { login: 'someone' }, merge_commit_sha: 'b'.repeat(40) })), issues: state().issues.map(issue => ({ ...issue, state: 'closed' })) });
       git(bare, ['update-ref', `refs/heads/box-bounty/${id}`, waitingPr]);
-      expect(attemptStatus(id)).toBe(`${id}: #${number} was accepted`);
+      expect(attemptStatus(id)).toBe(`${id} closed, nothing accepted`);
     });
   });
 
@@ -270,14 +268,12 @@ describe('submit reads the issue on GitHub before anything is pushed (BT117)', {
 });
 
 describe('the payment line for each ending (BT117)', { timeout: 120000 }, () => {
-  it('merged into the bounty branch with nothing read as paid: "accepted; the website has not read it yet" once the website says nothing-owed', async () => {
+  it('merged into the bounty branch and not accepted: "merged, not accepted yet" once the website says nothing-owed', async () => {
     const { id, base } = postedWorld();
     serve(id, await websiteAnswer(id, async (run: Run) => { await postedRow(run, id, base); }));
     const ended = await websiteAnswer(id, async (run: Run) => {
       await postedRow(run, id, base);
       await pullRow(run, id, 2, 'solver', 'merged', '2026-11-05T00:00:00.000Z');
-      // Pushed to the bounty branch by hand: the website states nothing owed.
-      await run('UPDATE pull_requests SET pushed = 1 WHERE bounty_id = ?', id);
     });
     withBoard(({ bare, state, update }) => {
       update({ account: 'solver' });
@@ -289,7 +285,7 @@ describe('the payment line for each ending (BT117)', { timeout: 120000 }, () => 
       git(bare, ['update-ref', `refs/heads/box-bounty/${id}`, `refs/heads/box-solve/${id}-solver`]);
       expect(number).toBeGreaterThan(0);
       serve(id, ended);
-      expect(attemptStatus(id)).toBe(`${id} accepted; the website has not read it yet`);
+      expect(attemptStatus(id)).toBe(`${id} submitted #${number}, merged, not accepted yet; waiting for @owner`);
     });
   });
 

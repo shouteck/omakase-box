@@ -16,7 +16,7 @@ import { dueNeeds } from './needs.js';
 import { FROM_LISTED, readBounty, stateOf } from './query.js';
 import { LOGIN } from './refresh.js';
 import { payLine, readLine } from './to-do.js';
-import { GONE_TITLE, isGone, SOLUTION } from './store.js';
+import { GONE_TITLE, isGone, MERGED_SOLUTION, SOLUTION } from './store.js';
 import { ownerOnlyAllowed, payeeOf, payeePull, roleOf, same } from './visibility.js';
 
 const SESSION_COOKIE = '__Host-board_session';
@@ -306,9 +306,9 @@ async function bountiesOf(env: Env, viewer: Viewer, now: number) {
     if (await readBounty(env, read.find(row => row.repository.toLowerCase() === repository)!.id, now) === null) gone.add(repository);
   }
   const rows = read.filter(row => !gone.has(row.repository.toLowerCase()));
-  const pulls = (await env.DB.prepare(`SELECT p.bounty_id, p.state, p.number FROM pull_requests p JOIN bounties b ON b.id = p.bounty_id WHERE b.poster_id = ? AND ${SOLUTION} ORDER BY p.number`).bind(viewer.github_id).all<{ bounty_id: string; state: string; number: number }>()).results;
+  const pulls = (await env.DB.prepare(`SELECT p.bounty_id, p.state, p.number, ${MERGED_SOLUTION} AS merged_solution FROM pull_requests p JOIN bounties b ON b.id = p.bounty_id WHERE b.poster_id = ? AND ${SOLUTION} ORDER BY p.number`).bind(viewer.github_id).all<{ bounty_id: string; state: string; number: number; merged_solution: number }>()).results;
   // The first merged solution of a bounty nobody accepted: the row says so.
-  const mergedNow = (id: string): number | undefined => pulls.find(pull => pull.bounty_id === id && pull.state === 'merged')?.number;
+  const mergedNow = (id: string): number | undefined => pulls.find(pull => pull.bounty_id === id && pull.merged_solution)?.number;
   // PF73: an accepted bounty is `accepted` in its stage's facts, whatever its pull requests say.
   const accepted = new Map((await env.DB.prepare('SELECT a.bounty_id, a.pull_number FROM acceptances a JOIN bounties b ON b.id = a.bounty_id WHERE b.poster_id = ?').bind(viewer.github_id).all<{ bounty_id: string; pull_number: number }>()).results.map(row => [row.bounty_id, { pull_number: row.pull_number }] as const));
   const inputs = new Map((await loadPayments(env.DB, 'b.poster_id = ?', viewer.github_id)).map(input => [input.id, input]));
@@ -318,7 +318,9 @@ async function bountiesOf(env: Env, viewer: Viewer, now: number) {
     if (input === undefined) {
       const state = stateOf(row.issue_state, pulls.filter(pull => pull.bounty_id === row.id), accepted.get(row.id) ?? null);
       const merged = accepted.has(row.id) ? undefined : mergedNow(row.id);
-      return { ...base, stage: state === 'closed-none' ? 'closed' : state === 'solutions-waiting' ? 'solutions' : 'waiting', ...(merged === undefined || state === 'closed-none' ? {} : { merged_unaccepted: merged }) };
+      // A merged solution can still be accepted after the issue is closed, so its row stays with the ones waiting.
+      if (merged !== undefined) return { ...base, stage: 'solutions', merged_unaccepted: merged };
+      return { ...base, stage: state === 'closed-none' ? 'closed' : state === 'solutions-waiting' ? 'solutions' : 'waiting' };
     }
     const payment = paymentOf(input);
     const charge = payment.charge !== null && payment.charge.state !== 'looked' ? payment.charge : null;

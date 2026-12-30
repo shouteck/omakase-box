@@ -5,7 +5,7 @@ import { handle } from '../../packages/box-platform/src/api.js';
 import { settleCharges } from '../../packages/box-platform/src/charge.js';
 import { STRIPE_VERSION } from '../../packages/box-platform/src/stripe.js';
 import { type StandinIssue } from '../../packages/box-platform/standin/standin.js';
-import { MINUTE, NOW, rig, type Rig, refreshUntilDone } from './support.js';
+import { accepting, MINUTE, NOW, rig, type Rig, refreshUntilDone } from './support.js';
 import { StripeStandin } from './stripe-standin.js';
 
 const ORIGIN = 'https://board.test';
@@ -62,7 +62,7 @@ async function merged(): Promise<void> {
   r.standin.issues = open;
   r.clock.at = NOW - 20 * MINUTE;
   await refreshUntilDone(r);
-  r.standin.issues = closed;
+  r.standin.issues = closed.map(accepting);
   r.clock.at = NOW + 10 * MINUTE;
   await refreshUntilDone(r);
 }

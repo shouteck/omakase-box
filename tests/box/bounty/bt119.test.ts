@@ -114,9 +114,12 @@ describe('BT119 — a post stopped by the earlier version still finishes', { tim
 });
 
 describe('BT119 — how a bounty stands is read from GitHub', { timeout: 120000 }, () => {
-  it.each(['merge', 'squash', 'rebase'] as const)('merged on GitHub as a %s counts with no accept comment, and close settles it', how => fixture(g => {
+  it.each(['merge', 'squash', 'rebase'] as const)('merged on GitHub as a %s counts only once accepted, and close then settles it', how => fixture(g => {
     const sha = g.pr('solver');
     mergeOnGitHub(g, 1, sha, how);
+    expect(statusOf(g)).not.toContain('accepted: #1');
+    expect(statusOf(g)).toContain(`next: omakase-box accept ${g.id} 1`);
+    acceptBounty(g.repo, g.id, 1, sha);
     expect(statusOf(g)).toContain('accepted: #1 by');
     expect(statusOf(g)).toContain(`next: omakase-box close ${g.id}`);
     const result = closeBounty(g.repo, g.id);
@@ -132,7 +135,7 @@ describe('BT119 — how a bounty stands is read from GitHub', { timeout: 120000 
     expect(comments(g)).toHaveLength(1);
   }));
 
-  it('a hand push does not count and does not block close; it can be accepted after closing', () => fixture(g => {
+  it('a hand push is not accepted by itself and does not block close; it can be accepted after closing', () => fixture(g => {
     const sha = g.pr('solver');
     pushByHand(g, sha);
     expect(statusOf(g)).toContain(`omakase-box accept ${g.id} 1`);
@@ -148,19 +151,15 @@ describe('BT119 — how a bounty stands is read from GitHub', { timeout: 120000 
     expect(statusOf(g)).toContain('accepted: #1 by');
   }));
 
-  it('one pushed by hand cannot be accepted over a real merge', () => fixture(g => {
+  it('one pushed by hand can be accepted although another was merged on GitHub', () => fixture(g => {
     const first = g.pr('solver');
     const second = g.pr('other');
     mergeOnGitHub(g, 1, first, 'squash');
     pushByHand(g, second);
     const before = head(g);
-    {
-      expect(() => acceptBounty(g.repo, g.id, 2, second)).toThrow(`#1 is merged; its solver is owed; nothing was sent; next: omakase-box status ${g.id}`);
-    }
+    expect(acceptBounty(g.repo, g.id, 2, second).posted).toBe(true);
     expect(head(g)).toBe(before);
-    expect(comments(g)).toEqual([]);
-    expect(acceptBounty(g.repo, g.id, 1, first).posted).toBe(true);
-    expect(comments(g)).toEqual([acceptText(g.id, 1, first)]);
+    expect(comments(g)).toEqual([acceptText(g.id, 2, second)]);
   }));
 
   it('an accept whose solver cannot be read is not closed over', () => fixture(g => {
@@ -199,13 +198,14 @@ describe('BT119 — how a bounty stands is read from GitHub', { timeout: 120000 
     expect(comments(g)).toEqual([]);
   }));
 
-  it('two merged solutions and none accepted: close refuses', () => fixture(g => {
+  it('two merged solutions and none accepted: close ends the bounty with nothing accepted', () => fixture(g => {
     const first = g.pr('solver');
     const second = g.pr('other');
     mergeOnGitHub(g, 1, first, 'squash');
     mergeOnGitHub(g, 2, second, 'squash');
-    refused(() => closeBounty(g.repo, g.id), 'merged-unchosen');
-    expect(issue(g).state).toBe('open');
+    expect(closeBounty(g.repo, g.id).outcome).toBe('closed');
+    expect(comments(g)).toEqual([]);
+    expect(issue(g).state).toBe('closed');
   }));
 
   it('an accepted solution that is merged nowhere is closed over: the branch goes and the acceptance stays', () => fixture(g => {

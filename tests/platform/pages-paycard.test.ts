@@ -165,15 +165,6 @@ describe('Your page: the payment card', () => {
     await close();
   });
 
-  it('no solver chosen: the first line is the title and the second Choose who to pay, never a row named Choose', async () => {
-    const { page, close } = await openWith({ ...base, you_owe: [due('bt-aaaaaaaaaaaa', { to: null, ways: [], via: null, title: 'Fix the ledger export' })] });
-    await expect.poll(() => page.locator('.pc .rw1 .n').count()).toBe(1);
-    expect(await page.locator('.pc .rw1 .n').innerText()).toBe('Fix the ledger export');
-    expect(await page.locator('.pc .rw1 .t').innerText()).toBe('Choose who to pay');
-    expect(await page.locator('.pc').innerText()).not.toContain('Choose\n');
-    await close();
-  });
-
   it('the window names the saved card: Stripe •••• 1111', async () => {
     const { page, close } = await openWith({ ...base, you_owe: [due('bt-aaaaaaaaaaaa')] });
     await expect.poll(() => page.locator('.pc .rw1 input[type="checkbox"]').count()).toBe(1);
