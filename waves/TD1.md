@@ -27,6 +27,8 @@ the minute run finds its work, and that a payment due after an accept starts at 
 - `migrations/pf78.sql` creates the table and the indexes the minute run's other questions use. It goes on before the
   deploy and older code is unaffected by it.
 
+The sandbox run script and the board rehearsal, which have the board read at once, bring the `read` lines forward.
+
 Records: CONTRACTS.md restates BD3 and adds BD4 (an acceptance is never saved without its line) and BD5 (one charge),
 each with a guard break. BOUNTY.md, the board's README and DEPLOY.md follow.
 
