@@ -13,36 +13,25 @@ const ago = (days: number) => new Date(NOW - days * DAY).toISOString();
 const OWNER = 'example-mara';
 const SOLVER = 'example-quill';
 
-const merged = (over: Partial<BountyPayment['pulls'][number]> = {}) => ({ number: 1, author: SOLVER, merged_at: ago(6), pushed: 0, state: 'merged', ...over });
-const input = (over: Partial<BountyPayment> = {}): BountyPayment => ({ id: 'bt-000000000001', title: 't', repository: 'o/r', amount: 50, poster: OWNER, pulls: [merged()], click: null, receipt: null, ...over });
+const merged = (over: Partial<BountyPayment['pulls'][number]> = {}) => ({ number: 1, author: SOLVER, state: 'merged', ...over });
+const input = (over: Partial<BountyPayment> = {}): BountyPayment => ({ id: 'bt-000000000001', title: 't', repository: 'o/r', amount: 50, poster: OWNER, pulls: [merged()], accepted: { number: 1, at: ago(6) }, click: null, receipt: null, ...over });
 const paid = (at: string, withdrawn = 0) => ({ at, amount: 50, withdrawn });
 const says = (word: 'received', record_at: string) => ({ says: word, record_at, at: ago(0), payee: SOLVER });
 
 describe('one bounty\'s facts', () => {
-  it('a merged rewarded bounty, nothing recorded: owed, since the merge', () => {
+  it('an accepted rewarded bounty, nothing recorded: owed, since the accept', () => {
     expect(paymentOf(input())).toMatchObject({ state: 'owed', owed: { to: SOLVER, amount: 50, since: ago(6), source: 'github' }, recorded_paid: null, solver_says: null });
   });
-  it.each([['pushed to the branch by hand', 1], ['not read yet', null]])('marked merged but %s: nothing is owed', (_name, pushed) => {
-    expect(paymentOf(input({ pulls: [merged({ pushed })] }))).toMatchObject({ state: 'nothing-owed', owed: null });
+  it('merged and not accepted: nothing is owed', () => {
+    expect(paymentOf(input({ accepted: null }))).toMatchObject({ state: 'nothing-owed', owed: null });
   });
-  it('pushed by hand: the answer names the lowest number and says what would make it owed', () => {
-    const pulls = [merged({ number: 5, author: 'example-rook', pushed: 1 }), merged({ number: 3, pushed: 1 })];
-    expect(paymentOf(input({ pulls }))).toMatchObject({ state: 'nothing-owed', by_hand: { number: 3, author: SOLVER },
-      note: '#3 was pushed to the bounty\'s branch by hand, not merged on GitHub. Nothing is owed until the poster accepts it.' });
-  });
-  it('the poster\'s own pull request pushed by hand is not named', () => {
-    expect(paymentOf(input({ pulls: [merged({ author: OWNER, pushed: 1 })] }))).not.toHaveProperty('by_hand');
-  });
-  it('pushed by hand, then accepted: owed to that solver', () => {
-    expect(paymentOf(input({ pulls: [merged({ pushed: 1 })], accepted: { number: 1, at: ago(2) } }))).toMatchObject({ state: 'owed', owed: { to: SOLVER } });
-  });
-  it('a paid bounty whose pull request was pushed by hand still reads as paid to that solver', () => {
-    expect(paymentOf(input({ pulls: [merged({ pushed: 1 })], click: { ...paid(ago(4)), to: SOLVER, by: OWNER } }))).toMatchObject({ state: 'recorded', owed: { to: SOLVER } });
+  it('a paid bounty with no acceptance still reads as paid to that solver', () => {
+    expect(paymentOf(input({ accepted: null, click: { ...paid(ago(4)), to: SOLVER, by: OWNER } }))).toMatchObject({ state: 'recorded', owed: { to: SOLVER, fact: 'payment recorded for pull request #1' } });
   });
   it('a second real merge after a payment changes nothing about the payment', () => {
     const click = { ...paid(ago(4)), to: SOLVER, by: OWNER };
     const before = paymentOf(input({ click }));
-    const after = paymentOf(input({ click, pulls: [merged(), merged({ number: 2, author: 'example-rook', merged_at: ago(3) })] }));
+    const after = paymentOf(input({ click, pulls: [merged(), merged({ number: 2, author: 'example-rook' })] }));
     expect(after).toMatchObject({ state: 'recorded', owed: { to: SOLVER }, recorded_paid: before.recorded_paid! });
   });
   it('the click is the board\'s record, attributed to who clicked', () => {
@@ -56,20 +45,21 @@ describe('one bounty\'s facts', () => {
   it('an answer about an earlier record does not carry over', () => {
     expect(paymentOf(input({ click: { ...paid(ago(2)), to: SOLVER, by: SOLVER }, receipt: says('received', ago(4)) })).state).toBe('recorded');
   });
-  it('two merged: the owner decides; owed to nobody by name', () => {
-    const pulls = [merged(), merged({ number: 2, author: 'example-rook', merged_at: ago(3) })];
-    const payment = paymentOf(input({ pulls }));
-    expect(payment).toMatchObject({ state: 'owner-decides', owed: { to: null, to_one_of: [SOLVER, 'example-rook'], since: ago(6) } });
+  const two = [merged(), merged({ number: 2, author: 'example-rook' })];
+  it('two merged, none accepted: nothing is owed to anybody', () => {
+    expect(paymentOf(input({ pulls: two, accepted: null }))).toMatchObject({ state: 'nothing-owed', owed: null });
   });
-  it('two merged: a click naming one settles it for them; one naming anyone else changes nothing', () => {
-    const pulls = [merged(), merged({ number: 2, author: 'example-rook' })];
-    expect(paymentOf(input({ pulls, click: { ...paid(ago(1)), to: 'example-rook', by: OWNER } }))).toMatchObject({ state: 'recorded', owed: { to: 'example-rook' }, recorded_paid: { chosen_by_owner_from: [SOLVER, 'example-rook'] } });
-    expect(paymentOf(input({ pulls, click: { ...paid(ago(1)), to: 'example-pike', by: OWNER } })).state).toBe('owner-decides');
+  it('two merged, one accepted: owed to that one', () => {
+    expect(paymentOf(input({ pulls: two, accepted: { number: 2, at: ago(2) } }))).toMatchObject({ state: 'owed', owed: { to: 'example-rook', since: ago(2) } });
+  });
+  it('two merged, none accepted: a click naming one reads as paid to them; one naming anyone else changes nothing', () => {
+    expect(paymentOf(input({ pulls: two, accepted: null, click: { ...paid(ago(1)), to: 'example-rook', by: OWNER } }))).toMatchObject({ state: 'recorded', owed: { to: 'example-rook' } });
+    expect(paymentOf(input({ pulls: two, accepted: null, click: { ...paid(ago(1)), to: 'example-pike', by: OWNER } })).state).toBe('nothing-owed');
   });
   it('a $0 bounty has no payment facts', () => {
     expect(paymentOf(input({ amount: 0, click: { ...paid(ago(1)), to: SOLVER, by: SOLVER } }))).toMatchObject({ state: 'no-reward', owed: null, recorded_paid: null });
   });
-  it('no merge: nothing owed, even with a paid record', () => {
+  it('no pull request: nothing owed, even with a paid record', () => {
     expect(paymentOf(input({ pulls: [], click: { ...paid(ago(1)), to: SOLVER, by: SOLVER } }))).toMatchObject({ state: 'nothing-owed', owed: null, recorded_paid: null });
   });
 });
@@ -90,7 +80,6 @@ describe('what GitHub\'s list says about a merge', () => {
   let reading: StandinPull;
   const reread = async () => { r.clock.at += 15 * MINUTE; await refreshUntilDone(r); };
   const payment = async () => (await (await handle(new Request(`https://board.test/bounties/${id}.json`), r.env)).json() as any).bounty.payment;
-  const stored = async () => (await r.env.DB.prepare('SELECT pushed FROM pull_requests WHERE bounty_id = ? AND number = 51').bind(id).first<{ pushed: number | null }>())!.pushed;
   beforeEach(async () => {
     r = await rig('standin-read');
     r.standin.repositories.set(repository, { language: 'TypeScript', visibility: 'public' });
@@ -98,26 +87,11 @@ describe('what GitHub\'s list says about a merge', () => {
     r.standin.issues.push({ id, repository, number: 1, title: 'A merge', task: 'Fix it.', poster: OWNER, amount: 50, createdAt: ago(10), pulls: [reading] });
   });
   afterEach(async () => { await r.close(); });
-  it.each(['squash', 'rebase', 'merge commit'])('%s: a merge commit that is not the head is owed, from the list alone', async () => {
-    reading.merge_commit_sha = 'b'.repeat(40);
-    await reread();
-    expect(await stored()).toBe(0);
-    expect(await payment()).toMatchObject({ state: 'owed', owed: { to: SOLVER } });
-    expect(r.standin.requests.filter(path => path.includes('/pulls/51') || path.includes('/compare/'))).toEqual([]);
-  });
-  it.each<[string, Partial<StandinPull>]>([['the merge commit is the head', { pushed: true }], ['the merge commit cannot be read', { merge_commit_sha: 'not-a-sha' }]])('%s: not owed', async (_name, over) => {
+  it.each<[string, Partial<StandinPull>]>([['squash', { merge_commit_sha: 'b'.repeat(40) }], ['rebase', { merge_commit_sha: 'c'.repeat(40) }], ['merge commit', { merge_commit_sha: 'd'.repeat(40) }], ['pushed by hand', { pushed: true }]])('%s: merged and not accepted owes nothing, from the list alone', async (_name, over) => {
     Object.assign(reading, over);
     await reread();
-    expect(await stored()).toBe(1);
-    expect((await payment()).state).toBe('nothing-owed');
-  });
-  it('open, then merged: nothing is stated while open', async () => {
-    Object.assign(reading, { state: 'open', merged_at: undefined });
-    await reread();
-    expect(await stored()).toBeNull();
-    Object.assign(reading, { state: 'closed', merged_at: ago(1) });
-    await reread();
-    expect((await payment()).state).toBe('owed');
+    expect(await payment()).toMatchObject({ state: 'nothing-owed', owed: null });
+    expect(r.standin.requests.filter(path => path.includes('/pulls/51') || path.includes('/compare/'))).toEqual([]);
   });
 });
 
@@ -132,6 +106,8 @@ describe('on the real routes', () => {
   const repository = 'example-tidepool/ledger-lite';
   const pull = (number: number, author: string, over: Partial<StandinPull> = {}): StandinPull => ({ number, author, state: 'closed', created_at: ago(9), merged_at: ago(6), ...over });
   const issue = (id: string, number: number, poster: string, pulls: StandinPull[], over: Partial<StandinIssue> = {}): StandinIssue => ({ id, repository, number, title: `Bounty ${number}`, task: 'Do it.', poster, amount: 50, createdAt: ago(10), pulls, ...over });
+
+  const accepts = (id: string, number: number, poster: string): Partial<StandinIssue> => ({ comments: [{ login: poster, association: 'OWNER', body: `omakase accept ${id} #${number} ${'a'.repeat(40)}`, created_at: ago(2), updated_at: ago(2) }] });
 
   async function send(jar: Jar | null, path: string, init: RequestInit = {}): Promise<Response> {
     const headers = new Headers(init.headers);
@@ -166,29 +142,30 @@ describe('on the real routes', () => {
     r = await rig('standin-read');
     r.standin.repositories.set(repository, { language: 'TypeScript', visibility: 'public' });
     r.standin.issues.push(
-      issue(ID, 1, OWNER, [pull(11, SOLVER)]),
-      issue(TWO, 2, OWNER, [pull(12, 'example-fern'), pull(13, 'example-rook')]),
-      issue(SELF, 3, 'example-wren', [pull(14, 'example-wren')]),
-      issue(LATE, 4, 'example-sol', [pull(15, 'example-fern', { association: 'COLLABORATOR' })]),
+      issue(ID, 1, OWNER, [pull(11, SOLVER)], accepts(ID, 11, OWNER)),
+      issue(TWO, 2, OWNER, [pull(12, 'example-fern'), pull(13, 'example-rook')], accepts(TWO, 13, OWNER)),
+      issue(SELF, 3, 'example-wren', [pull(14, 'example-wren')], accepts(SELF, 14, 'example-wren')),
+      issue(LATE, 4, 'example-sol', [pull(15, 'example-fern', { association: 'COLLABORATOR' })], accepts(LATE, 15, 'example-sol')),
       issue('bt-aaaaaaaaaaa5', 5, 'example-new', [])
     );
     await refreshUntilDone(r);
   });
   afterEach(async () => { await r.close(); });
 
-  it('seen open, then pushed by hand: nothing owed; merged on GitHub: owed', async () => {
+  it('seen open, then merged: nothing owed; accepted: owed', async () => {
     const seeded = r.standin.issues.find(entry => entry.id === ID)!;
     const reading = seeded.pulls![0]!;
     const { merged_at: at } = reading;
     delete reading.merged_at;
+    delete seeded.comments;
     reading.state = 'open';
-    await r.env.DB.prepare('DELETE FROM pull_requests WHERE bounty_id = ?').bind(ID).run();
+    for (const table of ['pull_requests', 'acceptances']) await r.env.DB.prepare(`DELETE FROM ${table} WHERE bounty_id = ?`).bind(ID).run();
     await reread();
     expect((await facts(ID)).state).toBe('nothing-owed');
-    Object.assign(reading, { state: 'closed', merged_at: at!, pushed: true });
+    Object.assign(reading, { state: 'closed', merged_at: at! });
     await reread();
-    expect(await facts(ID)).toMatchObject({ state: 'nothing-owed', by_hand: { number: 11, author: SOLVER } });
-    reading.pushed = false;
+    expect((await facts(ID)).state).toBe('nothing-owed');
+    Object.assign(seeded, accepts(ID, 11, OWNER), { updatedAt: new Date(r.clock.at).toISOString() });
     await reread();
     expect(await facts(ID)).toMatchObject({ state: 'owed', owed: { to: SOLVER, amount: 50 } });
   });
@@ -232,11 +209,8 @@ describe('on the real routes', () => {
     expect((await facts(ID)).solver_says).toBeNull();
   });
 
-  it('two merged: nobody named until a payment record names one; then only that solver can answer', async () => {
-    expect(await facts(TWO)).toMatchObject({ state: 'owner-decides', owed: { to: null, to_one_of: ['example-fern', 'example-rook'] } });
-    expect((await post(await signIn('example-rook'), TWO, 'receipt', { says: 'received' })).status).toBe(403);
-    await recordByHand(r.env.DB, TWO, 'example-rook', new Date(r.clock.at).toISOString(), 50);
-    expect(await facts(TWO)).toMatchObject({ state: 'recorded', owed: { to: 'example-rook' }, recorded_paid: { chosen_by_owner_from: ['example-fern', 'example-rook'] } });
+  it('two merged, one accepted: only that solver is named and can answer', async () => {
+    expect(await facts(TWO)).toMatchObject({ state: 'owed', owed: { to: 'example-rook' } });
     expect((await post(await signIn('example-fern'), TWO, 'receipt', { says: 'received' })).status).toBe(403);
     expect((await post(await signIn('example-rook'), TWO, 'receipt', { says: 'received' })).status).toBe(200);
   });
