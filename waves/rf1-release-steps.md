@@ -25,4 +25,4 @@ Branch `wave/rf1-release-steps`, from `80bb745074e36de80aafa1bd13f4efa02ecc7f03`
 - A paid page with no event: `tests/platform/fx2-pages.test.ts`, "a page paid with no event sent is recorded by one scheduled run…". The behaviour was already there; only the test is new.
 
 ## Changed expectations
-- `tests/platform/pf52-pay-on-merge.test.ts`, "never auto-retries a stripe-unready merge after connection…": the note's words were expected after the solver connected. The note is now shown only while the solver cannot be paid, so the words are expected before the connection and `charge: null` after it. Everything about charging is expected as before.
+- pf52-pay-on-merge.test.ts::never auto-retries a %s-unready merge after connection, retains explicit fallback facts, and accepts an outside record — the note's words were expected after the solver connected; the note is now shown only while the solver cannot be paid, so the words are expected before the connection and `charge: null` after it, with everything about charging expected as before
