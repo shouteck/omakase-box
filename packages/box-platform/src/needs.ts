@@ -76,6 +76,8 @@ export function needOf(p: { row: BountyRow; held: { state: ChargeState; payment_
   if (held?.state === 'charging') return { need: 'coming', declined_by: null };
   // The run no longer tries this bounty: a disconnected solver ends automatic payment for it (TERMINAL_SOLVER in charge.ts). The owner pays by click after they connect.
   if (held?.state === 'solver-disconnected') return { need: 'pay', declined_by: null };
+  // No payment was asked for. The run tries again, and every way to pay is open meanwhile.
+  if (held?.state === 'not-sent') return { need: 'pay', declined_by: null };
   if (route !== null && held !== null && DECLINED.includes(held.state) && held.payment_method === route.method) return { need: 'declined', declined_by: 'card' };
   if (p.covered && route !== null) {
     const dueRow = { id: row.id, amount: row.amount, poster: row.poster, poster_id: row.poster_id, on_at: row.on_at, customer_id: row.customer_id, payment_method: row.payment_method, maximum: row.maximum } as DueRow;

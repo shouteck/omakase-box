@@ -5,6 +5,7 @@ import { createServer, type Server } from 'node:http';
 export type Intent = { id: string; account: string; amount: number; status: string; metadata: Record<string, string>; application: string | null; created?: number;
   /** Cents returned by refunds. A refunded payment stays `succeeded`, as on Stripe. */
   refunded?: number };
+export type Fault = { status: number; json?: unknown } | 'drop' | null | undefined | void;
 /** Stripe's clock: seconds since the epoch, as a payment intent's created field is stamped. */
 const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 
@@ -53,6 +54,11 @@ export class StripeStandin {
   private next = 1;
   private server: Server | null = null;
   url = '';
+  /**
+   * Runs before a call is answered. An answer replaces Stripe's and nothing is done; 'drop' closes the connection; nothing
+   * lets the call go on. It may wait, so a test can act while the call is on its way.
+   */
+  fault: ((method: string, path: string) => Fault | Promise<Fault>) | null = null;
 
   expireRefused = false;
   /** Runs as an expire arrives, before it is answered: what the owner does on the page at that moment. */
@@ -209,6 +215,9 @@ export class StripeStandin {
       const body = Buffer.concat(chunks).toString();
       const version = typeof request.headers['stripe-version'] === 'string' ? request.headers['stripe-version'] : null;
       this.sent.push({ method: request.method ?? 'GET', path: url.pathname, version, form: new URLSearchParams(body) });
+      const fault = await this.fault?.(request.method ?? 'GET', url.pathname);
+      if (fault === 'drop') { response.destroy(); return; }
+      if (fault !== undefined && fault !== null) { response.writeHead(fault.status, { 'content-type': 'application/json' }).end(JSON.stringify(fault.json ?? {})); return; }
       // As Stripe answers: a call that does not name its version, and a Checkout Session that still asks for payment_method_types, are refused.
       const refused = this.refusalOf(version, new URLSearchParams(body));
       // As Stripe does: the same key with different parameters is refused, never answered with the first call's answer.

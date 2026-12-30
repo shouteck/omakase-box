@@ -111,7 +111,9 @@ CREATE TABLE IF NOT EXISTS charges (
   at INTEGER NOT NULL,
   -- NULL is Stripe. 'paypal': account_id is the PayPal account ID, payment_intent the order, then the capture.
   provider TEXT
-, origin TEXT CHECK (origin IN ('merge', 'agent', 'owner')));
+, origin TEXT CHECK (origin IN ('merge', 'agent', 'owner')),
+  -- A claim's own `at` while it has asked for no payment. NULL, or any other value: a payment may have been asked for.
+  unsent INTEGER);
 CREATE INDEX IF NOT EXISTS charges_intent ON charges (payment_intent);
 -- A solver's connected PayPal account. Only the account ID: never an email.
 CREATE TABLE IF NOT EXISTS paypal_accounts (
@@ -183,4 +185,5 @@ INSERT OR IGNORE INTO migrations (name, applied_at, note) VALUES
   ('pf76.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
   ('pf77.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
   ('pf78.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
-  ('pf79.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board');
+  ('pf79.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
+  ('pf80.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board');

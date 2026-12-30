@@ -399,7 +399,8 @@ describe('named states', () => {
       await merged();
       s.card = trouble;
       await settle();
-      expect(await stateOf()).toBe('charging');
+      // 409 says nothing of whether money moved, so the claim is held; the rate limit refuses the request before it runs.
+      expect(await stateOf()).toBe(trouble === 'busy' ? 'charging' : 'not-sent');
       s.card = 'ok';
       r.clock.at += 10 * MINUTE;
       await settle();
@@ -432,10 +433,10 @@ describe('named states', () => {
     const fetched = globalThis.fetch;
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => String(input instanceof Request ? input.url : input).startsWith('https://refusing.test') ? new Response(JSON.stringify(body), { status }) : fetched(input, init)) as typeof fetch;
     try { await settle(); } finally { globalThis.fetch = fetched; }
-    expect(await stateOf()).toBe('charging');
+    expect(await stateOf()).toBe('not-sent');
     expect(s.intents).toEqual([]);
     env = { ...env, STRIPE_API: real } as typeof env;
-    await env.DB.prepare('UPDATE charges SET at = ? WHERE bounty_id = ?').bind(NOW - 10 * MINUTE, ID).run();
+    r.clock.at += 10 * MINUTE;
     await settle();
     expect(await stateOf()).toBe('paid');
   });

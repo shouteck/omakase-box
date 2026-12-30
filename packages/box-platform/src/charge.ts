@@ -146,6 +146,11 @@ async function settleStanding(env: Env, intent: string, account: string, now: nu
 }
 
 type Attempt = { state: ChargeState; payment_intent: string | null };
+/**
+ * What an attempt knows of its claim. `at`: the claim's own time. `sentBefore`: an earlier attempt of this claim asked for
+ * the payment. `listed`: the payment list was read and shows nothing. `sent`: this attempt has asked.
+ */
+type Claim = { at: number; sentBefore: boolean; listed: boolean; sent: boolean };
 
 /** Whether this account can be charged now, and a payment already on it answers first, so a lost key cannot charge twice. Null: nothing stands in the way. */
 async function lookFirst(env: Env, bounty: string, account: string): Promise<Attempt | null> {
@@ -167,8 +172,11 @@ async function lookFirst(env: Env, bounty: string, account: string): Promise<Att
   }
 }
 
-/** The calls, once decide() said to charge. */
-async function attempt(env: Env, bounty: string, amount: number, decision: Extract<Decision, { act: 'charge' }>, allowCharge: boolean, origin: 'merge' | 'owner'): Promise<Attempt> {
+/**
+ * The calls, once decide() said to charge. 'keep': the claim stays as it is and nothing is saved. null: the claim is no
+ * longer this attempt's, so no payment was asked for.
+ */
+async function attempt(env: Env, bounty: string, amount: number, decision: Extract<Decision, { act: 'charge' }>, allowCharge: boolean, origin: 'merge' | 'owner', claim: Claim): Promise<Attempt | 'keep' | null> {
   const { account, card, pull } = decision;
   const on = { account };
   const first = await lookFirst(env, bounty, account);
@@ -176,11 +184,18 @@ async function attempt(env: Env, bounty: string, amount: number, decision: Extra
   if (first !== null) return first;
   const after = await afterRefund(env, bounty);
   if (after !== '' && origin === 'merge') return { state: 'looked', payment_intent: null };
-  if (card.customer === '') return { state: 'charging', payment_intent: null };
+  if (card.customer === '') return claim.sentBefore ? 'keep' : { state: 'looked', payment_intent: null };
   const key = keyOf(bounty, pull.number, card.payment_method, after);
   const clone = await stripe(env, 'POST', '/v1/payment_methods', { customer: card.customer, payment_method: card.payment_method }, { ...on, idempotency: `${key}/clone` });
   if (accountGone(clone)) return { state: 'solver-disconnected', payment_intent: null };
-  if (clone.status !== 200 || typeof clone.json['id'] !== 'string') return { state: isCardError(clone) ? 'declined' : 'stripe-refused', payment_intent: null };
+  if (clone.status !== 200 || typeof clone.json['id'] !== 'string') {
+    // The search above can lag behind a payment already asked for: only the payment list lets a refusal here end such a claim.
+    if (claim.sentBefore && !claim.listed) return 'keep';
+    return { state: isCardError(clone) ? 'declined' : 'stripe-refused', payment_intent: null };
+  }
+  // Written right before the payment is asked for, and only by the claim as it is: from here a lost answer keeps the bounty held.
+  if (await env.DB.prepare(`UPDATE charges SET unsent = NULL WHERE bounty_id = ? AND state = 'charging' AND at = ? AND provider IS NULL RETURNING 1 AS yes`).bind(bounty, claim.at).first() === null) return null;
+  claim.sent = true;
   const paid = await stripe(env, 'POST', '/v1/payment_intents', {
     amount: String(amount * 100), currency: 'usd', payment_method: clone.json['id'], confirm: 'true', off_session: 'true',
     'metadata[bounty]': bounty, 'metadata[pull_request]': String(pull.number)
@@ -304,6 +319,11 @@ type Claimed = { payment_intent: string | null; bounty_id: string; pull_number: 
 async function reconcileCharge(env: Env, now: number): Promise<boolean> {
   if (!stripeOn(env)) return false;
   const db = env.DB;
+  // A claim left by a run that stopped before it asked for a payment has nothing to look up: it ends as soon as it is stale.
+  await db.batch([
+    db.prepare(`UPDATE charges SET ${NOT_SENT}, at = ?1 WHERE state = 'charging' AND at <= ?2 AND unsent = at AND provider IS NULL`).bind(now, now - STALE_CLAIM_MS),
+    payLine(db, now + LOOK_AGAIN_MS, `c.state = 'not-sent' AND c.at = ?`, [now])
+  ]);
   const held = await db.prepare(`SELECT c.bounty_id, c.pull_number, c.solver, c.account_id, c.amount, c.payment_method, c.payment_intent, c.origin, c.at, s.customer_id,
       ${RECORDED('c.bounty_id')} AS recorded, first.value AS since
     FROM charges c LEFT JOIN pay_settings s ON s.github_id = (SELECT poster_id FROM bounties WHERE id = c.bounty_id) AND s.payment_method = c.payment_method
@@ -345,7 +365,7 @@ async function reconcileCharge(env: Env, now: number): Promise<boolean> {
     && (asked || await retryAllowed(env, held.bounty_id, held.pull_number, held.account_id));
   if (retry) {
     const outcome = await chargeStripe(env, held.bounty_id, held.amount, { act: 'charge', pull: { number: held.pull_number, author: held.solver, author_id: null, accepted_at: '' }, account: held.account_id,
-      card: { payment_method: held.payment_method, customer: held.customer_id!, limit: held.amount } }, held.at, now, 'merge');
+      card: { payment_method: held.payment_method, customer: held.customer_id!, limit: held.amount } }, held.at, now, 'merge', true, null, found !== null);
     return outcome !== 'charging' && outcome !== 'busy';
   }
   // A disconnected account gives no list: it keeps the state it has. One already recorded as paid has nothing to give back.
@@ -467,53 +487,84 @@ async function lookAt(env: Env, row: DueRow, now: number): Promise<number | null
   if (decision.act === 'nothing') { await db.prepare(`INSERT INTO charges (bounty_id, state, at) VALUES (?, 'looked', ?) ON CONFLICT (bounty_id) DO UPDATE SET at = excluded.at`).bind(row.id, now).run(); return null; }
   if (decision.act === 'settle') { await saveCharge(env, row.id, decision.state, decision.pull, null, null, null, row.amount, now); return null; }
   const outcome = await chargeStripe(env, row.id, row.amount, decision, held?.at ?? null, now);
-  return outcome === 'charging' || outcome === 'busy' ? later : null;
+  return outcome === 'charging' || outcome === 'busy' || outcome === 'not-sent' ? later : null;
 }
 
 /** A page a person opened and left: its own provider and intent, the time it was written. Only the saved-card click takes such a row over. */
 export type Replacing = { intent: string | null; provider: 'paypal' | null } | null;
 
-export async function claimCharge(env: Env, id: string, amount: number, pull: Owed, account: string, method: string, heldAt: number | null, now: number, origin: 'merge' | 'owner' = 'merge', replacing: Replacing = null): Promise<boolean> {
+/**
+ * The claim. `unsent` holds the claim's own time while no payment has been asked for: any other value, or none, counts as
+ * asked for. A takeover keeps that, and `taken` is told of it.
+ */
+export async function claimCharge(env: Env, id: string, amount: number, pull: Owed, account: string, method: string, heldAt: number | null, now: number, origin: 'merge' | 'owner' = 'merge', replacing: Replacing = null, taken?: { sentBefore: boolean }): Promise<boolean> {
   // Written before the claim, and only while no claim is running: the payment list is read from the first claim on.
   await env.DB.prepare(`INSERT INTO meta (key, value) SELECT 'claim_since/' || ?1, ?2 WHERE NOT EXISTS (SELECT 1 FROM charges WHERE bounty_id = ?1 AND state = 'charging')
     ON CONFLICT (key) DO UPDATE SET value = excluded.value`).bind(id, String(now)).run();
-  const claim = await env.DB.prepare(`INSERT INTO charges (bounty_id, state, pull_number, solver, account_id, amount, payment_method, provider, at, origin)
-    SELECT ?, 'charging', ?, ?, ?, ?, ?, NULL, ?, ? WHERE NOT ${RECORDED('?')} AND ${STILL_ACCEPTED}
+  const claim = await env.DB.prepare(`INSERT INTO charges (bounty_id, state, pull_number, solver, account_id, amount, payment_method, provider, at, origin, unsent)
+    SELECT ?, 'charging', ?, ?, ?, ?, ?, NULL, ?, ?, ? WHERE NOT ${RECORDED('?')} AND ${STILL_ACCEPTED}
     ON CONFLICT (bounty_id) DO UPDATE SET state = 'charging', provider = NULL, pull_number = excluded.pull_number, solver = excluded.solver,
       account_id = excluded.account_id, amount = excluded.amount, payment_method = excluded.payment_method, at = excluded.at,
       payment_intent = CASE WHEN charges.state = 'owner-paying' THEN NULL ELSE charges.payment_intent END,
-      origin = CASE WHEN charges.state = 'charging' THEN charges.origin ELSE excluded.origin END
+      origin = CASE WHEN charges.state = 'charging' THEN charges.origin ELSE excluded.origin END,
+      unsent = CASE WHEN charges.state != 'charging' OR charges.unsent = charges.at THEN excluded.at END
     WHERE charges.at = ? AND charges.state NOT IN ('paid', 'disputed', 'owner-must-authenticate')
       AND (charges.state != 'owner-paying' OR (? = 1 AND charges.payment_intent IS ? AND charges.provider IS ?))
       AND (charges.state != 'charging' OR (charges.at <= ? AND charges.payment_method IS excluded.payment_method AND charges.provider IS NULL))
-    RETURNING bounty_id`).bind(id, pull.number, pull.author, account, amount, method, now, origin, id, id, pull.number, heldAt ?? -1, replacing === null ? 0 : 1, replacing?.intent ?? null, replacing?.provider ?? null, now - STALE_CLAIM_MS).first();
+    RETURNING unsent`).bind(id, pull.number, pull.author, account, amount, method, now, origin, now, id, id, pull.number, heldAt ?? -1, replacing === null ? 0 : 1, replacing?.intent ?? null, replacing?.provider ?? null, now - STALE_CLAIM_MS).first<{ unsent: number | null }>();
   // A claim from a click has a line too, so a run takes it over if it is never finished.
   if (claim !== null) await payLine(env.DB, now + LOOK_AGAIN_MS, 'b.id = ?', [id], true).run();
+  if (taken !== undefined) taken.sentBefore = claim !== null && claim.unsent === null;
   return claim !== null;
 }
 
-/** One Stripe charge through one claim. 'busy': another run or click holds the claim, and nothing is charged here. */
-export async function chargeStripe(env: Env, id: string, amount: number, decision: Extract<Decision, { act: 'charge' }>, heldAt: number | null, now: number, origin: 'merge' | 'owner' = 'merge', allowCharge = true, replacing: Replacing = null): Promise<ChargeState | 'busy'> {
-  if (!await claimCharge(env, id, amount, decision.pull, decision.account, decision.card.payment_method, heldAt, now, origin, replacing)) return 'busy';
+/** What an ended claim holds: no payment was asked for, so no way to pay is closed, and the run looks again later. */
+const NOT_SENT = `state = 'not-sent', payment_method = NULL, payment_intent = NULL, unsent = NULL`;
+
+/**
+ * One Stripe charge through one claim. 'busy': another run or click holds the claim, and nothing is charged here.
+ * `listed`: the payment list was read for this claim and shows nothing.
+ */
+export async function chargeStripe(env: Env, id: string, amount: number, decision: Extract<Decision, { act: 'charge' }>, heldAt: number | null, now: number, origin: 'merge' | 'owner' = 'merge', allowCharge = true, replacing: Replacing = null, listed = false): Promise<ChargeState | 'busy'> {
+  const claim: Claim = { at: now, sentBefore: false, listed, sent: false };
+  if (!await claimCharge(env, id, amount, decision.pull, decision.account, decision.card.payment_method, heldAt, now, origin, replacing, claim)) return 'busy';
   try {
-    const result = await attempt(env, id, amount, decision, allowCharge, origin);
-    if (allowCharge || result.state === 'paid' || result.state === 'disputed') await saveCharge(env, id, result.state, decision.pull, decision.account, decision.card.payment_method, result.payment_intent, amount, now);
+    const result = await attempt(env, id, amount, decision, allowCharge, origin, claim);
+    if (result === null) return 'busy';
+    if (result === 'keep') return 'charging';
+    const stands = result.state === 'paid' || result.state === 'disputed';
+    // A payment is recorded whoever found it. Anything else is saved only while the claim is still this attempt's.
+    if ((allowCharge || stands) && !await saveCharge(env, id, result.state, decision.pull, decision.account, decision.card.payment_method, result.payment_intent, amount, now, stands ? null : now)) return 'busy';
     if (result.state !== 'paid' || result.payment_intent === null) return result.state;
     // A key asked again answers with its first payment, which may have been returned since: the row says what it is worth.
     try { await settleStanding(env, result.payment_intent, decision.account, now); } catch (error) { if (!(error instanceof StripeUnavailable)) throw error; }
     return (await env.DB.prepare('SELECT state FROM charges WHERE bounty_id = ?').bind(id).first<{ state: ChargeState }>())?.state ?? result.state;
   } catch (error) {
     if (!(error instanceof StripeUnavailable)) throw error;
-    return 'charging';
+    // No money can be moving when this claim never asked for a payment, or its only request was refused before Stripe ran it.
+    if (claim.sentBefore || (claim.sent && !error.refused)) return 'charging';
+    await env.DB.batch([
+      env.DB.prepare(`UPDATE charges SET ${NOT_SENT}, at = ?1 WHERE bounty_id = ?2 AND state = 'charging' AND at = ?1 AND provider IS NULL`).bind(now, id),
+      payLine(env.DB, now + LOOK_AGAIN_MS, 'b.id = ?', [id])
+    ]);
+    const ended = await env.DB.prepare(`SELECT 1 AS yes FROM charges WHERE bounty_id = ? AND state = 'not-sent' AND at = ?`).bind(id, now).first();
+    return ended === null ? 'busy' : 'not-sent';
   }
 }
 
-async function saveCharge(env: Env, id: string, state: ChargeState, pull: Owed | null, account: string | null, card: string | null, intent: string | null, amount: number, now: number): Promise<void> {
-  if (TERMINAL_SOLVER.includes(state)) await env.DB.prepare(`INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)`).bind(`merge_payment_off/${id}`, state).run();
+/** `claimAt`: the write holds only while the row is still the claim of that time. Returns whether the row was written. */
+async function saveCharge(env: Env, id: string, state: ChargeState, pull: Owed | null, account: string | null, card: string | null, intent: string | null, amount: number, now: number, claimAt: number | null = null): Promise<boolean> {
+  const off = () => env.DB.prepare(`INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)`).bind(`merge_payment_off/${id}`, state).run();
+  if (claimAt === null && TERMINAL_SOLVER.includes(state)) await off();
   await env.DB.prepare(`INSERT INTO charges (bounty_id, state, pull_number, solver, account_id, amount, payment_method, payment_intent, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (bounty_id) DO UPDATE SET state = excluded.state, pull_number = excluded.pull_number, solver = excluded.solver, account_id = excluded.account_id, amount = excluded.amount, payment_method = excluded.payment_method, payment_intent = excluded.payment_intent, at = excluded.at, provider = NULL
-    WHERE charges.state NOT IN ('paid', 'disputed') AND (? IS NOT NULL OR charges.state NOT IN ('charging', 'owner-paying', 'owner-must-authenticate'))`)
-    .bind(id, state, pull?.number ?? null, pull?.author ?? null, account, amount, card, intent, now, account).run();
+    WHERE charges.state NOT IN ('paid', 'disputed') AND (? IS NOT NULL OR charges.state NOT IN ('charging', 'owner-paying', 'owner-must-authenticate'))
+      AND (?11 IS NULL OR (charges.state = 'charging' AND charges.at = ?11))`)
+    .bind(id, state, pull?.number ?? null, pull?.author ?? null, account, amount, card, intent, now, account, claimAt).run();
+  // Under a claim the write moves the row to this state at this time; a newer claim has a time of its own and keeps the row.
+  const written = claimAt === null || await env.DB.prepare('SELECT 1 AS yes FROM charges WHERE bounty_id = ? AND state = ? AND at = ?').bind(id, state, now).first() !== null;
+  if (written && claimAt !== null && TERMINAL_SOLVER.includes(state)) await off();
+  return written;
 }
 
 // ---- what Stripe tells the board ---------------------------------------------
@@ -599,7 +650,7 @@ export const STILL_OPEN = 'Stripe\'s page for this bounty is still open and coul
 export async function authenticationPage(env: Env, id: string, origin: string, now: number): Promise<Opened> {
   const ended = endedWords((await env.DB.prepare('SELECT state FROM charges WHERE bounty_id = ?').bind(id).first<{ state: string }>())?.state);
   if (ended !== null) return { error: `${ended} Nothing was charged.` };
-  const row = await env.DB.prepare('SELECT account_id, amount, payment_intent, pull_number FROM charges WHERE bounty_id = ? AND state = ?').bind(id, 'owner-must-authenticate').first<{ account_id: string; amount: number; payment_intent: string | null; pull_number: number }>();
+  const row = await env.DB.prepare('SELECT account_id, amount, payment_intent, pull_number, at FROM charges WHERE bounty_id = ? AND state = ?').bind(id, 'owner-must-authenticate').first<{ account_id: string; amount: number; payment_intent: string | null; pull_number: number; at: number }>();
   if (row === null) return { error: 'Nothing here is waiting for authentication. Nothing changed.' };
   if (await isRecorded(env, id)) return { error: RECORDED_ALREADY };
   const on = { account: row.account_id };
@@ -623,7 +674,7 @@ export async function authenticationPage(env: Env, id: string, origin: string, n
   // The key names what this page replaces, so clicks at once share one page.
   const session = await stripe(env, 'POST', '/v1/checkout/sessions', checkoutForm(id, row.amount, row.pull_number, await backTo(env, id, origin)), { ...on, idempotency: `pf11/${id}/authenticate/${held ?? 'first'}${await afterRefund(env, id)}` });
   if (session.status !== 200 || typeof session.json['url'] !== 'string' || typeof session.json['id'] !== 'string') return { error: `${errorWords(session)} Nothing was charged.` };
-  return holdPage(env, id, 'owner-must-authenticate', { id: session.json['id'], url: session.json['url'], account: row.account_id }, now);
+  return holdPage(env, id, 'owner-must-authenticate', row.at, { id: session.json['id'], url: session.json['url'], account: row.account_id }, now);
 }
 
 /** A stopped payment is cancelled so it can never go through. 'paid': it already had, and is recorded. */
@@ -652,12 +703,17 @@ async function pageAsked(env: Env, id: string, base: string, what: string, expir
   return asked;
 }
 
-/** The new page is written down before anyone is sent to it. If the bounty was settled meanwhile, the page is closed instead. */
-async function holdPage(env: Env, id: string, state: 'owner-paying' | 'owner-must-authenticate', page: { id: string; url: string; account: string }, now: number): Promise<Opened> {
-  const kept = await env.DB.prepare('UPDATE charges SET payment_intent = ?, at = CASE WHEN state = \'owner-paying\' THEN at ELSE ? END WHERE bounty_id = ? AND state = ? AND provider IS NULL AND account_id = ? RETURNING bounty_id').bind(page.id, now, id, state, page.account).first();
+/**
+ * The new page is written down before anyone is sent to it, and only on the row it was asked for: the same state and time,
+ * or one that already holds this page. Otherwise the page is closed, unless another click now holds the row for this
+ * account: Stripe may have answered that click with the same page.
+ */
+async function holdPage(env: Env, id: string, state: 'owner-paying' | 'owner-must-authenticate', at: number, page: { id: string; url: string; account: string }, now: number): Promise<Opened> {
+  const kept = await env.DB.prepare('UPDATE charges SET payment_intent = ?1, at = CASE WHEN state = \'owner-paying\' THEN at ELSE ?2 END WHERE bounty_id = ?3 AND state = ?4 AND provider IS NULL AND account_id = ?5 AND (at = ?6 OR payment_intent = ?1) RETURNING bounty_id').bind(page.id, now, id, state, page.account, at).first();
   const recorded = await isRecorded(env, id);
   if (kept !== null && !recorded) return { url: page.url };
-  await stripe(env, 'POST', `/v1/checkout/sessions/${page.id}/expire`, {}, { account: page.account });
+  const taken = !recorded && await env.DB.prepare('SELECT 1 AS yes FROM charges WHERE bounty_id = ? AND state = ? AND provider IS NULL AND account_id = ?').bind(id, state, page.account).first() !== null;
+  if (!taken) await stripe(env, 'POST', `/v1/checkout/sessions/${page.id}/expire`, {}, { account: page.account });
   return { error: recorded ? RECORDED_ALREADY : 'This bounty changed while the page was opening. Nothing was charged. Next: reload this page.' };
 }
 
@@ -810,7 +866,7 @@ export async function openPayPage(env: Env, id: string, origin: string, now: num
     await setMeta(env.DB, `page_asked/${id}`, JSON.stringify({ ...asked, expires: 0 })); // No page came of it: the next click asks under another key.
     return { error: `${errorWords(session)} Nothing was charged.` };
   }
-  return holdPage(env, id, 'owner-paying', { id: session.json['id'], url: session.json['url'], account }, now);
+  return holdPage(env, id, 'owner-paying', now_held.at, { id: session.json['id'], url: session.json['url'], account }, now);
 }
 
 /** The poster back from Stripe's page, ahead of the webhook. Nothing to do for anyone else. */

@@ -298,6 +298,7 @@ describe('paying again after a refund makes exactly one new payment', () => {
     const card = (await env.DB.prepare('SELECT customer_id, payment_method FROM pay_settings').first<{ customer_id: string; payment_method: string }>())!;
     // The claim is taken and the charge made, and the answer never arrives.
     expect(await claimCharge(env, ID, 45, { number: 7, author: SOLVER, author_id: SOLVER_ID, accepted_at: after }, account, card.payment_method, (await rowOf())!.at, r.clock.at, 'owner')).toBe(true);
+    await env.DB.prepare('UPDATE charges SET unsent = NULL WHERE bounty_id = ?').bind(ID).run(); // As written right before the payment is asked for.
     s.intents.push({ id: 'pi_new', account, amount: 4500, status: 'succeeded', metadata: { bounty: ID }, application: 'ca_platform', created: Math.floor(Date.now() / 1000) });
     r.clock.at += 10 * MINUTE;
     await settleCharges(env);
@@ -382,7 +383,7 @@ describe('after a refund the website never charges by itself', () => {
   it('also when the refund is first seen by the search, on a claim nobody finished', async () => {
     await automaticOn();
     await merged();
-    s.card = 'limited';
+    s.card = 'busy';
     await settleCharges(env);
     expect(await stateNow()).toBe('charging');
     s.card = 'ok';

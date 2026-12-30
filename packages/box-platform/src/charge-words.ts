@@ -1,8 +1,9 @@
 // Each state of automatic payment, in the board's and the tool's words. Facts: nobody is
 // told to do anything by a reminder. Here on its own so payments.ts needs nothing of charge.ts.
-export type ChargeState = 'looked' | 'charging' | 'not-counted' | 'no-maximum' | 'refused-over-limit' | 'solver-not-ready' | 'solver-disconnected' | 'declined' | 'stripe-refused' | 'provider-refused' | 'owner-must-authenticate' | 'owner-paying' | 'paid' | 'refunded' | 'disputed';
+export type ChargeState = 'looked' | 'not-sent' | 'charging' | 'not-counted' | 'no-maximum' | 'refused-over-limit' | 'solver-not-ready' | 'solver-disconnected' | 'declined' | 'stripe-refused' | 'provider-refused' | 'owner-must-authenticate' | 'owner-paying' | 'paid' | 'refunded' | 'disputed';
 
 export const CHARGE_WORDS: Record<Exclude<ChargeState, 'looked'>, string> = {
+  'not-sent': 'Stripe could not be reached. Nothing was charged.',
   charging: 'A charge has been started and has not finished.',
   'not-counted': 'Automatic payment does not run here: the solver is the poster.',
   'no-maximum': 'Automatic payment is off. Nothing was charged. The owner can pay the full reward with one click or by hand.',
