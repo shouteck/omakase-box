@@ -4,7 +4,7 @@
 // public answers only: the tool holds no session and needs none. Connecting a way to be paid is a person's step there.
 import { tmpdir } from 'node:os';
 import { acceptanceOf, issueStateOf, type Place } from './accept.js';
-import { boardAddress, boardUnreachable, readBountyView, UNREACHABLE_LINE } from './board.js';
+import { boardAddress, boardUnreachable, readBountyView, UNREACHABLE_LINE, websiteDown } from './board.js';
 import { BountyRefused } from './errors.js';
 import { api, gitFromGitHub, invalid, isObject, pages, pushOrRefuse, readOnlyApi, refuseIfUnreachable, remoteUrl, signedAccount } from './gh.js';
 import { git, gitOutcome, mergeBase } from './git.js';
@@ -320,9 +320,6 @@ const placeTaken = (taken: Taken, poster: string): Place => ({ id: taken.id, rep
 /** Where to read the acceptance of a bounty from: the work folder, or without one the website's names for it. */
 interface Source { readonly root: string; readonly place: Place }
 
-/** Whether the website is set and gave no usable answer: then no one is named accepted or owed. */
-const down = (view: BountyView | null): boolean => view?.fact.kind === 'unreachable';
-
 /** How the work stands on GitHub alone. */
 const unanswered = (stands: string): string => `${stands}. ${UNREACHABLE_LINE}`;
 
@@ -355,26 +352,26 @@ function takenStatus(taken: Taken, view: BountyView | null): string {
   const { id, workspace } = taken;
   if (view?.accepted != null) return `${id}: #${view.accepted} was accepted`;
   const issue = issueNow(taken);
-  if (issue === null) return unreadStatus(id, undefined, view);
-  if (down(view)) return unanswered(issue === 'open' ? `${id} no pull request, issue open; next: omakase-box submit ${id}` : `${id} no pull request, issue closed`);
+  if (issue === null) return unreadStatus(id);
+  if (websiteDown(id)) return unanswered(issue === 'open' ? `${id} no pull request, issue open; next: omakase-box submit ${id}` : `${id} no pull request, issue closed`);
   let shown;
   try { shown = acceptanceOf(workspace, placeTaken(taken, view?.poster ?? taken.poster)); }
-  catch (error) { if (error instanceof BountyRefused) return unreadStatus(id, error, view); throw error; }
+  catch (error) { if (error instanceof BountyRefused) return unreadStatus(id, error); throw error; }
   if (shown !== null) return `${id}: #${shown.n} was accepted`;
   return issue === 'open' ? `${id} in progress in ${workspace}; next: omakase-box submit ${id}` : `${id} closed, nothing accepted`;
 }
 
 /** `status <id>` when GitHub could not be read: no claim about the stage. A sign-in refusal keeps its own next step. */
-function unreadStatus(id: string, error: BountyRefused | undefined, view: BountyView | null): string {
+function unreadStatus(id: string, error?: BountyRefused): string {
   const signIn = error !== undefined && (error.reason === 'github-not-signed-in' || error.reason.startsWith('github-cli-'));
-  return `${id}: GitHub could not be read; ${down(view) ? 'Omakase Box could not be reached; ' : ''}next: ${signIn ? error.message.slice(error.message.lastIndexOf('; next: ') + '; next: '.length) : `omakase-box status ${id}`}`;
+  return `${id}: GitHub could not be read; ${websiteDown(id) ? 'Omakase Box could not be reached; ' : ''}next: ${signIn ? error.message.slice(error.message.lastIndexOf('; next: ') + '; next: '.length) : `omakase-box status ${id}`}`;
 }
 
 /** The solver's line for a pull request. */
 function pullStatus(id: string, pull: OwnPull, view: BountyView | null, login: string, source: Source | null): string {
   const poster = view?.poster ?? source?.place.poster.login ?? null;
   const who = poster === null ? 'the poster' : `@${poster}`;
-  if (down(view)) {
+  if (websiteDown(id)) {
     const stands = pull.draft && pull.state === 'open' ? `draft #${pull.number}; next: omakase-box submit ${id}`
       : `pull request #${pull.number} ${pull.state === 'open' ? 'is open on GitHub' : pull.state === 'merged' ? 'is merged on GitHub' : 'is closed on GitHub without a merge'}`;
     return unanswered(`${id} ${stands}`);
@@ -397,7 +394,7 @@ function mergedStatus(id: string, number: number, view: BountyView | null, login
   if (view !== null && view.accepted !== null) return `${id} not accepted, #${view.accepted} was`;
   let shown: Acceptance | null = null;
   try { shown = source === null ? null : acceptanceOf(source.root, source.place); }
-  catch (error) { if (error instanceof BountyRefused) return unreadStatus(id, error, view); throw error; }
+  catch (error) { if (error instanceof BountyRefused) return unreadStatus(id, error); throw error; }
   if (shown !== null) return shown.solver.toLowerCase() === login.toLowerCase() ? acceptedLine(id, view, source!.place.poster.login, login) : `${id} not accepted, #${shown.n} was`;
   const closed = view?.state === 'closed' || (source !== null && closedOnGitHub(source));
   return `${id} submitted #${number}, merged, not accepted yet; ${closed ? 'the bounty is closed' : `waiting for ${who}`}`;
@@ -415,7 +412,7 @@ export function attemptStatus(id: string): string {
   } catch (error) {
     if (!(error instanceof BountyRefused)) throw error;
     const view = readBountyView(id);
-    return view?.accepted != null ? takenStatus(taken, view) : unreadStatus(id, error, view);
+    return view?.accepted != null ? takenStatus(taken, view) : unreadStatus(id, error);
   }
   const view = readBountyView(id);
   return pull === null ? takenStatus(taken, view) : pullStatus(id, pull, view, login, { root: taken.workspace, place: placeTaken(taken, view?.poster ?? taken.poster) });
@@ -427,7 +424,7 @@ export function submittedStatus(id: string): string | null {
   if (!ID.test(id)) return null;
   const view = readBountyView(id);
   // Without the work folder, only the website names the repository.
-  if (down(view)) throw boardUnreachable();
+  if (websiteDown(id)) throw boardUnreachable();
   if (view === null || view.repository === null) return null;
   const login = signedAccount(tmpdir());
   const pull = ownPull(tmpdir(), view.repository, id, login);

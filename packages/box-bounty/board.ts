@@ -221,13 +221,13 @@ export function refuseUnlessAllowed(posterId: () => number, reward: number, agai
   throw new BountyRefused('board-unread', `Not posted: Omakase Box could not be reached; next: ${again} later`);
 }
 
-/** Whether the website is set and gives no usable answer about this id: no answer, an error, or one that does not read.
-    "It does not list the bounty" is an answer. One read a command. */
+/** Whether the website is set and gives no usable answer about this id: no answer, an error, or one that is not this
+    bounty's. "It does not list the bounty" is an answer. One read a command. */
 export function websiteDown(id: string): boolean {
   if (boardAddress() === '') return false;
   const read = readBountyDetail(id);
   if ('failed' in read) return read.notListed !== true;
-  return factFrom(id, read.detail, new Date().toISOString()) === null;
+  return !(isObject(read.detail['bounty']) && read.detail['bounty']['id'] === id);
 }
 
 /** What the website answers to being told of an accept: its record for this issue, or that it does not list the bounty. */

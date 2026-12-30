@@ -37,7 +37,7 @@ const routes = (next: Record<string, { status: number; body: unknown }>) => writ
 /** The website lists the posted bounty as it stands on the bare remote. */
 function listed(bare: string, id: string): void {
   const bounty = { id, poster_says: { title: 'Fix the parser' }, state: 'open', reward: { amount: 45 }, automatic_payment: true, poster: 'owner', repository: { name: 'owner/project' },
-    issue_number: 1, answer: { branch: `box-bounty/${id}`, base_commit: git(bare, ['rev-parse', `refs/heads/box-bounty/${id}`]) }, solutions: { total: 0 }, payment: { state: 'nothing-owed' } };
+    issue_number: 1, answer: { branch: `box-bounty/${id}`, base_commit: git(bare, ['rev-parse', `refs/heads/box-bounty/${id}`]) } };
   routes({ [`/bounties/${id}.json`]: { status: 200, body: { bounty } } });
   setBoardAddress(board);
 }
