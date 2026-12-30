@@ -52,8 +52,8 @@ export async function freePage(env: Env, id: string, now: number): Promise<Freed
 }
 
 /**
- * The minute run's part: at most one Stripe page and one PayPal order, the one waiting longest. Only pages a person
- * may simply have left: a card waiting to authenticate is freed by the solver's word alone. A row looked at goes to
+ * The minute run's part: at most one Stripe page and one PayPal order, the one waiting longest. A row whose page was never
+ * made waits only as long as a claim does. Only pages a person may simply have left: a card waiting to authenticate is freed by the solver's word alone. A row looked at goes to
  * the back, so one that cannot be freed yet never keeps the others waiting.
  */
 export async function freePages(env: Env): Promise<void> {
@@ -65,8 +65,8 @@ export async function freePages(env: Env): Promise<void> {
   for (const { on, provider, age } of providers) {
     if (!on) continue;
     const due = await env.DB.prepare(`SELECT c.bounty_id FROM charges c LEFT JOIN meta looked ON looked.key = 'page_looked/' || c.bounty_id
-      WHERE c.state = 'owner-paying' AND c.provider IS ? AND c.at < ? AND COALESCE(CAST(looked.value AS INTEGER), 0) <= ?
-      ORDER BY MAX(c.at, COALESCE(CAST(looked.value AS INTEGER), 0)), c.bounty_id LIMIT 1`).bind(provider, now - age, now - LOOK_AGAIN_MS).first<{ bounty_id: string }>();
+      WHERE c.state = 'owner-paying' AND c.provider IS ? AND c.at < CASE WHEN c.payment_intent IS NULL THEN ? ELSE ? END AND COALESCE(CAST(looked.value AS INTEGER), 0) <= ?
+      ORDER BY MAX(c.at, COALESCE(CAST(looked.value AS INTEGER), 0)), c.bounty_id LIMIT 1`).bind(provider, now - STALE_CLAIM_MS, now - age, now - LOOK_AGAIN_MS).first<{ bounty_id: string }>();
     if (due === null) continue;
     await setMeta(env.DB, `page_looked/${due.bounty_id}`, String(now));
     try { await freePage(env, due.bounty_id, now); }

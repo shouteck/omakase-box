@@ -27,6 +27,8 @@ export class PayPalStandin {
   private byRequest = new Map<string, Order>();
   private next = 1;
   private server: Server | null = null;
+  /** Runs before a call is answered. A status answers it in PayPal's place; nothing lets it go on. It may wait. */
+  fault: ((method: string, path: string) => number | void | Promise<number | void>) | null = null;
 
   approve(id: string): void { this.orders.find(order => order.id === id)!.status = 'APPROVED'; }
   private show(order: Order) {
@@ -118,6 +120,8 @@ export class PayPalStandin {
       for await (const chunk of request) chunks.push(chunk as Buffer);
       this.calls.push(`${request.method} ${url.pathname}`);
       this.lastQuery = `${url.pathname}${url.search}`;
+      const fault = await this.fault?.(request.method ?? 'GET', url.pathname);
+      if (typeof fault === 'number') { response.writeHead(fault, { 'content-type': 'application/json' }).end('{}'); return; }
       const key = request.headers['paypal-request-id'];
       const answer = this.answer(request.method ?? 'GET', url.pathname, Buffer.concat(chunks).toString(), typeof key === 'string' ? key : null, request.headers.authorization ?? '');
       response.writeHead(answer.status, { 'content-type': 'application/json' }).end(JSON.stringify(answer.json));

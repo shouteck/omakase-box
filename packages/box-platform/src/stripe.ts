@@ -8,8 +8,13 @@ type Options = { readonly account?: string; readonly idempotency?: string; reado
 /** Every call names its version, so a Stripe account's own default can never change what the board sends or reads. */
 export const STRIPE_VERSION = '2026-10-28.endive';
 
-/** Stripe could not be reached or read. Named; what was asked may or may not have happened. */
-export class StripeUnavailable extends Error {}
+/**
+ * Stripe could not be reached or read. Named; what was asked may or may not have happened, unless `refused`: Stripe turned
+ * the request away for the board's key or for its rate limit, before running it.
+ */
+export class StripeUnavailable extends Error {
+  constructor(message: string, readonly refused = false) { super(message); }
+}
 
 const KEY = /\b(?:sk|rk|pk|whsec)_[A-Za-z\d_*]+/g;
 const MASKED = /[A-Za-z\d_]*\*{3,}[A-Za-z\d_]*/g;
@@ -37,7 +42,14 @@ export async function stripe(env: StripeEnv, method: 'GET' | 'POST' | 'DELETE', 
   } catch { throw new StripeUnavailable('Stripe could not be reached'); }
   // 409 is the same key still in flight and 429 is Stripe's rate limit: neither says anything about the card.
   // 401 is our own key refused: a problem with us, never a solver who disconnected, so it is unavailable, not a state.
-  if (response.status >= 500 || response.status === 401 || response.status === 409 || response.status === 429) throw new StripeUnavailable(`Stripe answered ${response.status}`);
+  if (response.status >= 500 || response.status === 409) throw new StripeUnavailable(`Stripe answered ${response.status}`);
+  if (response.status === 401) throw new StripeUnavailable('Stripe answered 401', true);
+  if (response.status === 429) {
+    // `lock_timeout` is another request at work on the same object, not the rate limit: it counts as no answer.
+    let code: string | null | undefined;
+    try { code = errorCode({ status: 429, json: await response.json() as Record<string, unknown> }); } catch { code = undefined; }
+    throw new StripeUnavailable('Stripe answered 429', code !== undefined && code !== 'lock_timeout');
+  }
   let answer: StripeAnswer;
   try {
     const json: unknown = await response.json();
@@ -45,7 +57,7 @@ export async function stripe(env: StripeEnv, method: 'GET' | 'POST' | 'DELETE', 
   } catch { throw new StripeUnavailable('Stripe sent an answer that could not be read'); }
   // The board's own key, wrong or short of a permission: says nothing about the solver or the card (PF18). A gone account is 403 account_invalid
   // (Stripe's error codes page); any other 403 is our key lacking a permission, so it is unavailable, never a solver's state.
-  if (response.status === 401 || (response.status === 403 && errorCode(answer) !== 'account_invalid') || errorCode(answer) === 'more_permissions_required') throw new StripeUnavailable('Stripe refused this board\'s key');
+  if ((response.status === 403 && errorCode(answer) !== 'account_invalid') || errorCode(answer) === 'more_permissions_required') throw new StripeUnavailable('Stripe refused this board\'s key', response.status === 403);
   return answer;
 }
 

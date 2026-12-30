@@ -63,6 +63,7 @@ export async function payFromSavedCard(env: Env, id: string, posterId: number, a
     if (again !== null && (SETTLED as readonly string[]).includes(again.state)) return settled(again.state);
     return refuse('This payment just changed. Nothing was charged. Next: reload the page.');
   }
+  if (outcome === 'not-sent') return refuse('Stripe could not be reached. Nothing was charged. Next: try again.');
   if (outcome === 'paid') return { state: 'paid', message: `Paid $${decision.amount} to ${pull.author} from the saved card.` };
   if (outcome === 'refunded') return refuse('This payment just changed. Nothing was charged. Next: reload the page.');
   if (outcome === 'disputed') return refuse(`${endedWords(outcome)} Nothing was charged.`);

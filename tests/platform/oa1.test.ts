@@ -305,6 +305,9 @@ describe('pf79.sql', () => {
   it('a board that still has pull_requests.pushed is read and paid, and the same after the column is dropped', async () => {
     await tearDown();
     await setUp(schemaFileAt('cafe35924119ebbf234f65f5e4c7cdee5e2a3c7f'));
+    // pf80.sql runs before a deploy, so the code under test always finds its column.
+    const added = readFileSync(new URL('../../packages/box-platform/migrations/pf80.sql', import.meta.url), 'utf8').replace(/^--.*$/gm, '');
+    for (const statement of added.split(';').filter(one => one.trim() !== '')) await run(statement);
     issue.pulls = [merged(41)];
     await reread();
     await paying(SOLVER);

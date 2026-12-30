@@ -114,8 +114,9 @@ export async function openPayPalPage(env: Env, id: string, origin: string, now: 
   if ((order.status !== 200 && order.status !== 201) || typeof order.json['id'] !== 'string' || typeof link !== 'string') {
     return { error: issueOf(order) === 'PAYEE_ACCOUNT_INVALID' ? 'PayPal does not accept this solver\'s connected account. Nothing was charged. Next: pay by a method they listed.' : `PayPal refused this order${issueOf(order) === null ? '' : ` (${issueOf(order)})`}. Nothing was charged. Next: try again.` };
   }
-  await env.DB.prepare(`UPDATE charges SET payment_intent = ? WHERE bounty_id = ? AND state = 'owner-paying' AND provider = 'paypal'`).bind(order.json['id'], id).run();
-  return { url: link };
+  // Its address is given out only if the order is recorded, and it is recorded only on the row it was asked for.
+  const kept = await env.DB.prepare(`UPDATE charges SET payment_intent = ?1 WHERE bounty_id = ?2 AND state = 'owner-paying' AND provider = 'paypal' AND (at = ?3 OR payment_intent = ?1) RETURNING bounty_id`).bind(order.json['id'], id, claimed.at).first();
+  return kept === null ? { error: 'This bounty changed while the page was opening. Nothing was charged. Next: reload this page.' } : { url: link };
 }
 
 /** What the poster's page offers. Calls no one: the click checks with PayPal. */
