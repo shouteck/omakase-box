@@ -54,3 +54,6 @@ export const formatFor = (record: BountyRecord): BountyFormat => ({
   schemaVersion: 4, kind: 'box-bounty', id: record.id, repository: record.github.repository, branch: record.github.branch,
   workCommit: record.github.commit, createdAt: record.createdAt, reward: { amount: record.reward?.amount ?? 0, currency: 'USD' }
 });
+
+/** The text of the link to the bounty that `submit` writes into every pull request; the website searches GitHub for it. */
+export const BOUNTY_LINK_TEXT = 'See the bounty on Omakase Box';

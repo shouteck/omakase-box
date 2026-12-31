@@ -60,7 +60,7 @@ const detail = (id: string, payment: Record<string, unknown>, list: unknown[] = 
 });
 
 describe('what the website is sent', { timeout: 180000 }, () => {
-  it('no command sends the website anything but reads, except the telling of a post and of an accept', () => unpostedFixture(({ repo, scratch, pr, state }) => {
+  it('no command sends the website anything but reads, except the telling of a post, of an accept and of a change', () => unpostedFixture(({ repo, scratch, pr, state }) => {
     rewarded(scratch, board);
     const { id } = post(repo);
     routes({ [`/bounties/${id}.json`]: { status: 200, body: detail(id, { state: 'nothing-owed' }) } });
@@ -76,8 +76,11 @@ describe('what the website is sent', { timeout: 180000 }, () => {
     expect(sent.length).toBeGreaterThan(0);
     for (const request of sent) {
       const posted = request.path.endsWith('/posted');
-      expect([request.method, request.path]).toEqual(['POST', `/api/bounties/${id}/${posted ? 'posted' : 'accepted'}`]);
-      expect(Object.keys(JSON.parse((request as unknown as { body: string }).body) as object)).toEqual(posted ? ['repository', 'issue'] : ['comment']);
+      const changed = request.path.endsWith('/changed');
+      expect([request.method, request.path]).toEqual(['POST', `/api/bounties/${id}/${posted ? 'posted' : changed ? 'changed' : 'accepted'}`]);
+      const body = (request as unknown as { body: string }).body;
+      if (changed) expect(body).toBe('');
+      else expect(Object.keys(JSON.parse(body) as object)).toEqual(posted ? ['repository', 'issue'] : ['comment']);
     }
     expect(sent.filter(request => request.path.endsWith('/posted'))).toHaveLength(1);
   }));
@@ -304,10 +307,10 @@ describe('the CLI, end to end, with the board on', () => {
         expect(request.method, `a read sent the board ${request.path}`).not.toBe('POST');
         expect(request.path).toMatch(/^\/(bounties\.json\?limit=\d+(&cursor=[\w-]+)?|bounties\/bt-[a-f\d]{12}\.json|api\/solver\/[\w-]+)$/);
       }
-      // A command that changes something sends the website nothing either.
+      // `close` tells the website that the bounty changed, and sends nothing else.
       const close = cli(world.repo, ['close', world.id]);
       expect(close.status, close.stderr).toBe(0);
-      expect(requests().filter(request => request.method !== 'GET')).toEqual([]);
+      expect(requests().filter(request => request.method !== 'GET').map(request => [request.method, request.path, request.body])).toEqual([['POST', `/api/bounties/${world.id}/changed`, '']]);
     });
   });
 

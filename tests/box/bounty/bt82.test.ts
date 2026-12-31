@@ -15,12 +15,11 @@ const EXPECTED = [
   'github-write packages/box-bounty/edit.ts editBounty',
   'github-write packages/box-bounty/gh.ts ensureLabel',
   'github-write packages/box-bounty/reconcile.ts sendIssue',
-  'github-write packages/box-bounty/webhook.ts addWebhook', // GW1: post adds the project's webhook
-  'github-write packages/box-bounty/webhook.ts removeWebhook', // GW1: close removes it with the last open bounty
   'github-write packages/box-bounty/attempt.ts forkOf', // BT115: submit makes the solver's fork when it cannot push
   'github-write packages/box-bounty/attempt.ts markReady', // BT115: a draft from the older tool becomes ready
   'github-write packages/box-bounty/attempt.ts openPullRequest', // BT115: submit opens the one pull request
   'board-send packages/box-bounty/board.ts tellAccepted', // the tool tells the website about an accept
+  'board-send packages/box-bounty/board.ts tellChanged', // SR1: edit, close and submit tell the website of a change
   'board-send packages/box-bounty/board.ts tellPosted', // WP1: and about a post
   'git-push packages/box-bounty/attempt.ts pushBranch', // BT115: submit pushes the solver's branch, never forced
 ].sort();

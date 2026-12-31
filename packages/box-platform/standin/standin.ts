@@ -18,6 +18,8 @@ export type StandinPull = {
   base?: { ref: string; repo: { full_name: string } };
   pullStatus?: number;
   pullHead?: string;
+  /** What the pull request says. Absent: the link to the bounty, as `submit` writes it. */
+  body?: string;
   /** PF29: the head's sha, when a test moves it (a push). Absent: derived from the number. */
   head?: string;
   /** PF71: the commits on the pull request, oldest first. Absent: the head alone. */
@@ -79,6 +81,10 @@ export class Standin {
   resetAt = 0;
   /** P6: when set, search answers this status instead. */
   searchStatus: number | null = null;
+  /** When set, the search for pull requests answers this status instead; the one for issues goes on. */
+  pullSearchStatus: number | null = null;
+  /** Items the search for pull requests answers besides the seeded ones, as they are. */
+  pullSearchExtra: unknown[] = [];
   /** PF74: this page of a list of pull requests is answered 404. */
   failPage: number | null = null;
   /** Who the next person signing in at the stand-in is; a test changes it. */
@@ -141,6 +147,7 @@ export class Standin {
     if (path === '/search/issues') {
       if (this.searchStatus !== null) return { status: this.searchStatus };
       const q = query.get('q') ?? '';
+      if (q.includes('is:pr')) return this.pullSearch(q, query);
       if (!q.includes('label:box-bounty')) return { status: 422 };
       const page = Number(query.get('page') ?? 1);
       const perPage = Number(query.get('per_page') ?? 30);
@@ -223,6 +230,20 @@ export class Standin {
       return { status: 200, json: { state, total_count: statuses.length, statuses: statuses.map(entry => ({ state: entry, context: 'A SOLVER NAMED THIS STATUS' })) } };
     }
     return { status: 404 };
+  }
+
+  /** Pull requests whose text holds the quoted words, changed since the time asked for, newest first. */
+  private pullSearch(q: string, query: URLSearchParams): { status: number; json?: unknown } {
+    if (this.pullSearchStatus !== null) return { status: this.pullSearchStatus };
+    const words = /"([^"]*)"/.exec(q)?.[1] ?? '';
+    const since = Date.parse(/updated:>=(\S+)/.exec(q)?.[1] ?? '1970-01-01T00:00:00Z');
+    const found = this.issues.flatMap(issue => (issue.pulls ?? []).map(pull => ({ repository_url: `https://api.github.com/repos/${issue.repository}`, number: pull.number,
+      title: 'A SOLVER WROTE THIS TITLE', body: pull.body ?? `For the bounty in #${issue.number}.\n\n[See the bounty on Omakase Box](https://omakasebox.dev/b/${issue.id}/)`,
+      updated_at: pull.updated_at ?? pull.merged_at ?? pull.created_at, pull_request: {} })))
+      .filter(item => item.body.includes(words) && Date.parse(item.updated_at) >= since)
+      .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
+    const items = [...this.pullSearchExtra, ...found].slice(0, Number(query.get('per_page') ?? 30));
+    return { status: 200, json: { total_count: items.length, incomplete_results: false, items } };
   }
 
   /** A comment keeps its id for as long as it is there, whatever is deleted before it. Given in the order first served. */

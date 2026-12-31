@@ -206,7 +206,7 @@ these go here and not to standard output) and `foreignFields` (as above):
 
 | Command | Document | What it carries |
 |---|---|---|
-| `post` | `post@2` | `id`, `outcome` (`posted`, `finished` or `already-open`), `destination`, `repository`, `branch`, `base`, `commit`, `issue {number, url}`, `reward`, `notIncluded`, `next`, `webhook` |
+| `post` | `post@2` | `id`, `outcome` (`posted`, `finished` or `already-open`), `destination`, `repository`, `branch`, `base`, `commit`, `issue {number, url}`, `reward`, `notIncluded`, `next` |
 | `edit` | `edit@1` | `id`, `outcome` (`changed` or `unchanged`), `url` |
 | `close` | `close@2` | `id`, `outcome` (`closed`, `already-closed` or `accepted`), `accepted`, `branchKept` |
 | `accept` | `accept@2` | `id`, `n`, `commit`, `solver`, `posted`, `amount`, `recorded` |
@@ -450,19 +450,18 @@ The tool needs no account or credential for any of this:
   listed, else `Not listed: above your maximum per bounty. Change it: omakasebox.dev/me`
   or `Omakase Box: not listed yet; it checks GitHub every minute`. It never fails
   because of this call.
-- **The project's webhook.** After telling the website, when its address is https,
-  `post` adds a GitHub webhook for `pull_request` events to `<website>/api/github/webhook`
-  if the project has none with that address; one that is there, also a switched off
-  one, is left as it is. Added, it prints `Webhook added to <owner/name>: it tells Omakase
-  Box about pull requests.` `close`, last, removes the webhook with exactly that address
-  when no other issue labelled `box-bounty` is open, and prints `Webhook removed from
-  <owner/name>.` GitHub lets only an admin of the project do either. What it does not
-  allow or answer is left without a line, and the command is complete; `close` run again
-  tries again. In `post --json`, `webhook` is true when the project has it and false when
-  it is not known to have one; it is absent with no https website, and for `already-open`.
-  The website stores nothing a message says: a message about a bounty's branch makes
-  that bounty's reading due, and a project that sends messages has its live bounties read
-  when one arrives and every ten minutes, instead of every minute.
+- **`edit`, `close` and `submit` tell the website of a change.** As their last step,
+  `edit` only when it changed something, they call `POST /api/bounties/<id>/changed`
+  once, with no body and the same 10 second deadline. Whatever it answers, the
+  command's result, exit code and output are the same, and nothing is printed about it.
+  The website believes nothing in the call: for a bounty it holds it reads the issue and
+  the pull requests from GitHub and saves what they say; no reward, acceptance or
+  payment changes through it. It reads at most 10 times a minute for the whole site
+  and answers 200, or 202 when it cannot read now and the next minute run is to. A
+  change made outside the tool is found by the run: each minute it searches for issues
+  and for pull requests with the link `submit` writes, changed in the last 10 minutes
+  or since that search last answered,
+  and every live bounty is read every 10 minutes besides.
 - **`status` says what the board shows.** It reads `/bounties/<id>.json` for every
   posted bounty it names, all in one batch under one deadline, and for the five most
   recent closed ones, and prints one line each: `Omakase Box: listed (…) · <page>`,

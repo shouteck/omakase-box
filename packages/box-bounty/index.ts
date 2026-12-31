@@ -5,6 +5,7 @@ import { checkedSolution as checkedSolutionCommand,listGitHubAnswers as listGitH
 import { takeBounty as takeBountyCommand } from './take.js';
 import { postBounty as postBountyCommand } from './post.js';
 import { editBounty as editBountyCommand } from './edit.js';
+import { tellChanged } from './board.js';
 import { acceptBounty as acceptBountyCommand, closeBounty as closeBountyCommand } from './close.js';
 import { renderStatus as renderStatusCommand } from './render.js';
 import { lookBounty as lookBountyCommand } from './look.js';
@@ -22,8 +23,17 @@ const holding = <A extends [string, string, ...unknown[]], R>(run: (...args: A) 
 export const checkedSolution = command(checkedSolutionCommand);
 export const listGitHubAnswers = command(listGitHubAnswersCommand);
 export const postBounty = command(postBountyCommand);
-export const closeBounty = command(holding(closeBountyCommand));
-export const editBounty = command(holding(editBountyCommand));
+// The website is told last, outside the bounty's lock: it may take its time.
+export const closeBounty = command((root: string, id: string) => {
+  const result = holding(closeBountyCommand)(root, id);
+  tellChanged(id);
+  return result;
+});
+export const editBounty = command((root: string, id: string, taskPath: string) => {
+  const result = holding(editBountyCommand)(root, id, taskPath);
+  if (result.outcome === 'changed') tellChanged(id);
+  return result;
+});
 export { editLine } from './edit.js';
 export type { EditResult } from './edit.js';
 export const acceptBounty = command(holding(acceptBountyCommand));

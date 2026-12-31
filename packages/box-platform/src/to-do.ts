@@ -102,16 +102,12 @@ export const pictureLinesDone = (db: Db, held: readonly string[], saved: readonl
 const UNSETTLED = UNSETTLED_WHERE.join(' AND ');
 const SOLVED = `EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id)`;
 /**
- * A live bounty `b`: open, nothing accepted, not settled. Merging a pull request does not change the issue on GitHub, so
- * search does not say when to read one of these: it is read every minute, or, when its project sends messages
- * (github-message.ts), when one arrives and every ten minutes besides.
+ * A live bounty `b`: open, nothing accepted, not settled. It is read every ten minutes, and sooner when search or one of
+ * the tool's calls says something changed.
  */
 export const LIVE = `(b.issue_state = 'open' AND NOT EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id) AND ${UNSETTLED})`;
-/** The meta row that says a repository has sent a webhook message. purgeRepository removes it. */
-export const messagesKey = (repository: string): string => `github_messages/${repository.toLowerCase()}`;
-const SENDS_MESSAGES = `EXISTS (SELECT 1 FROM meta WHERE key = '${messagesKey('')}' || LOWER(b.repository))`;
-/** How long after a read the next one is due: a minute while live (ten with messages), an hour once accepted, else a day. */
-const PACE = `CASE WHEN ${LIVE} THEN CASE WHEN ${SENDS_MESSAGES} THEN ${10 * MINUTE_MS} ELSE ${MINUTE_MS} END WHEN ${SOLVED} THEN ${HOUR_MS} ELSE ${DAY_MS} END`;
+/** How long after a read the next one is due: ten minutes while live, an hour once accepted, else a day. */
+const PACE = `CASE WHEN ${LIVE} THEN ${10 * MINUTE_MS} WHEN ${SOLVED} THEN ${HOUR_MS} ELSE ${DAY_MS} END`;
 /** Whether `b` is read at a pace at all. Takes one value: the time 30 days ago, as ISO. A settled bounty is not. */
 const WATCHED = `(${ON_GITHUB} AND ${UNSETTLED} AND (b.issue_state = 'open' OR ${SOLVED} OR b.closed_at IS NULL OR julianday(b.closed_at) >= julianday(?)))`;
 const closedSince = (now: number): string => new Date(now - CLOSED_WATCH_MS).toISOString();
@@ -122,14 +118,14 @@ export const readLine = (db: Db, id: string, at: number): Statement =>
     ON CONFLICT (bounty_id, what) DO UPDATE SET due_at = excluded.due_at`).bind(at, id);
 
 /**
- * A message from `repository` names this bounty: if the run watches it, its read is due `now`. A line already due moves by
- * one, so a run that is reading it (it holds the line at its own time) sees the change and leaves it due; and it keeps its
- * place among the others.
+ * Something changed on a bounty of `repository`: its read is due `now`, if it was last read before `readBefore`. A line
+ * already due moves by one, so a run that is reading it (it holds the line at its own time) sees the change and leaves it
+ * due; and it keeps its place among the others.
  */
-export const readLineOnMessage = (db: Db, id: string, repository: string, now: number): Statement =>
-  db.prepare(`INSERT INTO to_do (bounty_id, what, due_at) SELECT b.id, 'read', ? FROM bounties b WHERE b.id = ? AND b.repository = ? AND ${WATCHED}
-    ON CONFLICT (bounty_id, what) DO UPDATE SET due_at = CASE WHEN to_do.due_at > excluded.due_at THEN excluded.due_at ELSE to_do.due_at + 1 END`)
-    .bind(now, id, repository, closedSince(now));
+export const readLineNow = (db: Db, id: string, repository: string, readBefore: number, now: number): Statement =>
+  db.prepare(`INSERT INTO to_do (bounty_id, what, due_at) SELECT b.id, 'read', ? FROM bounties b WHERE b.id = ? AND b.repository = ? AND ${ON_GITHUB} AND b.details_read_at < ?
+    ON CONFLICT (bounty_id, what) DO UPDATE SET due_at = CASE WHEN to_do.due_at > excluded.due_at THEN excluded.due_at WHEN to_do.due_at < excluded.due_at THEN to_do.due_at + 1 ELSE to_do.due_at END`)
+    .bind(now, id, repository, readBefore);
 
 /** Before an issue is stored: one not held yet, or whose state is about to change, is read first. */
 export const readLineOnChange = (db: Db, id: string, state: string): Statement =>

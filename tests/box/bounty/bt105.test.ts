@@ -249,7 +249,7 @@ describe('BT105 — accept', { timeout: 60000 }, () => {
         expect(mergeAndAccept(repo, id, 1, { commit: sha }).recorded).toBe(false);
         expect(closeBounty(repo, id).recorded).toBe(false);
       });
-      expect(telling().slice(before)).toHaveLength(2);
+      expect(telling().slice(before).map(request => request.path.split('/').at(-1))).toEqual(['accepted', 'accepted', 'changed']);
       expect(commentsOf(g)).toHaveLength(1);
     });
   }, 120000);
