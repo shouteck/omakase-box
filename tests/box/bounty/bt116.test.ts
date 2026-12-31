@@ -46,7 +46,7 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
     const before = commentsOf(g);
     const out = status(repo, id);
     expect(out.stdout).toContain('#1 by solver, merged');
-    expect(out.stdout).toContain(`; commit ${sha}`);
+    expect(out.stdout).toContain(`; commit ${String(sha).slice(0, 7)}`);
     expect(out.stdout).not.toContain('accepted: #1');
     expect(out.stdout).not.toContain('no solution yet');
     expect(commentsOf(g)).toEqual(before);
@@ -91,7 +91,7 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
     const out = status(repo, id).stdout;
     expect(out).toContain('#1 by solver, merged');
     expect(out).toContain('#2 by other, merged');
-    expect(out).toContain(`; commit ${second}`);
+    expect(out).toContain(`; commit ${String(second).slice(0, 7)}`);
     expect(commentsOf(g)).toEqual([]);
     acceptBounty(repo, id, 2, second);
     expect(acceptCommentsOf(g)).toEqual([acceptText(id, 2, second)]);

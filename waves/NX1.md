@@ -130,3 +130,7 @@ The rules cover `next:` lines and clauses. These read as suggestions and are lis
 - The PR text reads `If this is accepted, @<login> earns the reward.` Nothing matches on that sentence: only the text is produced; submit finds the PR by branch and number.
 - status prints the first 7 characters of a waiting solution's commit; `--json` keeps the full commit (already in the status document).
 - Also touched: docs/box-v4/BOUNTY.md (payment line), bt61 snapshot, the affected tests, and packages/box-platform/local-board-rehearsal.mjs (asserts the solver line).
+
+### Follow-up: the status commit is 7 characters
+- `answer.test.ts`, `bt37.test.ts`, `bt116.test.ts`, `bt117-merged.test.ts`, `bt119.test.ts`, `github.test.ts`: status text expects `; commit <7 chars>` instead of the full 40-character commit. [collect.ts prints the first 7 characters; `--json` keeps the full commit]
+- `pf26.test.ts`, `bt57.test.ts`, `il1.test.ts`, `bt115-submit.test.ts`, `pf5.test.ts`, `pf64.test.ts`, `rw1.test.ts`, `bt102.test.ts`, `bt112-merged.test.ts`, `bt117-solve2.test.ts`: accept, reward and payment wording per the follow-up. [the owner-side and solver-side texts changed]

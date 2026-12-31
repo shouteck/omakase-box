@@ -130,7 +130,7 @@ describe('collection — every solution is a numbered attempt, and nothing in it
     // status repeats the conflict paths, with the waiting solution's commit.
     const status = statusGitHub(resolveRepoRoot(repo));
     expect(status).toContain('src/app.py');
-    expect(status).toMatch(/#1 by .*; commit [a-f\d]{40}/);
+    expect(status).toMatch(/#1 by .*; commit [a-f\d]{7}/);
 
     expect(closeGitHub(repo, id).outcome).toBe('closed');
     expect(refGone(repo, id)).toBe(true);
@@ -157,10 +157,10 @@ describe('collection — every solution is a numbered attempt, and nothing in it
 
     const status = statusGitHub(resolveRepoRoot(repo));
     expect(status).toContain('src/app.py');
-    expect(status).toMatch(/#1 by .*; commit [a-f\d]{40}/);
+    expect(status).toMatch(/#1 by .*; commit [a-f\d]{7}/);
     // BT7b: a clash names the manual path — the owner's own merge lands it,
     // never "resolve the paths and run the command again".
-    expect(statusGitHub(repo, { id, full: true })).toMatch(/#1 by .*; commit [a-f\d]{40}/);
+    expect(statusGitHub(repo, { id, full: true })).toMatch(/#1 by .*; commit [a-f\d]{7}/);
 
     // The owner merges with Git, resolves the file, and accepts what they used.
     const solution = result.solution.commit;
@@ -184,7 +184,7 @@ describe('collection — an answered bounty waits on a decision', () => {
     expect(readRecord(repo, id).stage).toBe('posted');
     expect(result.solution.added).toEqual(['notes.md']);
     const status = statusGitHub(resolveRepoRoot(repo));
-    expect(status).toMatch(/#1 by .*; commit [a-f\d]{40}/);
+    expect(status).toMatch(/#1 by .*; commit [a-f\d]{7}/);
 
     finishGitHub(repo, id);
     expect(readFileSync(join(repo, 'notes.md'), 'utf8')).toBe('the answer\n');

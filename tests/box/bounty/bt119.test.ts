@@ -118,7 +118,7 @@ describe('BT119 — how a bounty stands is read from GitHub', { timeout: 120000 
     const sha = g.pr('solver');
     mergeOnGitHub(g, 1, sha, how);
     expect(statusOf(g)).not.toContain('accepted: #1');
-    expect(statusOf(g)).toContain(`; commit ${sha}`);
+    expect(statusOf(g)).toContain(`; commit ${String(sha).slice(0, 7)}`);
     acceptBounty(g.repo, g.id, 1, sha);
     expect(statusOf(g)).toContain('accepted: #1 by');
     const result = closeBounty(g.repo, g.id);
@@ -137,7 +137,7 @@ describe('BT119 — how a bounty stands is read from GitHub', { timeout: 120000 
   it('a hand push is not accepted by itself and does not block close; it can be accepted after closing', () => fixture(g => {
     const sha = g.pr('solver');
     pushByHand(g, sha);
-    expect(statusOf(g)).toContain(`; commit ${sha}`);
+    expect(statusOf(g)).toContain(`; commit ${String(sha).slice(0, 7)}`);
     expect(statusOf(g)).not.toContain('accepted: #1');
     const closed = closeBounty(g.repo, g.id);
     expect(closed.outcome).toBe('closed');

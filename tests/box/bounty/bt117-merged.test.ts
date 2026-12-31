@@ -52,7 +52,7 @@ describe('BT117: the rule table', { timeout: 180000 }, () => {
     solve(g, 'solver1'); merge(g, 1);
     for (const text of texts(g)) {
       expect(text).toContain('#1 by solver1, merged: "app.txt", "solver1.txt"');
-      expect(text).toContain(`; commit ${headOfPull(g, 1)}`);
+      expect(text).toContain(`; commit ${String(headOfPull(g, 1)).slice(0, 7)}`);
       expect(text).not.toContain('accepted: #1');
     }
     expect(entry(g)).toMatchObject({ notAccepted: [{ n: 1, state: 'merged' }] });

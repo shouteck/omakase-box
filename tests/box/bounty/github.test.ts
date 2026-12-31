@@ -167,7 +167,7 @@ describe('GitHub bounty destination, entirely offline', () => {
   it('a solution with no file names is listed without a colon, merged or not', () => postedFixture(({ repo, id, state, update }) => {
     const open = { ...state().prs[0]!, user: { login: 'solver' } };
     const commit = headOfPull({ state }, 1);
-    const commitPart = `; commit ${commit}`;
+    const commitPart = `; commit ${String(commit).slice(0, 7)}`;
     update({ prs: [{ ...open, files: [] }] });
     expect(listGitHubAnswers(repo, id).split('\n')[1]).toBe(`  #1 by solver${commitPart}`);
     update({ prs: [{ ...open, files: [], state: 'closed', merged: true, merged_at: '2026-12-25T10:00:00Z' }] });
