@@ -204,7 +204,7 @@ function recordOf(id: string, detail: Record<string, unknown>, repository: strin
 const TELL_DEADLINE_MS = 10_000;
 
 export const ABOVE_MAXIMUM_LINE = 'Not listed: above your maximum per bounty. Change it: omakasebox.dev/me';
-export const NOT_LISTED_YET_LINE = 'Omakase Box: not listed yet; it checks GitHub every minute';
+export const NOT_LISTED_YET_LINE = 'Omakase Box: not listed yet; run post again';
 /** Said once by a command that got no usable answer: it then states nothing of the reward, the accepted solution or payment. */
 export const UNREACHABLE_LINE = 'Omakase Box could not be reached.';
 

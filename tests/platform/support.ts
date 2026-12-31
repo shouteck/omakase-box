@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { CALLS_KEY } from '../../packages/box-platform/src/accepted-call.js';
 import { handle } from '../../packages/box-platform/src/api.js';
 import type { Env } from '../../packages/box-platform/src/github.js';
+import { POSTS_KEY } from '../../packages/box-platform/src/posted-call.js';
 import { localDb } from '../../packages/box-platform/src/local-db.js';
 import { refresh } from '../../packages/box-platform/src/refresh.js';
 import { STATE_IDS, Standin, type StandinIssue } from '../../packages/box-platform/standin/standin.js';
@@ -78,25 +79,37 @@ export async function tellAccepts(env: Env, standin: Standin): Promise<void> {
 }
 
 /**
- * Refreshes until every bounty's details have been read in full once. While
- * some step was never started the clock moves a tick each time, as the cron
- * does. Then it stays put, so the steps a budget cut off stay due and the ones
- * finished do not, with the hour's budget given back, until a run is done.
+ * The rest of `post`, which alone lists a bounty: the website is told of each of the stand-in's issues it does not list
+ * yet. The calls' rate limit and the hour's budget are cleared, so a test's own reads are counted from nothing.
+ */
+export async function tellPosted(env: Env, standin: Standin): Promise<void> {
+  const clear = (): Promise<unknown> => env.DB.prepare("DELETE FROM meta WHERE key = ? OR key LIKE 'budget_%'").bind(POSTS_KEY).run();
+  const { PICTURES: _pictures, ...quiet } = env;
+  for (const issue of standin.issues) {
+    if (issue.unlabelled === true) continue;
+    await clear();
+    await handle(new Request(`https://board.test/api/bounties/${issue.id}/posted`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ repository: issue.repository, issue: issue.number }) }), quiet);
+  }
+  await clear();
+}
+
+/**
+ * Tells the website of the stand-in's issues and accepts, then runs until every bounty of the circle has been asked about
+ * and read: the clock stays put, and a run the budget cut off is followed by one with the hour's budget given back.
  */
 export async function refreshUntilDone(r: Rig): Promise<number> {
+  await tellPosted(r.env, r.standin);
   await tellAccepts(r.env, r.standin);
   const ticks = await readUntilDone(r);
-  // A bounty listed by these runs is there to be told of now.
   await tellAccepts(r.env, r.standin);
   return ticks;
 }
 async function readUntilDone(r: Rig): Promise<number> {
   for (let ticks = 1; ticks < 500; ticks++) {
     const { state } = await refresh(r.env);
-    if (state === 'done') return ticks;
-    const unread = await r.env.DB.prepare('SELECT COUNT(*) AS n FROM bounties WHERE details_read_at = 0').first<{ n: number }>();
-    if (unread?.n !== 0) r.clock.at += 15 * MINUTE;
-    else await r.env.DB.prepare("DELETE FROM meta WHERE key LIKE 'budget_%'").run();
+    const unread = await r.env.DB.prepare("SELECT COUNT(*) AS n FROM bounties WHERE mark = ''").first<{ n: number }>();
+    if (state === 'done' && unread?.n === 0) return ticks;
+    await r.env.DB.prepare("DELETE FROM meta WHERE key LIKE 'budget_%'").run();
   }
   throw new Error('refresh never finished');
 }

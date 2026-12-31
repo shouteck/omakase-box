@@ -45,7 +45,7 @@ describe('BT60: the board lists no bounty below the minimum reward', () => {
   it('9. without it only the bounty with a reward is kept', async () => {
     withAllowance(r, false);
     await refreshUntilDone(r);
-    expect(r.standin.requests.some(path => path.includes('/search/issues')), 'the refresh did not read the issues').toBe(true);
+    expect(r.standin.requests.some(path => /\/issues\/\d+$/.test(path)), 'the issues were not read').toBe(true);
     expect(await ids(r)).toEqual([FIVE]);
   });
 

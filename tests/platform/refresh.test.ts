@@ -4,7 +4,7 @@ import { LIMITS } from '../../packages/box-platform/src/github.js';
 import { refresh, taskOf, titleOf } from '../../packages/box-platform/src/refresh.js';
 import type { Db, Statement } from '../../packages/box-platform/src/store.js';
 import { bodyOf, commitFor, type StandinIssue } from '../../packages/box-platform/standin/standin.js';
-import { askJson, MINUTE, NOW, refreshUntilDone, rig, type Rig } from './support.js';
+import { askJson, MINUTE, NOW, refreshUntilDone, rig, tellPosted, type Rig } from './support.js';
 
 const issue = (over: Partial<StandinIssue> = {}): StandinIssue => ({
   id: 'bt-aaaaaaaaaaaa', repository: 'example-tidepool/ledger', number: 44, title: 'Skip no months', task: 'Fix the 31st.',
@@ -99,7 +99,6 @@ describe('finding bounties', () => {
     await refreshUntilDone(r);
     const { body } = await askJson(r, handle, '/api/board');
     expect(body.bounties.map((b: { repository: string }) => b.repository)).toEqual(['example-tidepool/ledger']);
-    expect((await logged(r)).map(line => line.reason)).toContain('id-claimed-by-another-issue');
   });
 
   it('shows two pull requests on the bounty branch, one merged, with their states and no solver title', async () => {
@@ -159,22 +158,29 @@ describe('rate limits', () => {
     for (let i = 0; i < n; i++) r.standin.issues.push(issue({ id: `bt-${String(i).padStart(12, '0')}`, number: i + 1, pulls: [] }));
   };
 
+  const unread = async () => (await r.env.DB.prepare("SELECT COUNT(*) AS n FROM bounties WHERE mark = ''").first<{ n: number }>())!.n;
+  /** Listed by \`post\`, none yet read by a run. */
+  const listed = async (rigged: Rig) => { await tellPosted(rigged.env, rigged.standin); rigged.standin.requests.length = 0; };
+
   it('stops at the stated budget and resumes from where it stopped', async () => {
-    seed(20);
+    seed(40);
+    await listed(r);
     const first = await refresh(r.env);
     expect(first).toEqual({ requests: LIMITS.anonymous.tick, state: 'budget-spent' });
-    // What it has read so far is on the board: search and repository came first.
-    expect((await askJson(r, handle, '/api/board')).body.open_total).toBe(20);
+    expect((await askJson(r, handle, '/api/board')).body.open_total).toBe(40);
+    // The question took one read; the others went to the first bounties.
+    expect(await unread()).toBe(40 - (LIMITS.anonymous.tick - 1));
     r.clock.at += 15 * MINUTE;
     expect((await refresh(r.env)).requests).toBe(LIMITS.anonymous.tick);
+    expect(await unread()).toBe(40 - 2 * (LIMITS.anonymous.tick - 1));
     r.clock.at += 15 * MINUTE;
     await refreshUntilDone(r);
-    const unread = await r.env.DB.prepare('SELECT COUNT(*) AS n FROM bounties WHERE details_read_at = 0').first<{ n: number }>();
-    expect(unread?.n).toBe(0);
+    expect(await unread()).toBe(0);
   });
 
   it('never spends more than the hour allows, across refreshes that come too fast', async () => {
     seed(100);
+    await listed(r);
     let total = 0;
     for (let i = 0; i < 6; i++) total += (await refresh(r.env)).requests;
     expect(total).toBe(LIMITS.anonymous.hour);
@@ -185,6 +191,7 @@ describe('rate limits', () => {
     const tokened = await rig('not-a-real-token');
     tokened.standin.repositories.set('example-tidepool/ledger', { language: 'Go', visibility: 'public' });
     for (let i = 0; i < 60; i++) tokened.standin.issues.push(issue({ id: `bt-${String(i).padStart(12, '0')}`, number: i + 1 }));
+    await listed(tokened);
     expect((await refresh(tokened.env)).requests).toBe(LIMITS.token.tick);
     expect(LIMITS.token.tick).toBeLessThanOrEqual(50);
     await tokened.close();
@@ -204,16 +211,17 @@ describe('rate limits', () => {
       return { calls, env: { ...env, DB } };
     };
 
-    it('a search over 25 stored bounties stays few, whatever the page holds', async () => {
+    it('a run over 25 stored bounties stays few, whatever changed on them', async () => {
       seed(25);
       await refreshUntilDone(r);
+      for (const entry of r.standin.issues) entry.title = `${entry.title} again`;
       r.clock.at += 15 * MINUTE;
       const { calls, env } = counted({ ...r.env, tickReads: 1 });
       expect(await refresh(env)).toEqual({ requests: 1, state: 'budget-spent' });
       expect(calls.n).toBeLessThanOrEqual(10);
     });
 
-    it('a run with nothing due asks GitHub only what changed, and writes no bounty', async () => {
+    it('a run with nothing changed asks GitHub one question, and writes no bounty', async () => {
       seed(3);
       for (const entry of r.standin.issues) entry.state = 'closed';
       await refreshUntilDone(r);
@@ -229,23 +237,25 @@ describe('rate limits', () => {
 
     it('gives back what a run reserved and did not spend', async () => {
       seed(1);
-      await refreshUntilDone(r);
+      await listed(r);
+      await refresh(r.env);
       const used = await r.env.DB.prepare(`SELECT value FROM meta WHERE key = 'budget_used'`).first<{ value: string }>();
       expect(Number(used?.value)).toBe(r.standin.requests.length);
     });
 
-    it('leaves a closed bounty alone until its longer wait, and an open one does not wait', async () => {
+    it('asks about a closed bounty with the open ones, until it has been closed for more than 30 days', async () => {
       seed(2);
-      r.standin.issues[0]!.state = 'closed';
+      Object.assign(r.standin.issues[0]!, { state: 'closed', closedAt: new Date(NOW).toISOString() });
       await refreshUntilDone(r);
-      const asked = () => r.standin.requests.filter(line => line.endsWith('/pulls')).length;
-      const before = asked();
-      r.clock.at += 16 * MINUTE;
-      await refresh(r.env);
-      expect(asked() - before).toBe(1);
-      r.clock.at += 24 * 60 * MINUTE;
-      await refresh(r.env);
-      expect(asked() - before).toBe(3);
+      const asked = async () => {
+        r.clock.at += MINUTE;
+        await r.env.DB.prepare("DELETE FROM meta WHERE key LIKE 'budget_%'").run();
+        await refresh(r.env);
+        return [...r.standin.questions.at(-1)!.matchAll(/issue\(number:(\d+)\)/g)].map(match => Number(match[1])).sort();
+      };
+      expect(await asked()).toEqual([1, 2]);
+      r.clock.at += 31 * 24 * 60 * MINUTE;
+      expect(await asked()).toEqual([2]);
     });
   });
 

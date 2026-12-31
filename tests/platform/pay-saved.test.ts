@@ -178,7 +178,7 @@ describe('/api/me: how a you_owe payment is sent', () => {
     const one = await extra();
     for (let k = 2; k <= 200; k++) {
       const next = `bt-aa${k.toString(16).padStart(10, '0')}`;
-      await r.env.DB.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, amount, created_at, work_commit, seen_at) SELECT ?, repository, issue_number + ?, title, task, poster, poster_id, issue_state, amount, created_at, work_commit, seen_at FROM bounties WHERE id = ?`).bind(next, k * 1000, id).run();
+      await r.env.DB.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, amount, created_at, work_commit) SELECT ?, repository, issue_number + ?, title, task, poster, poster_id, issue_state, amount, created_at, work_commit FROM bounties WHERE id = ?`).bind(next, k * 1000, id).run();
       for (const table of ['pull_requests', 'acceptances']) {
         for (const row of (await r.env.DB.prepare(`SELECT * FROM ${table} WHERE bounty_id = ?`).bind(id).all<Record<string, unknown>>()).results) {
           const cols = Object.keys(row);

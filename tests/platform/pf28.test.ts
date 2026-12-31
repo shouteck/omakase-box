@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
 import { refresh } from '../../packages/box-platform/src/refresh.js';
 import type { StandinIssue, StandinPull } from '../../packages/box-platform/standin/standin.js';
-import { askJson, MINUTE, NOW, rig, type Rig } from './support.js';
+import { askJson, MINUTE, NOW, rig, tellPosted, type Rig } from './support.js';
 
 const REPOSITORY = 'example-tidepool/ledger';
 const OWNER = 'example-mara';
@@ -34,13 +34,14 @@ describe('a minute\'s run at 6 reads', { timeout: 120000 }, () => {
     expect(outcome.requests).toBeLessThanOrEqual(env.tickReads!);
     return outcome;
   };
-  /** Bounties on the board, each read at least once, with their issues long unchanged. */
+  /** Bounties on the board, as `post` told of them, after some rounds with nothing changed. */
   const held = async (...issues: StandinIssue[]) => {
     r.standin.issues.push(...issues);
-    for (let turn = 0; turn < 60; turn++) await run();
-    expect(await r.env.DB.prepare('SELECT COUNT(*) AS n FROM bounties WHERE details_read_at = 0').first()).toEqual({ n: 0 });
+    await tellPosted(r.env, r.standin);
+    for (let turn = 0; turn < 20; turn++) await run();
+    expect(await r.env.DB.prepare("SELECT COUNT(*) AS n FROM bounties WHERE mark = ''").first()).toEqual({ n: 0 });
   };
-  /** Something done on the issue now, so GitHub moves its updated_at. */
+  /** Something done on the issue now; GitHub moves its updated_at. */
   const touched = (n: number, over: Partial<StandinIssue>) => Object.assign(issue(n), over, { updatedAt: new Date(r.clock.at).toISOString() });
   /** A further solution arrives, and GitHub moves the issue's updated_at. */
   const answered = (n: number) => {
@@ -54,10 +55,12 @@ describe('a minute\'s run at 6 reads', { timeout: 120000 }, () => {
   const listed = async () => (await askJson(r, handle, '/api/board')).body.open_total as number;
 
   // @guards BD3
-  it('a new bounty is listed by the next run', async () => {
+  it('a new bounty is listed by its call, and no run lists one', async () => {
     await held(bounty(1), bounty(2));
     r.standin.issues.push(bounty(3, { createdAt: new Date(r.clock.at).toISOString() }));
     await run();
+    expect(await listed()).toBe(2);
+    await tellPosted(r.env, r.standin);
     expect(await listed()).toBe(3);
   });
 
@@ -97,15 +100,16 @@ describe('a minute\'s run at 6 reads', { timeout: 120000 }, () => {
     expect(await merged()).toBe(10);
   });
 
-  it('an issue read since it changed is skipped while the search still returns it: no write, no read', async () => {
+  it('a change already saved costs nothing after it: no write of the bounty, one request a run', async () => {
     await held(bounty(1, { state: 'closed', closedAt: before(DAY / 2) }));
-    touched(1, {});
+    touched(1, { title: 'u' });
     await run();
     const stored = await row(1);
+    expect(stored).toMatchObject({ title: 'u' });
     for (let turn = 0; turn < 5; turn++) {
       const asked = r.standin.requests.length;
       await run();
-      expect(r.standin.requests.slice(asked)).toEqual(['/search/issues']);
+      expect(r.standin.requests.slice(asked)).toEqual(['/graphql']);
       expect(await row(1)).toEqual(stored);
     }
   });
@@ -113,6 +117,7 @@ describe('a minute\'s run at 6 reads', { timeout: 120000 }, () => {
   it('a bounty with several pages of pull requests does not hold up the others, and is read in the end', async () => {
     const many = bounty(1, { pulls: Array.from({ length: 650 }, (_, i) => ({ number: 1000 + i, author: 'example-pike', state: 'open' as const, created_at: before(DAY) })) });
     r.standin.issues.push(many, bounty(2), bounty(3));
+    await tellPosted(r.env, r.standin);
     for (let turn = 0; turn < 6; turn++) await run();
     merge(issue(2).pulls![0]!);
     merge(issue(3).pulls![0]!);
@@ -122,81 +127,49 @@ describe('a minute\'s run at 6 reads', { timeout: 120000 }, () => {
     expect(await r.env.DB.prepare('SELECT COUNT(*) AS n FROM pull_requests WHERE bounty_id = ?').bind(idOf(1)).first()).toEqual({ n: 650 });
   });
 
-  it('only the full search, every 15 minutes, removes what is gone', async () => {
+  it('what is gone is removed by the next run', async () => {
     await held(bounty(1), bounty(2));
-    const complete = () => r.env.DB.prepare(`SELECT value FROM meta WHERE key = 'search_complete_at'`).first<{ value: string }>();
-    // Just after a full search, so the next one is 15 minutes away.
-    const last = (await complete())!.value;
-    while ((await complete())!.value === last) await run();
-    const was = { complete: await complete(), seen: (await row(1))!['seen_at'] };
     r.standin.issues.splice(0, 1);
     await run();
-    expect(await complete()).toEqual(was.complete);
-    expect((await row(1))!['seen_at']).toBe(was.seen);
-    for (let turn = 0; turn < 30; turn++) await run();
     expect((await askJson(r, handle, `/api/b/${idOf(1)}`)).status).toBe(404);
     expect(await listed()).toBe(1);
   });
 
-  it.each([1, 2])('runs left %i read(s) lose nothing: a closed bounty\'s new solution is read by the next full run', async reads => {
+  it.each([1, 2])('runs left %i read(s) lose nothing: a closed bounty\'s new solution is saved', async reads => {
     await held(bounty(1, { state: 'closed', closedAt: before(DAY / 2) }), bounty(2), bounty(3));
     answered(1);
     for (let turn = 0; turn < 3; turn++) await run({ ...r.env, tickReads: reads });
-    await run();
     expect(await holds(1)).toBe(true);
   });
 
   const meta = async (key: string) => (await r.env.DB.prepare('SELECT value FROM meta WHERE key = ?').bind(key).first<{ value: string }>())?.value;
 
   // @guards BD3
-  it('search failing for several runs holds up no held bounty, and claims nothing it did not finish', async () => {
+  it('the question failing for several runs claims nothing, and everything changed meanwhile is saved after', async () => {
     await held(bounty(1), bounty(2));
-    const stood = { read: await meta('read_at'), complete: await meta('search_complete_at'), changed: await meta('search_changed') };
-    r.standin.searchStatus = 503;
+    const stood = await meta('read_at');
+    r.standin.question = () => ({ status: 503 });
     answered(1);
     merge(issue(2).pulls![0]!);
-    r.standin.issues.push(bounty(3, { createdAt: new Date(r.clock.at).toISOString() }));
-    // Both bounties and the repository are due at the first turn, so that run runs out of reads.
-    await r.env.DB.prepare("UPDATE to_do SET due_at = 0 WHERE what = 'read'").run();
-    await r.env.DB.prepare('UPDATE repositories SET read_at = 0').run();
-    const states = new Set<string>();
     for (let turn = 0; turn < 20; turn++) {
-      // Two reads fewer than a run has: with the repository read due, the others run out.
-      const outcome = await run({ ...live, tickReads: 4 });
-      states.add(outcome.state);
-      // A run whose other reads ran out says so; either way the failure is what is recorded.
-      if (outcome.state !== 'budget-spent') expect(outcome.reason).toBe('GitHub answered 503');
+      expect(await run()).toMatchObject({ requests: 1, state: 'github-unavailable', reason: 'GitHub answered 503' });
       expect(await meta('last_error')).toBe('GitHub answered 503');
     }
-    expect([...states].sort()).toEqual(['budget-spent', 'github-unavailable']);
+    expect(await holds(1)).toBe(false);
+    expect(await merged()).toBe(0);
+    expect(await meta('read_at')).toBe(stood);
+    r.standin.question = null;
+    await run();
     expect(await holds(1)).toBe(true);
     expect(await merged()).toBe(1);
-    expect({ read: await meta('read_at'), complete: await meta('search_complete_at'), changed: await meta('search_changed') }).toEqual(stood);
-    r.standin.searchStatus = null;
-    // The new bounty is older than the short search by now: the next full one, within 15 minutes, lists it.
-    expect(await row(3)).toBeNull();
-    for (let turn = 0; turn < 20; turn++) await run();
-    expect(await row(3)).toMatchObject({ issue_state: 'open' });
     expect(await meta('last_error')).toBe('');
-    expect(Number(await meta('read_at'))).toBeGreaterThan(Number(stood.read));
+    expect(Number(await meta('read_at'))).toBeGreaterThan(Number(stood));
   });
 
-  it('a bounty posted during a short failure of search is listed by the next run after it', async () => {
-    await held(bounty(1), bounty(2));
-    r.standin.searchStatus = 503;
-    r.standin.issues.push(bounty(3, { createdAt: new Date(r.clock.at).toISOString() }));
-    for (let turn = 0; turn < 3; turn++) await run();
-    expect(await listed()).toBe(2);
-    r.standin.searchStatus = null;
-    await run();
-    expect(await listed()).toBe(3);
-    expect(await meta('last_error')).toBe('');
-  });
-
-  it.each([['rate limit', 'GitHub\'s rate limit for this hour is used up'], ['401', 'GitHub refused Omakase Box\'s own sign-in (401)']])('search answering with a %s ends the run at once', async (kind, reason) => {
+  it.each([['rate limit', 'GitHub\'s rate limit for this hour is used up'], ['401', 'GitHub refused Omakase Box\'s own sign-in (401)']])('the question answering with a %s ends the run at once', async (kind, reason) => {
     await held(bounty(1), bounty(2));
     merge(issue(2).pulls![0]!);
-    if (kind === '401') r.standin.searchStatus = 401;
+    if (kind === '401') r.standin.question = () => ({ status: 401 });
     else { r.standin.rateLimitAfter = 0; r.standin.resetAt = Math.floor(r.clock.at / 1000) + 600; }
     expect(await run()).toMatchObject({ requests: 1, state: 'github-unavailable', reason });
     if (kind === '401') return;

@@ -79,7 +79,7 @@ describe('the feed', () => {
 
   it('keeps a walk exact when a new bounty lands mid-walk', async () => {
     const first = await askJson(r, '/bounties.json?limit=5');
-    await r.env.DB.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, issue_state, amount, created_at, work_commit, seen_at) VALUES ('bt-ffffffffffff', 'example-org/repo-0', 1, 'Landed', 't', 'p', 'open', 5, ?, 'c', 0)`).bind(new Date(NOW + 1000).toISOString()).run();
+    await r.env.DB.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, issue_state, amount, created_at, work_commit) VALUES ('bt-ffffffffffff', 'example-org/repo-0', 1, 'Landed', 't', 'p', 'open', 5, ?, 'c')`).bind(new Date(NOW + 1000).toISOString()).run();
     const rest = await askJson(r, `/bounties.json?limit=5&cursor=${first.next_cursor}`);
     await r.env.DB.prepare(`DELETE FROM bounties WHERE id = 'bt-ffffffffffff'`).run();
     expect(rest.bounties[0].id).toBe(idOf(6));

@@ -13,7 +13,7 @@ export const PAGE_BYTES_MAX = 100_000;
 const SOLUTIONS_MAX = 50;
 const FEED_INPUTS = Object.keys(FIND_BOUNTIES.inputs);
 
-export const NOT_ON_BOARD = 'This bounty is not on Omakase Box. It may be mistyped, on a private repository (never listed), or not yet read from GitHub. Next: search the list (find_bounties, or /bounties.json).';
+export const NOT_ON_BOARD = 'This bounty is not on Omakase Box. It may be mistyped, on a private repository (never listed), or not listed yet. Next: search the list (find_bounties, or /bounties.json).';
 
 type EntryRow = Pick<BountyRow, 'id' | 'title' | 'amount' | 'poster' | 'repository' | 'language' | 'created_at' | 'issue_number'>;
 

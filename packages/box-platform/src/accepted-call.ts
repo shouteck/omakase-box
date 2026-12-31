@@ -10,6 +10,7 @@ import { bountyDetail, notOnBoard } from './feed.js';
 import { BudgetSpent, type Env, GitHub, GitHubUnavailable } from './github.js';
 import { readPullRequests } from './refresh.js';
 import { type Db, getMeta, log } from './store.js';
+import { pullsUnmarked } from './to-do.js';
 
 /** The comment and two pages of pull requests. A longer list is read on by the next call. */
 const READS = 3;
@@ -59,7 +60,7 @@ async function read(env: Env, github: GitHub, id: string, row: Listed, comment: 
   const onIssue = typeof issue === 'string' && issue.toLowerCase().endsWith(`/repos/${row.repository}/issues/${row.issue_number}`.toLowerCase());
   const decision = facts === null || facts.id !== comment || !onIssue ? null : decisionOf(facts, { id, poster, openedAt: row.created_at });
   if (decision === null) return 'not-an-accept';
-  if (!await readPullRequests(env, github, id, row.repository)) return 'unfinished';
+  if (!await readPullRequests(env, github, id, row.repository, [pullsUnmarked(env.DB, id)])) return 'unfinished';
   if (!(await pullsOf(env.DB, id)).some(pull => pull.number === decision.number && isSolution(pull, poster))) return 'not-a-solution';
   // Asked again: another call may have recorded one while GitHub was read.
   const open = await choiceOpen(env.DB, id);

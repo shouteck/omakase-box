@@ -1,5 +1,6 @@
 // IL1, the website: it follows the task an issue holds, and a bounty it holds stays that bounty when the issue's whole text
 // is replaced. Reward, id, branch, start commit and creation time stay as held.
+import { postedCall } from '../../packages/box-platform/src/posted-call.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
 import { refresh } from '../../packages/box-platform/src/refresh.js';
@@ -102,21 +103,24 @@ describe('IL1: the website', () => {
     expect(await rows()).toEqual([ID]);
   });
 
-  it('takes at most three ids from an issue: the run has the same statements, and the page\'s other bounties are read', async () => {
+  it('takes at most three ids from an issue: the call has the same statements, and the held bounties are read', async () => {
     const marks = Array.from({ length: 1500 }, (_, n) => `<!-- box-bounty:bt-${n.toString(16).padStart(12, '0')} -->`).join('\n');
     const other = (id: string, number: number, task: string) => issue({ id, number, task, updatedAt: new Date(r.clock.at).toISOString() });
     const run = async (body: string) => {
       await r.close();
       r = await rig();
       r.standin.repositories.set(REPOSITORY, { language: 'Go', visibility: 'public' });
-      r.standin.issues = [other(ID, 44, 'Old.')];
+      r.standin.issues = [other(ID, 44, 'Old.'), other('bt-bbbbbbbbbbbb', 45, 'Older.')];
       await refreshUntilDone(r);
       r.clock.at += 16 * MINUTE;
       r.standin.issues = [issue({ id: 'bt-ffffffffffff', number: 90, rawBody: body, updatedAt: new Date(r.clock.at).toISOString() }),
         other(ID, 44, 'New.'), other('bt-bbbbbbbbbbbb', 45, 'Another.')];
       let statements = 0;
       const db = r.env.DB;
-      await refresh({ ...r.env, DB: { prepare: sql => { statements += 1; return db.prepare(sql); }, batch: list => db.batch(list) } });
+      await postedCall(new Request('https://board.test/posted', { method: 'POST', body: JSON.stringify({ repository: REPOSITORY, issue: 90 }) }),
+        { ...r.env, DB: { prepare: sql => { statements += 1; return db.prepare(sql); }, batch: list => db.batch(list) } }, 'bt-ffffffffffff', r.clock.at);
+      await db.prepare("DELETE FROM meta WHERE key LIKE 'budget_%'").run();
+      await refresh(r.env);
       expect([(await row())?.['task'], (await row('bt-bbbbbbbbbbbb'))?.['task']]).toEqual(['New.', 'Another.']);
       return statements;
     };

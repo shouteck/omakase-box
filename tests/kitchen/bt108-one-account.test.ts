@@ -37,20 +37,14 @@ describe('rewriteAnswer changes exactly this run\'s pull requests', () => {
     expect(rewriteAnswer(`/repos/${REPO}/pulls/8`, pull(8, 'feature'), ours, REPO).body.user).toEqual(OWNER);
   });
 
-  it('search results: only the sandbox\'s pull requests of this run change; an issue or another repository is unchanged', () => {
-    const answer = {
-      total_count: 3,
-      items: [
-        { number: 7, pull_request: {}, repository_url: `https://api.github.com/repos/${REPO}`, user: OWNER, author_association: 'OWNER' },
-        { number: 8, pull_request: {}, repository_url: `https://api.github.com/repos/${REPO}`, user: OWNER, author_association: 'OWNER' },
-        { number: 7, pull_request: {}, repository_url: 'https://api.github.com/repos/other/project', user: OWNER, author_association: 'OWNER' },
-      ],
-    };
-    const { body, problem } = rewriteAnswer('/search/issues?q=is%3Aissue', answer, ours, REPO);
+  it('the answer to the board\'s question: only the pull requests of this run change their author', () => {
+    const node = (number: number) => ({ number, author: { __typename: 'User', login: 'sandbox-owner', databaseId: 5 } });
+    const answer = { data: { b0: { nameWithOwner: REPO, pullRequests: { totalCount: 2, nodes: [node(7), node(8)] } }, r0: { nameWithOwner: REPO } } };
+    const { body, problem } = rewriteAnswer('/graphql', answer, ours, REPO);
     expect(problem).toBeNull();
-    expect(body.items[0].user.login).toBe(PRETEND_SOLVER.login);
-    expect(body.items[1]).toEqual(answer.items[1]);
-    expect(body.items[2]).toEqual(answer.items[2]);
+    expect(body.data.b0.pullRequests.nodes[0].author).toEqual({ __typename: 'User', login: PRETEND_SOLVER.login, databaseId: PRETEND_SOLVER.id });
+    expect(body.data.b0.pullRequests.nodes[1]).toEqual(node(8));
+    expect(body.data.r0).toEqual(answer.data.r0);
   });
 
   it('a shape the relay does not rewrite that names this run\'s pull request stops the run', () => {
@@ -118,6 +112,16 @@ describe('the relay on 127.0.0.1, in front of a stand-in GitHub', () => {
     expect((await get('/user')).status).toBe(403);
     expect((await get(`/repos/${REPO}/pulls`, 'POST')).status).toBe(405);
     expect(upstream.requests.some(line => line.includes('/repos/other/'))).toBe(false);
+  });
+
+  it('passes a question about the sandbox repository on, and refuses one about another repository or one that changes', async () => {
+    const ask = async (query: string) => (await fetch(`${relay.url}/graphql`, { method: 'POST', body: JSON.stringify({ query }) })).status;
+    const about = (owner: string, name: string) => `query{b0:repository(owner:"${owner}",name:"${name}"){nameWithOwner}}`;
+    const [owner, name] = REPO.split('/') as [string, string];
+    expect(await ask(about(owner, name))).toBe(404); // the stand-in upstream has no such path: it was passed on
+    expect(await ask(about('other', 'project'))).toBe(403);
+    expect(await ask('mutation{addStar(input:{}){clientMutationId}}')).toBe(403);
+    expect(upstream.requests.filter(line => line === 'POST /graphql')).toHaveLength(1);
   });
 
   it('a commit list of the run\'s pull request passes through unchanged, since it names no pull request', async () => {

@@ -19,10 +19,10 @@ CREATE TABLE IF NOT EXISTS bounties (
   closed_at TEXT,
   amount INTEGER NOT NULL,
   created_at TEXT NOT NULL,
-  work_commit TEXT NOT NULL,
-  seen_at INTEGER NOT NULL,
-  details_read_at INTEGER NOT NULL DEFAULT 0
-, gone_at TEXT);
+  work_commit TEXT NOT NULL
+, gone_at TEXT, mark TEXT);
+-- CR1: the bounties the circle asks GitHub about (circle.ts). NULL: not in it. '': to be read whatever GitHub says.
+CREATE INDEX IF NOT EXISTS bounties_circle ON bounties (id) WHERE mark IS NOT NULL;
 CREATE INDEX IF NOT EXISTS bounties_board ON bounties (issue_state, created_at);
 CREATE TABLE IF NOT EXISTS pull_requests (
   bounty_id TEXT NOT NULL,
@@ -143,7 +143,7 @@ CREATE TABLE IF NOT EXISTS acceptances (
 -- PF78: what the minute run still has to do (to-do.ts), and the indexes it asks by.
 CREATE TABLE IF NOT EXISTS to_do (
   bounty_id TEXT NOT NULL,
-  what TEXT NOT NULL CHECK (what IN ('pay', 'picture', 'read', 'refund')),
+  what TEXT NOT NULL CHECK (what IN ('pay', 'picture', 'refund')),
   due_at INTEGER NOT NULL,
   PRIMARY KEY (bounty_id, what)
 );
@@ -151,7 +151,6 @@ CREATE INDEX IF NOT EXISTS to_do_due ON to_do (what, due_at);
 CREATE INDEX IF NOT EXISTS bounties_repository ON bounties (repository);
 CREATE INDEX IF NOT EXISTS bounties_gone ON bounties (id) WHERE gone_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS repositories_read ON repositories (read_at);
-CREATE INDEX IF NOT EXISTS repositories_no_languages ON repositories (read_at) WHERE languages IS NULL;
 CREATE INDEX IF NOT EXISTS charges_state ON charges (state, at);
 -- PF37: which migration files this database holds. A new board is built from this schema, which already holds every one;
 -- a live board gets the table from migrations/pf37.sql. A new migration adds its own line here and ends with its own insert.
@@ -188,4 +187,6 @@ INSERT OR IGNORE INTO migrations (name, applied_at, note) VALUES
   ('pf79.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
   ('pf80.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
   ('pf81.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
-  ('al1.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board');
+  ('al1.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
+  ('cr1.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
+  ('cr1-after.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board');

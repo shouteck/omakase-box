@@ -17,7 +17,7 @@ const STANDIN = fileURLToPath(new URL('./board-standin.cjs', import.meta.url));
 const CLOSED_PORT = 'http://127.0.0.1:9';
 const UNREACHABLE = 'Omakase Box could not be reached.';
 const ABOVE = 'Not listed: above your maximum per bounty. Change it: omakasebox.dev/me';
-const NOT_YET = 'Omakase Box: not listed yet; it checks GitHub every minute';
+const NOT_YET = 'Omakase Box: not listed yet; run post again';
 let folder: string;
 let board: string;
 let server: ChildProcess;
@@ -89,6 +89,18 @@ describe('post tells the website', { timeout: 180000 }, () => {
     const result = postBounty({ root: repo, taskPath: join(repo, 'TASK.md'), reward: '45' });
     expect(result).toMatchObject({ outcome: 'posted', website: NOT_YET });
     expect(Date.now() - started).toBeLessThan(30000);
+  }));
+
+  it('the website failing once: the second post of the same task tells it again, and it is listed', () => unpostedFixture(({ repo }) => {
+    setBoardAddress(board);
+    routes({ [POSTED]: { status: 500, body: {} } });
+    const first = postLines(repo);
+    expect(first.slice(-1)).toEqual([NOT_YET]);
+    routes({ [POSTED]: listedAnswer });
+    const second = postLines(repo);
+    expect(second.join('\n')).toContain('already open');
+    expect(second.join('\n')).not.toMatch(/listed/i);
+    expect(tellings().map(request => request.path)).toEqual(Array(2).fill(`/api/bounties/${idIn(first)}/posted`));
   }));
 
   it('a stopped post tells it when it is finished; with no website set nothing is called', () => unpostedFixture(({ repo, update }) => {

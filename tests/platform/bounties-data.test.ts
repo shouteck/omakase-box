@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
 import { languagesOf, summaryOf } from '../../packages/box-platform/src/query.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
-import { askJson, NOW, refreshUntilDone, rig, type Rig } from './support.js';
+import { askJson, NOW, refreshUntilDone, rig, tellPosted, type Rig } from './support.js';
 
 const DAY = 86400000;
 const issue = (over: Partial<StandinIssue> = {}): StandinIssue => ({
@@ -24,10 +24,10 @@ describe('the board data (PF72)', () => {
     expect((await board()).bounties[0].languages).toEqual(['TypeScript', 'Python', 'Go']);
   });
 
-  it('a refused languages read still lists the bounty, with the main language as its list', async () => {
-    r.standin.repositories.set('example-tidepool/ledger', { language: 'TypeScript', visibility: 'public', languagesStatus: 500 });
+  it('a bounty whose project the question has not answered yet is listed with the main language as its list', async () => {
+    r.standin.repositories.set('example-tidepool/ledger', { language: 'TypeScript', visibility: 'public', languages: { TypeScript: 900, Go: 50 } });
     r.standin.issues.push(issue());
-    await refreshUntilDone(r);
+    await tellPosted(r.env, r.standin);
     const answer = await board();
     expect(answer.open_total).toBe(1);
     expect(answer.bounties[0].languages).toEqual(['TypeScript']);

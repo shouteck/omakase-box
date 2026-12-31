@@ -124,8 +124,8 @@ export async function recordRefund(env: Env, payment: string, provider: 'paypal'
     env.DB.prepare(`INSERT INTO meta (key, value) SELECT 'merge_payment_off/' || bounty_id, '${REFUNDED}' || payment_intent || '/' || ?3 FROM charges WHERE ${held}
       ON CONFLICT (key) DO UPDATE SET value = excluded.value`).bind(payment, provider, new Date(now).toISOString()),
     env.DB.prepare(`DELETE FROM receipts WHERE bounty_id IN (SELECT bounty_id FROM charges WHERE ${held})`).bind(payment, provider),
-    env.DB.prepare(`INSERT INTO to_do (bounty_id, what, due_at) SELECT bounty_id, 'read', ?3 FROM charges WHERE ${held} AND EXISTS (SELECT 1 FROM bounties b WHERE b.id = charges.bounty_id AND b.gone_at IS NULL)
-      ON CONFLICT (bounty_id, what) DO UPDATE SET due_at = excluded.due_at`).bind(payment, provider, now),
+    // Owed again, it is back in the circle.
+    env.DB.prepare(`UPDATE bounties SET mark = '' WHERE id IN (SELECT bounty_id FROM charges WHERE ${held}) AND gone_at IS NULL`).bind(payment, provider),
     pictureLine(env.DB, now, `b.id IN (SELECT bounty_id FROM charges WHERE payment_intent = ? AND provider IS ? AND state IN ('paid', 'disputed'))`, [payment, provider]),
     env.DB.prepare(`UPDATE charges SET state = 'refunded', payment_intent = NULL, account_id = NULL, payment_method = NULL, at = ?3 WHERE ${held}`).bind(payment, provider, now)
   ]);

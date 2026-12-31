@@ -14,8 +14,8 @@ const issue = (n: number, over: Partial<StandinIssue> = {}): StandinIssue => ({ 
 let r: Rig;
 /** Read the board again, as its cron would 15 minutes later. */
 const reread = async () => { r.clock.at += 15 * MINUTE; await refreshUntilDone(r); };
-/** The board reaches this bounty again in its rotation: its pull requests are read afresh. */
-const rereadBounty = async (id: string) => { await r.env.DB.prepare('UPDATE bounties SET details_read_at = 0 WHERE id = ?').bind(id).run(); await reread(); };
+/** The circle reads this bounty afresh, whatever GitHub says of it. */
+const rereadBounty = async (id: string) => { await r.env.DB.prepare("UPDATE bounties SET mark = '' WHERE id = ?").bind(id).run(); await reread(); };
 /** Every open bounty, through the ordinary newest-first cursor. */
 const listed = async (): Promise<string[]> => {
   const seen: string[] = [];

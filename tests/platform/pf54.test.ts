@@ -38,11 +38,16 @@ afterEach(async () => { vi.restoreAllMocks(); await r.close(); });
 const row = () => r.env.DB.prepare('SELECT title FROM bounties WHERE id = ?').bind(ID).first<{ title: string }>();
 const reasons = async () => (await r.env.DB.prepare('SELECT reason FROM log').all<{ reason: string }>()).results.map(one => one.reason);
 async function discover() { await refreshUntilDone(r); }
+/** One `posted` call, a minute after the last, with nothing else done. */
+async function told(): Promise<number> {
+  r.clock.at += 2 * MINUTE;
+  return (await handle(new Request(`https://board.test/api/bounties/${ID}/posted`, { method: 'POST', body: JSON.stringify({ repository: REPO, issue: 54 }) }), r.env)).status;
+}
 
 describe('PF54 search CLI authority', () => {
   it.each(['OWNER', 'COLLABORATOR', 'MEMBER', 'CONTRIBUTOR', 'FIRST_TIME_CONTRIBUTOR', 'FIRST_TIMER', 'MANNEQUIN', 'NONE', null])('admits only authorized new issue association %s', async association => {
     issue.association = association;
-    await discover();
+    await told();
     const allowed = association === 'OWNER' || association === 'COLLABORATOR' || association === 'MEMBER';
     expect(await row()).toEqual(allowed ? { title: issue.title } : null);
     expect(branchReads).toEqual(association === 'MEMBER' ? [BRANCH] : []);
@@ -56,12 +61,12 @@ describe('PF54 search CLI authority', () => {
   it.each([404, 403, 500])('holds MEMBER admission when branch proof answers %s, and retries later', async status => {
     issue.association = 'MEMBER';
     branchStatus = status;
-    await refresh(r.env);
+    await told();
     expect(await row()).toBeNull();
     expect(branchReads).toEqual([BRANCH]);
     branchStatus = 200;
     r.clock.at += 80 * MINUTE;
-    await discover();
+    await told();
     expect(await row()).toEqual({ title: issue.title });
     expect(branchReads).toEqual([BRANCH, BRANCH]);
   });
@@ -85,17 +90,6 @@ describe('PF54 search CLI authority', () => {
     expect(await reasons()).not.toContain('poster-lacks-repository-authority');
   });
 
-  it('waits for a budgeted branch proof instead of listing MEMBER on the two-read budget', async () => {
-    issue.association = 'MEMBER';
-    await refresh({ ...r.env, tickReads: 2 });
-    expect(await row()).toBeNull();
-    expect(branchReads).toEqual([]);
-    r.clock.at += 20 * MINUTE;
-    await discover();
-    expect(await row()).toEqual({ title: issue.title });
-    expect(branchReads).toEqual([BRANCH]);
-  });
-
   it('keeps an ordinary CLI owner post unchanged with no branch proof read', async () => {
     branchStatus = 404;
     await discover();
@@ -104,56 +98,12 @@ describe('PF54 search CLI authority', () => {
   });
 });
 
-it('PF54 search persists MEMBER proofs across a page that exceeds the two-read budget', async () => {
-  issue.association = 'MEMBER';
-  const second = { ...issue, id: idOf(0x5402), number: 55 };
-  r.standin.issues.push(second);
-  for (let tick = 0; tick < 3; tick += 1) {
-    await refresh({ ...r.env, tickReads: 2 });
-    r.clock.at += 20 * MINUTE;
-  }
-  expect((await r.env.DB.prepare('SELECT id FROM bounties ORDER BY rowid').all<{ id: string }>()).results.map(one => one.id)).toEqual([ID, second.id]);
-  expect(branchReads).toEqual([BRANCH, `/repos/${REPO}/branches/${encodeURIComponent(`box-bounty/${second.id}`)}`]);
-});
-
 it('PF54 local CLI replay represents its repository owner, not strangers, as OWNER', () => {
   const directory = mkdtempSync(join(tmpdir(), 'kitchen-PF54-replay-'));
   try {
     writeFileSync(join(directory, 'state.json'), JSON.stringify({ issues: [{ number: 1, state: 'open', user: { login: 'owner' } }, { number: 2, state: 'open', user: { login: 'stranger' } }], prs: [] }));
-    expect(replayReads(directory).issues().map(one => one.author_association)).toEqual(['OWNER', 'NONE']);
+    const read = replayReads(directory);
+    const association = (number: number) => (read.answer(`/repos/owner/project/issues/${number}`, new URLSearchParams())!.json as { author_association: string }).author_association;
+    expect([association(1), association(2)]).toEqual(['OWNER', 'NONE']);
   } finally { rmSync(directory, { recursive: true, force: true }); }
-});
-
-it('PF54 search keeps an OWNER after a missing MEMBER when a later MEMBER exhausts two reads', async () => {
-  issue.association = 'MEMBER';
-  branchStatus = 404;
-  const owner = { ...issue, id: idOf(0x5402), number: 55, association: 'OWNER' };
-  const later = { ...issue, id: idOf(0x5403), number: 56 };
-  r.standin.issues.push(owner, later);
-  for (let tick = 0; tick < 2; tick += 1) {
-    await refresh({ ...r.env, tickReads: 2 });
-    r.clock.at += 20 * MINUTE;
-  }
-  expect((await r.env.DB.prepare('SELECT id FROM bounties ORDER BY rowid').all<{ id: string }>()).results).toEqual([{ id: owner.id }]);
-  expect(branchReads).toEqual([BRANCH]);
-  await refresh({ ...r.env, tickReads: 2 });
-  expect(branchReads.filter(path => path === BRANCH)).toHaveLength(1);
-  expect(branchReads).toHaveLength(2);
-});
-
-it(`PF54 search remembers a branch miss for an hour, then admits a later push`, async () => {
-  issue.association = 'MEMBER';
-  branchStatus = 404;
-  await discover();
-  expect(await row()).toBeNull();
-  expect(branchReads).toEqual([BRANCH]);
-  branchStatus = 200;
-  r.clock.at += 20 * MINUTE;
-  await discover();
-  expect(await row()).toBeNull();
-  expect(branchReads).toEqual([BRANCH]);
-  r.clock.at += 60 * MINUTE;
-  await discover();
-  expect(await row()).toEqual({ title: issue.title });
-  expect(branchReads).toEqual([BRANCH, BRANCH]);
 });

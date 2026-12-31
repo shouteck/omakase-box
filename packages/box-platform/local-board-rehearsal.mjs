@@ -78,8 +78,7 @@ const local = await startLocal({ schema: join(here, 'schema.sql'), out: join(her
 const board = local.url;
 /** What the Worker's run does, without waiting a minute for it. */
 const read = async () => {
-  await local.env.DB.prepare('UPDATE bounties SET details_read_at = 0').run();
-  await local.env.DB.prepare("UPDATE to_do SET due_at = 0 WHERE what = 'read'").run();
+  await local.env.DB.prepare("UPDATE bounties SET mark = '' WHERE gone_at IS NULL").run();
   for (let turn = 0; turn < 30; turn++) {
     await local.env.DB.prepare("DELETE FROM meta WHERE key LIKE 'budget_%'").run();
     const { state } = await local.refresh();

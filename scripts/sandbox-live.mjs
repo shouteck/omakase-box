@@ -361,10 +361,9 @@ export function buildContext(o) {
     },
     refresh: async () => {
       relayCheck();
-      // The website would read an open bounty within a minute; a run does not wait for it.
+      // Every bounty is read, whatever GitHub's answer to the question says of it.
       await o.board.db.prepare("DELETE FROM meta WHERE key LIKE 'budget_%'").run();
-      await o.board.db.prepare('UPDATE bounties SET details_read_at = 0').run();
-      await o.board.db.prepare("UPDATE to_do SET due_at = 0 WHERE what = 'read'").run();
+      await o.board.db.prepare("UPDATE bounties SET mark = '' WHERE gone_at IS NULL").run();
       // One run has a limited number of reads and takes bounties in turn: run again until none is left waiting.
       for (let turn = 0; turn < 20; turn++) {
         const result = await o.board.refresh();

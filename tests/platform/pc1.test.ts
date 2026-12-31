@@ -438,7 +438,7 @@ describe('PC1 i: what one run costs', () => {
     const ids = Array.from({ length: 25 }, (_, n) => `bt-${String(n + 1).padStart(12, '0')}`);
     await exec(`INSERT INTO repositories (name, default_branch, read_at) VALUES (?, 'main', ?)`, REPOSITORY, NOW);
     for (const [n, id] of ids.entries()) {
-      await exec(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, issue_state, amount, created_at, work_commit, seen_at) VALUES (?, ?, ?, 't', 't', 'example-mara', 'open', 45, ?, 'c', 0)`, id, REPOSITORY, n + 1, at(0));
+      await exec(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, issue_state, amount, created_at, work_commit) VALUES (?, ?, ?, 't', 't', 'example-mara', 'open', 45, ?, 'c')`, id, REPOSITORY, n + 1, at(0));
       await exec(`INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at) VALUES (?, 1, 'c', 1, ?)`, id, at(1));
       await exec(`INSERT INTO pull_requests (bounty_id, number, author, state, opened_at) VALUES (?, 1, 'example-quill', 'open', ?)`, id, at(0));
       await exec(`INSERT INTO to_do (bounty_id, what, due_at) VALUES (?, 'picture', ?)`, id, 1000 - n);

@@ -1,6 +1,6 @@
 // BT108, one GitHub account. A read-only relay on 127.0.0.1 stands between the local board and api.github.com. It passes every
-// read through unchanged, except the pull requests in this run's own journal: for those the author becomes the pretend solver and
-// the relation to the repository becomes that of an outsider. Only the sandbox repository is answered, and only GET. Any response
+// read through unchanged (GET, and the board's one GraphQL question, a POST that only asks), except the pull requests in this run's own journal: for those the author becomes the pretend solver and
+// the relation to the repository becomes that of an outsider. Only the sandbox repository is answered. Any response
 // that names a journal pull request in a shape this file does not rewrite stops the run, so nothing is shown that was not checked.
 // Real, not pretend: GitHub, Stripe test, PayPal sandbox, the tool, the website code. Pretend: the solver's GitHub name.
 import { createServer, request as httpsRequest } from 'node:http';
@@ -40,14 +40,14 @@ export function rewriteAnswer(path, json, { isOurs, isOursNumber }, repository) 
     if (json === null || typeof json !== 'object') return { body: json, problem: 'a pull request did not read as an object' };
     return { body: isOurs(json) ? rewritePull(json) : json, problem: null };
   }
-  if (lower.startsWith('/search/issues')) {
-    if (json === null || typeof json !== 'object' || !Array.isArray(json.items)) return { body: json, problem: 'the search did not read as a list of items' };
-    const items = json.items.map(item => {
-      const inSandbox = typeof item?.repository_url === 'string' && item.repository_url.toLowerCase().endsWith(`/repos/${repo}`);
-      if (!inSandbox || item.pull_request === undefined || !isOursNumber(item.number)) return item;
-      return { ...item, user: rewritePull(item).user, author_association: 'NONE' };
-    });
-    return { body: { ...json, items }, problem: null };
+  if (lower === '/graphql') {
+    const data = Object.fromEntries(Object.entries(json?.data ?? {}).map(([alias, said]) => {
+      const nodes = said?.pullRequests?.nodes;
+      if (!Array.isArray(nodes)) return [alias, said];
+      const author = { __typename: 'User', login: PRETEND_SOLVER.login, databaseId: PRETEND_SOLVER.id };
+      return [alias, { ...said, pullRequests: { ...said.pullRequests, nodes: nodes.map(node => (isOursNumber(node.number) ? { ...node, author } : node)) } }];
+    }));
+    return { body: json?.data ? { ...json, data } : json, problem: null };
   }
   // Any other shape: pass it through only when it names no pull request of this run. Otherwise stop, since this file cannot rewrite it.
   const text = JSON.stringify(json) ?? '';
@@ -56,6 +56,18 @@ export function rewriteAnswer(path, json, { isOurs, isOursNumber }, repository) 
 }
 
 const OWN_PATH = /^\/repos\/([^/]+)\/([^/?]+)/;
+const ASKED_REPOSITORY = /repository\(owner:"([^"]*)",name:"([^"]*)"\)/g;
+
+/** Why this GraphQL body is refused, or null: only a question, and only about the sandbox repository. */
+function refusedQuestion(body, repository) {
+  let query;
+  try { query = JSON.parse(body).query; } catch { return 'the body did not read as JSON'; }
+  if (typeof query !== 'string' || !query.startsWith('query{')) return 'it is not a question';
+  const named = [...query.matchAll(ASKED_REPOSITORY)];
+  if (named.length !== query.split('repository(').length - 1) return 'it names a repository in a shape the relay does not read';
+  const other = named.find(([, owner, name]) => `${owner}/${name}`.toLowerCase() !== repository.toLowerCase());
+  return other === undefined ? null : `it names ${other[1]}/${other[2]}`;
+}
 
 /**
  * Starts the relay. `journal()` returns { branches, pulls }: the branches and pull request numbers the run opened, read fresh on each request.
@@ -77,18 +89,27 @@ export function startRelay({ upstream, repository, journal, port = 0 }) {
     return matched;
   };
   const fail = (response, status, message) => { problems.push(message); response.writeHead(status, { 'content-type': 'text/plain; charset=utf-8' }).end(message); };
-  const server = createServer((request, response) => {
-    if (request.method !== 'GET') return fail(response, 405, `the relay answers GET only; ${request.method} is refused`);
+  const server = createServer(async (request, response) => {
     const path = request.url ?? '';
+    const asks = request.method === 'POST' && path === '/graphql';
+    if (request.method !== 'GET' && !asks) return fail(response, 405, `the relay answers GET and the GraphQL question only; ${request.method} is refused`);
     const own = OWN_PATH.exec(path);
     if (own !== null && `${own[1]}/${own[2]}`.toLowerCase() !== repository.toLowerCase()) return fail(response, 403, `the relay answers the sandbox repository only; ${own[1]}/${own[2]} is refused`);
-    if (own === null && !path.startsWith('/search/issues')) return fail(response, 403, `the relay does not answer ${path}`);
+    if (own === null && !asks) return fail(response, 403, `the relay does not answer ${path}`);
+    let body;
+    if (asks) {
+      const chunks = [];
+      for await (const chunk of request) chunks.push(chunk);
+      body = Buffer.concat(chunks).toString('utf8');
+      const refused = refusedQuestion(body, repository);
+      if (refused !== null) return fail(response, 403, `the relay does not pass this GraphQL question on: ${refused}`);
+    }
     const base = new URL(upstream);
     const send = base.protocol === 'https:' ? tlsRequest : httpsRequest;
     const headers = { ...request.headers, host: base.host };
     delete headers.connection;
     delete headers['accept-encoding']; // the relay reads the answer as text, so GitHub must answer plainly
-    const upstreamRequest = send({ method: 'GET', hostname: base.hostname, port: base.port === '' ? undefined : base.port, path, headers }, upstreamResponse => {
+    const upstreamRequest = send({ method: request.method, hostname: base.hostname, port: base.port === '' ? undefined : base.port, path, headers }, upstreamResponse => {
       const chunks = [];
       upstreamResponse.on('data', chunk => chunks.push(chunk));
       upstreamResponse.on('end', () => {
@@ -106,7 +127,7 @@ export function startRelay({ upstream, repository, journal, port = 0 }) {
       });
     });
     upstreamRequest.on('error', error => fail(response, 502, `GitHub could not be reached: ${error.message}`));
-    upstreamRequest.end();
+    upstreamRequest.end(body);
   });
   return new Promise((resolve, reject) => {
     server.once('error', reject);

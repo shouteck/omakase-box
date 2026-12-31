@@ -430,60 +430,63 @@ describe('TD1 rule 6: the daily pass', () => {
   });
 });
 
-// ---- 8: the paces of `read` --------------------------------------------------------------------------------------------
+// ---- 8: who the circle asks about --------------------------------------------------------------------------------------
 
 describe('TD1 rule 8: the paces of a read', () => {
-  const next = async (n: number) => { const found = await line(n, 'read'); return found === null ? null : found.due_at - r.clock.at; };
+  const inCircle = async (n: number) => (await one<{ yes: number }>('SELECT mark IS NOT NULL AS yes FROM bounties WHERE id = ?', idOf(n)))!.yes === 1;
+  const changed = async (n: number) => { r.clock.at += MINUTE; return (await handle(new Request(`${ORIGIN}/api/bounties/${idOf(n)}/changed`, { method: 'POST' }), env)).status; };
 
-  it('open: ten minutes; accepted: an hour; closed with nothing: a day, for 30 days', async () => {
+  it('open, accepted and closed for at most 30 days are asked about; closed longer is not', async () => {
     await ready(); add(2); add(3, OWNER, SOLVER, { state: 'closed', closedAt: at(-5) }); add(4, OWNER, SOLVER, { state: 'closed', closedAt: new Date(NOW - 31 * DAY).toISOString() });
     await read();
-    expect([await next(2), await next(3), await next(4)]).toEqual([10 * MINUTE, DAY, null]);
+    expect([await inCircle(2), await inCircle(3), await inCircle(4)]).toEqual([true, true, false]);
     accept(1); await read();
-    expect([await next(1), await next(2)]).toEqual([HOUR, 10 * MINUTE]);
+    expect([await inCircle(1), await inCircle(2)]).toEqual([true, true]);
     // The 30 days end.
     r.clock.at += 31 * DAY; await refreshUntilDone(r);
-    expect(await next(3)).toBeNull();
+    expect(await inCircle(3)).toBe(false);
   });
 
-  it('reopening an issue puts it back at a read every ten minutes', async () => {
+  it('a bounty reopened after its 30 days is back when the changed call says so', async () => {
     await ready(); issueOf(1).state = 'closed'; issueOf(1).closedAt = new Date(NOW - 31 * DAY).toISOString();
-    await read();
-    expect(await next(1)).toBeNull();
-    Object.assign(issueOf(1), { state: 'open', closedAt: undefined, updatedAt: new Date(r.clock.at).toISOString() });
+    await read(); await read(); // The first saves the closing, the next round takes it out.
+    expect(await inCircle(1)).toBe(false);
+    Object.assign(issueOf(1), { state: 'open', closedAt: undefined });
+    expect(await changed(1)).toBe(200);
     r.clock.at += MINUTE; await refresh(env);
-    expect(await next(1)).toBe(10 * MINUTE);
+    expect(await inCircle(1)).toBe(true);
   });
 
-  it('paid: no line; a payment taken back, by the solver or by Stripe, brings it back', async () => {
+  it('paid: not asked about; a payment taken back, by the solver or by Stripe, brings it back', async () => {
     await ready();
     merge(1); await read();
     expect((await post(`/api/b/${idOf(1)}/receipt`, await signIn(SOLVER), { says: 'received' })).status).toBe(200);
     await read(HOUR);
-    expect(await line(1, 'read')).toBeNull();
+    expect(await inCircle(1)).toBe(false);
     expect((await post(`/api/b/${idOf(1)}/receipt`, await signIn(SOLVER), { says: null })).status).toBe(200);
-    expect(await next(1)).toBe(0);
+    expect(await inCircle(1)).toBe(true);
     await settle();
     expect(chargedFor(1)).toEqual([4500]);
     await read(HOUR);
-    expect(await line(1, 'read')).toBeNull();
+    expect(await inCircle(1)).toBe(false);
     await recordRefund(env, (await one<{ payment_intent: string }>('SELECT payment_intent FROM charges'))!.payment_intent, null, r.clock.at);
-    expect(await next(1)).toBe(0);
+    expect(await inCircle(1)).toBe(true);
     await refresh(env);
-    expect(await next(1)).toBe(HOUR); // Accepted and unpaid.
+    expect(await inCircle(1)).toBe(true); // Accepted and unpaid.
   });
 
   it.each([
     ['its issue is deleted', () => { r.standin.issues = []; }, false],
     ['its label is taken off', () => { issueOf(1).unlabelled = true; }, true]
-  ])('a paid bounty that the search no longer returns, because %s, ends as before', async (_name, change, stays) => {
+  ])('a paid bounty is not asked about; after the changed call, because %s, it ends as before', async (_name, change, stays) => {
     await ready();
     merge(1); await read(); await settle(); await read(HOUR);
-    expect([await stateOf(1), await line(1, 'read')]).toEqual(['paid', null]);
+    expect([await stateOf(1), await inCircle(1)]).toEqual(['paid', false]);
     change();
     await read(); await read();
+    expect(await one('SELECT 1 AS yes FROM bounties WHERE id = ?', idOf(1))).not.toBeNull();
+    expect(await changed(1)).toBe(200);
     expect(await one('SELECT 1 AS yes FROM bounties WHERE id = ?', idOf(1)) !== null).toBe(stays);
-    expect(await line(1, 'read')).toBeNull();
   });
 });
 
@@ -491,7 +494,7 @@ describe('TD1 rule 8: the paces of a read', () => {
 
 const GROWING = ['bounties', 'pull_requests', 'acceptances', 'charges', 'repositories', 'to_do'];
 /** Indexes over only the rows that still need something: reading one through is not reading the table. */
-const PARTIAL = /USING (?:COVERING )?INDEX (bounties_gone|repositories_no_languages)\b/;
+const PARTIAL = /USING (?:COVERING )?INDEX (bounties_gone|bounties_circle)\b/;
 
 /** The names, aliases included, by which a plan may speak of a table that grows. */
 function namesIn(sql: string): Set<string> {
@@ -522,8 +525,8 @@ describe('TD1 rule 7: no statement of a minute run reads a whole table that grow
       const id = idOf(n); const repository = `example-org/done-${n % 200}`;
       finished.push(
         env.DB.prepare(`INSERT OR IGNORE INTO repositories (name, default_branch, read_at, languages) VALUES (?, 'main', ?, '[]')`).bind(repository, r.clock.at),
-        env.DB.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, closed_at, amount, created_at, work_commit, seen_at, details_read_at) VALUES (?, ?, ?, 't', 't', ?, ?, 'closed', ?, 45, ?, 'c', ?, ?)`)
-          .bind(id, repository, n, OWNER.login, OWNER.id, at(-5), at(-30), r.clock.at + DAY * 100, r.clock.at),
+        env.DB.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, closed_at, amount, created_at, work_commit, mark) VALUES (?, ?, ?, 't', 't', ?, ?, 'closed', ?, 45, ?, 'c', NULL)`)
+          .bind(id, repository, n, OWNER.login, OWNER.id, at(-5), at(-30)),
         env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at) VALUES (?, 1, ?, ?, 'merged', ?, ?)`).bind(id, SOLVER.login, SOLVER.id, at(-20), at(1)),
         env.DB.prepare(`INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at) VALUES (?, 1, 'c', 1, ?)`).bind(id, at(1)),
         env.DB.prepare(`INSERT INTO charges (bounty_id, state, pull_number, solver, account_id, amount, payment_intent, at, provider) VALUES (?, 'paid', 1, ?, 'acct_done', 45, ?, ?, ?)`)
@@ -549,23 +552,18 @@ describe('TD1 rule 7: no statement of a minute run reads a whole table that grow
     env = { ...env, DB: { prepare: sql => record(sql, db.prepare(sql)), batch: statements => db.batch(statements) } };
     // Bound statements are the database's own, so a batch takes them as they are.
     const minute = async () => { await refresh(env).catch(() => undefined); for (const step of [settleCharges, settlePayPal, freePages]) await step(env).catch(() => undefined); };
-    await exec(`UPDATE meta SET value = '0' WHERE key = 'search_tried_at'`);
-    r.clock.at += MINUTE; await minute(); // A full search.
-    r.clock.at += MINUTE; await minute(); // A short one.
+    r.clock.at += MINUTE; await minute();
+    r.clock.at += MINUTE; await minute();
     env = { ...env, DB: db };
 
     // The pass ran before, so none of its statements is among these.
     expect((await one<{ value: string }>('SELECT value FROM meta WHERE key = ?', PASS_KEY))!.value).not.toBe(String(r.clock.at));
-    for (const words of ['gone_at IS NOT NULL', 'FROM repositories WHERE read_at', 'languages IS NULL', `t.what = 'read'`, `t.what = 'pay'`, `t.what = 'refund'`,
-      `c.state = 'charging'`, `c.state IN ('owner-paying'`, `state = 'owner-paying' AND provider = 'paypal'`, 'page_looked', 'seen_at < ?', 'repository = ?']) {
+    for (const words of ['gone_at IS NOT NULL', 'FROM repositories WHERE read_at', 'INDEXED BY bounties_circle', `t.what = 'pay'`, `t.what = 'refund'`,
+      `c.state = 'charging'`, `c.state IN ('owner-paying'`, `state = 'owner-paying' AND provider = 'paypal'`, 'page_looked', 'repository = ?']) {
       expect([...seen.keys()].some(sql => sql.includes(words)), words).toBe(true);
     }
     const found: string[] = [];
-    // Allowed by name: the full search's read lines for what it did not return. It runs every 15 minutes, not every minute,
-    // and an index on seen_at would add a row written for every issue at every full search.
-    const unseen = [...seen.keys()].filter(sql => sql.includes('FROM bounties WHERE gone_at IS NULL AND seen_at < ?'));
-    expect(unseen).toHaveLength(1);
-    for (const [sql, values] of seen) if (sql !== unseen[0]) for (const detail of await wholeReads(sql, values)) found.push(`${detail}: ${sql.replace(/\s+/g, ' ').slice(0, 160)}`);
+    for (const [sql, values] of seen) for (const detail of await wholeReads(sql, values)) found.push(`${detail}: ${sql.replace(/\s+/g, ' ').slice(0, 160)}`);
     expect(found).toEqual([]);
     // The check sees a whole read when there is one.
     expect(await wholeReads('SELECT id FROM bounties b WHERE b.title = ?', ['x'])).toHaveLength(1);
@@ -601,17 +599,17 @@ describe('TD1 rule 9: a database from before the list', () => {
     await bounty(5, 'closed', new Date(NOW - 40 * DAY).toISOString()); // closed long ago
 
     await apply();
+    await env.DB.batch(readFileSync(new URL('../../packages/box-platform/migrations/cr1.sql', import.meta.url), 'utf8').replace(/^--.*$/gm, '').split(';').filter(sql => sql.trim()).map(sql => env.DB.prepare(sql)));
     r.standin.rateLimitAfter = 0; // The run's pass, with GitHub not answering: the list as filled.
     r.clock.at = NOW;
     expect((await refresh(env)).state).toBe('github-unavailable');
     const filled = [
-      { bounty_id: idOf(1), what: 'read', due_at: read + 10 * MINUTE },
       { bounty_id: idOf(2), what: 'pay', due_at: NOW },
-      { bounty_id: idOf(2), what: 'read', due_at: read + HOUR },
-      { bounty_id: idOf(3), what: 'refund', due_at: NOW - DAY * 2 },
-      { bounty_id: idOf(4), what: 'read', due_at: read + DAY }
+      { bounty_id: idOf(3), what: 'refund', due_at: NOW - DAY * 2 }
     ];
     expect(await lines()).toEqual(filled);
+    // Open, owed and lately closed are in the circle; paid and long closed are not.
+    expect((await all<{ id: string }>('SELECT id FROM bounties WHERE mark IS NOT NULL ORDER BY id')).map(row => row.id)).toEqual([idOf(1), idOf(2), idOf(4)]);
     await apply();
     await fillToDo(env.DB, NOW + MINUTE);
     expect(await lines()).toEqual(filled);

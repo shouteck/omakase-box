@@ -208,7 +208,7 @@ function publish(root: string, id: string): BountyRecord {
 export type PostResult =
   /** `website`: the line saying the website does not list it (yet); null when it does, or none is set. */
   | { readonly outcome: 'posted' | 'finished'; readonly record: BountyRecord; readonly notIncluded: number; readonly website: string | null }
-  | { readonly outcome: 'already-open'; readonly repository: string; readonly found: OpenBounty };
+  | { readonly outcome: 'already-open'; readonly repository: string; readonly found: OpenBounty; readonly website: string | null };
 
 type Unannounced = DistributiveOmit<PostResult, 'website'>;
 type DistributiveOmit<T, K extends string> = T extends unknown ? Omit<T, K> : never;
@@ -255,8 +255,9 @@ export function postBounty(options: PostOptions): PostResult {
     saveRecord(root, record);
     return { outcome: 'posted', record: publish(root, record.id), notIncluded: left };
   });
-  if (result.outcome === 'already-open') return result;
-  // Outside the task's turn: the website may take its time, and the post is complete without it.
+  // Outside the task's turn: the website may take its time, and the post is complete without it. The call alone lists a
+  // bounty, so one already open is told of again.
+  if (result.outcome === 'already-open') return { ...result, website: tellPosted(result.found.id, result.repository, result.found.issue.number) };
   const { id, github } = result.record;
   return { ...result, website: tellPosted(id, github.repository, github.issue!.number) };
 }

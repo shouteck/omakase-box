@@ -108,9 +108,33 @@ export class GitHub {
 
   async get(path: string): Promise<Answer> {
     await this.take();
-    let response: Response;
+    const response = await this.send(path);
+    const paused = this.limited(response);
+    if (paused !== null) return this.pause(paused);
+    return this.answered(response);
+  }
+
+  /** One GraphQL question, from the same budget. A limit can also come as status 200 with an error of type RATE_LIMITED. */
+  async graphql(query: string): Promise<Answer> {
+    await this.take();
+    const response = await this.send('/graphql', JSON.stringify({ query }));
+    const paused = this.limited(response);
+    if (paused !== null) return this.pause(paused);
+    // A 403 or 429 that names no time to wait and has requests left.
+    if (response.status === 403 || response.status === 429) return this.pause(this.now() + 60000);
+    const answer = await this.answered(response);
+    const errors = (answer.json as { errors?: unknown } | null)?.errors;
+    if (Array.isArray(errors) && errors.some(error => (error as { type?: unknown } | null)?.type === 'RATE_LIMITED')) {
+      const reset = response.headers.get('x-ratelimit-remaining') === '0' ? Number(response.headers.get('x-ratelimit-reset') ?? 0) * 1000 : 0;
+      return this.pause(Math.max(reset, this.now() + 60000));
+    }
+    return answer;
+  }
+
+  private async send(path: string, body?: string): Promise<Response> {
     try {
-      response = await fetch(`${this.base}${path}`, {
+      return await fetch(`${this.base}${path}`, {
+        ...(body === undefined ? {} : { method: 'POST', body }),
         headers: {
           accept: 'application/vnd.github+json',
           'user-agent': 'open-bounty-board',
@@ -121,13 +145,23 @@ export class GitHub {
     } catch {
       throw new GitHubUnavailable('GitHub could not be reached');
     }
-    const remaining = response.headers.get('x-ratelimit-remaining');
-    if ((response.status === 403 || response.status === 429) && (remaining === '0' || response.headers.has('retry-after'))) {
-      const reset = Number(response.headers.get('x-ratelimit-reset') ?? 0) * 1000;
-      const retry = Number(response.headers.get('retry-after') ?? 0) * 1000;
-      await setMeta(this.env.DB, 'paused_until', String(Math.max(reset, this.now() + retry)));
-      throw new GitHubUnavailable(`GitHub's rate limit for this hour is used up`, true);
-    }
+  }
+
+  /** Until when GitHub says to wait, or null when the answer is no rate limit. */
+  private limited(response: Response): number | null {
+    if (response.status !== 403 && response.status !== 429) return null;
+    if (response.headers.get('x-ratelimit-remaining') !== '0' && !response.headers.has('retry-after')) return null;
+    const reset = Number(response.headers.get('x-ratelimit-reset') ?? 0) * 1000;
+    const retry = Number(response.headers.get('retry-after') ?? 0) * 1000;
+    return Math.max(reset, this.now() + retry);
+  }
+
+  private async pause(until: number): Promise<never> {
+    await setMeta(this.env.DB, 'paused_until', String(until));
+    throw new GitHubUnavailable(`GitHub's rate limit for this hour is used up`, true);
+  }
+
+  private async answered(response: Response): Promise<Answer> {
     if (response.status === 401) throw new GitHubUnavailable('GitHub refused Omakase Box\'s own sign-in (401)', true);
     if (response.status >= 500) throw new GitHubUnavailable(`GitHub answered ${response.status}`);
     if (!response.ok) return { status: response.status, json: null };
