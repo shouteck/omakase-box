@@ -169,7 +169,8 @@ later without breaking `@1`.
 **Forward compatibility.** Inside one schema version a document may gain keys, and an open field may gain values; a reader written for `@1` must ignore keys it does not know and must not treat an unknown value in an open field as an error. A key disappearing or being renamed, a type changing, a closed field gaining a value, any listed value disappearing, or a meaning changing is breaking and belongs in `@2`. Before 1.0 the owner may approve removals inside `@1` (BT109 did, for the solver's permission switch); the wave file lists each one, value by value, as an owner-approved breaking change. The value-like fields are on record in `tests/box/bounty/SURFACE.txt` as `values <schema> <path> open|closed ...`; values are `|`-separated and percent-encoded where a character needs it. Every value-like field is open except `foreignFields[].source`, whose only values are `solver` and `other account`. The open fields are:
 
 - `box-bounty/close@2`: `outcome`
-- `box-bounty/look@3`: `kind`, `files[].change`, `tooLarge.reason`
+- `box-bounty/look@3`: `files[].change`, `tooLarge.reason`
+- `box-bounty/look@4`: `kind`
 - `box-bounty/post@2`: `outcome`
 - `box-bounty/refusal@2`: `refused`
 - `box-bounty/setup@1`: `action`
@@ -242,15 +243,14 @@ commit, files, report, large, diff, tooLarge, fromOthers}` — `files` is
 on a large change without `--full`, and `fromOthers` is `{from, text}` — the pull
 request's own description.
 
-`look <id> --json` (`look@3`, `kind: "task"`) prints `{schema, kind, id, reward, paysOnMerge, repository, title, task,
-taskTruncated, issue, page, owner, open, next, foreignFields}`; `title`, `task` and `owner` are another account's words.
+`look <id> --json` (`look@4`, `kind: "task"`) prints `{schema, kind, id, reward, paysOnMerge, repository, title, task,
+issue, page, owner, open, next, foreignFields}`, where `task` is the whole task as the website stores it; `title`, `task` and `owner` are another account's words.
 
 ## Read a bounty's task
 
 `look <id>` reads the bounty from the website and nothing else: no repository, no `gh`, no sign-in, nothing written. It
 prints the entry `discover` prints (and `No longer open.` when it takes no solutions), then the poster's task inside a
-labelled block like the one below (`[poster text begins — …]`, `poster task |`). A task the website cut ends
-`The rest is on the issue: <address>`. `next: omakase-box take <id>` follows only while the bounty is open and this
+labelled block like the one below (`[poster text begins — …]`, `poster task |`). The task is never cut. `next: omakase-box take <id>` follows only while the bounty is open and this
 computer has no work folder for it. An id the website does not know refuses `board-unread`.
 
 When the website cannot be reached or answers with a server error, `look <id>`, `take`, `submit` and `discover` refuse
