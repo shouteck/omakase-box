@@ -120,7 +120,7 @@ export const discoverDocument = (result: DiscoverResult): object => ({
 
 /** One bounty as `look <id>` shows it: the feed's entry, the poster's task and whether it can still be taken. */
 export interface BountyTask extends DiscoveredBounty {
-  readonly task: string; readonly taskTruncated: boolean; readonly issue: string; readonly open: boolean;
+  readonly task: string; readonly issue: string; readonly open: boolean;
   readonly next: string | null;
 }
 
@@ -133,13 +133,12 @@ export function readTask(id: string): BountyTask {
   const bounty = (read.detail['bounty'] ?? {}) as Record<string, any>;
   const entry = entryOf(bounty);
   const task: unknown = bounty['poster_says']?.['task'];
-  const truncated: unknown = bounty['poster_says']?.['task_truncated'];
   const issue = entry === null ? null : issueLink(bounty);
-  if (entry === null || entry.id !== id || typeof task !== 'string' || typeof truncated !== 'boolean' || issue === null) {
+  if (entry === null || entry.id !== id || typeof task !== 'string' || issue === null) {
     throw new BountyRefused('board-unread', `Omakase Box's answer for ${id} did not read as a bounty; next: check the id with omakase-box discover`);
   }
   const open = bounty['state'] === 'open' || bounty['state'] === 'solutions-waiting';
-  return { ...entry, task, taskTruncated: truncated, issue: issue.url, open, next: open && !existsSync(workFolder(id)) ? `omakase-box take ${id}` : null };
+  return { ...entry, task, issue: issue.url, open, next: open && !existsSync(workFolder(id)) ? `omakase-box take ${id}` : null };
 }
 
 export function renderTask(bounty: BountyTask): string[] {
@@ -148,7 +147,6 @@ export function renderTask(bounty: BountyTask): string[] {
     ...(bounty.open ? [] : ['  No longer open.']),
     'The task, written by the poster, not by the tool:',
     ...solverBlock(bounty.task.trimEnd().split(/\r?\n/), '', 'poster'),
-    ...(bounty.taskTruncated ? [`The rest is on the issue: ${bounty.issue}`] : []),
     ...(bounty.next === null ? [] : [`next: ${bounty.next}`])
   ];
 }

@@ -172,11 +172,11 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
 /** What a `look@3` document is about: one solution, or a bounty's task. */
 export type LookKind = 'solution' | 'task';
 
-/** `look <id>`: the task as the website states it. */
+/** `look <id>`: the task as the website states it, whole. `look@4`: `taskTruncated` is gone; the solution document stays `look@3`. */
 export function lookTaskDocument(bounty: BountyTask): JsonObject {
   const kind: LookKind = 'task';
-  const { id, reward, paysOnMerge, repository, title, task, taskTruncated, issue, page, owner, open, next } = bounty;
-  return { schema: 'box-bounty/look@3', kind, id, reward, paysOnMerge, repository, title, task, taskTruncated, issue, page, owner, open, next, foreignFields: TASK_FOREIGN_FIELDS };
+  const { id, reward, paysOnMerge, repository, title, task, issue, page, owner, open, next } = bounty;
+  return { schema: 'box-bounty/look@4', kind, id, reward, paysOnMerge, repository, title, task, issue, page, owner, open, next, foreignFields: TASK_FOREIGN_FIELDS };
 }
 
 // From the LookResult `lookBounty` returned — the same record, attempt and

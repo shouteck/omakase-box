@@ -23,7 +23,7 @@ const WRITE_DIR = process.env['BT62_WRITE'];
 
 /** The one test file that checks each document's fields: the file whose runs print that document in the most states. */
 export const OWNERS: Readonly<Record<string, string>> = {
-  'box-bounty/status@10': 'json-agreement', 'box-bounty/look@3': 'json-agreement',
+  'box-bounty/status@10': 'json-agreement', 'box-bounty/look@3': 'json-agreement', 'box-bounty/look@4': 'json-agreement',
   'box-bounty/help@1': 'bt61-journey',
   'box-bounty/post@2': 'bt61-journey',
   'box-bounty/edit@1': 'bt61-journey',
@@ -302,6 +302,7 @@ export const VALUE_FIELDS: readonly ValueField[] = [
   { schema: 'box-bounty/refusal@2', path: 'refused', openness: 'open', source: refusalSource },
   { schema: 'box-bounty/look@3', path: 'files[].change', openness: 'open', source: returnSource('packages/box-bounty/json.ts', 'changeOf') },
   { schema: 'box-bounty/look@3', path: 'kind', openness: 'open', source: typeSource('packages/box-bounty/json.ts', 'LookKind') },
+  { schema: 'box-bounty/look@4', path: 'kind', openness: 'open', source: typeSource('packages/box-bounty/json.ts', 'LookKind') },
   { schema: 'box-bounty/setup@1', path: 'action', openness: 'open', source: parameterTypeSource('packages/box-bounty/setup.ts', 'answer', 'action') }
 ];
 
