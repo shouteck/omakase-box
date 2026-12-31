@@ -1,24 +1,35 @@
-// One refresh, run every minute: search, then repositories (the private rule comes first), then the bounties with a read
+// One refresh, run every minute: the searches for issues and for pull requests, then repositories (the private rule comes first), then the bounties with a read
 // line due (to-do.ts, which holds each one's pace), longest due first, until the budget ends. Whatever is left waits for the
 // next refresh.
 import { RepositoryUnanswered } from './github.js';
-import { type FormatRead, MINIMUM_REWARD_USD, readFormat } from '../../box-bounty/format.js';
+import { BOUNTY_LINK_TEXT, type FormatRead, MINIMUM_REWARD_USD, readFormat } from '../../box-bounty/format.js';
 import { markedTask, titleId, titleIn, visibleText } from '../../box-bounty/task-text.js';
 import { readPaymentComments } from './payment-comment.js';
 import { BudgetSpent, type Env, GitHub, GitHubUnavailable, isPublicRepository } from './github.js';
 import { defaultMaximum } from './automatic.js';
 import { aboveMaximumKey, claimedBefore, claimText, type Db, getMeta, getMetas, log, logStatements, metaStatement, promiseKey, purgeRepository, removeBounty, runAll, setMeta, type Statement, isGone, isOwed, OWED } from './store.js';
 import { REWARD_REMOVED } from './charge.js';
-import { DAY_MS, fillToDo, LIVE, PASS_KEY, payLine, pictureLine, pictureLineForPulls, pictureLineOnChange, readAgain, readLine, readLineOnChange, readLinesUnseen } from './to-do.js';
+import { DAY_MS, fillToDo, LIVE, PASS_KEY, payLine, pictureLine, pictureLineForPulls, pictureLineOnChange, readAgain, readLine, readLineNow, readLineOnChange, readLinesUnseen } from './to-do.js';
 
 const SEARCH = '/search/issues?q=is%3Aissue%20is%3Apublic%20label%3Abox-bounty&per_page=100&sort=updated&order=desc';
 const SEARCH_PAGES = 10; // GitHub search answers at most 1,000 results.
+/** The pull requests `submit` wrote, found by the text of their link to the bounty. */
+const PULL_SEARCH = `is:pr is:public "${BOUNTY_LINK_TEXT}" in:body`;
+const BOUNTY_LINK = new RegExp(`\\[${BOUNTY_LINK_TEXT}\\]\\([^()\\s]{0,300}/b/(bt-[a-f\\d]{12})/\\)`);
 const REPOSITORY_STALE_MS = 15 * 60000;
 const LIVE_STALE_MS = 60000;
 const SETTLED_STALE_MS = 60 * 60000;
 const FULL_SEARCH_EVERY_MS = 15 * 60000;
-/** How far back the short search of every other run looks. */
+/** How far back the searches for what changed look, at the least. */
 const CHANGED_WITHIN_MS = 10 * 60000;
+/** And how far before its own last answered run a search looks, so nothing changed since is passed over. */
+const OVERLAP_MS = 2 * 60000;
+/** When the run that last had an answer started, for each search; a search that fails leaves its own. */
+const ISSUES_SEARCHED_KEY = 'issue_search_at';
+const PULLS_SEARCHED_KEY = 'pull_search_at';
+/** The `updated:>=` time of a search: ten minutes back, or further when its last answer is older. */
+const changedSince = (now: number, answered: string | undefined): string =>
+  `${new Date(Math.min(now - CHANGED_WITHIN_MS, answered === undefined ? Infinity : Number(answered) - OVERLAP_MS)).toISOString().slice(0, 19)}Z`;
 /** A held bounty read this long after its issue changed has read the change. */
 const READ_AFTER_MS = 10000;
 /** The held issues searches last found changed, by the `updated_at` they were put first in line for. */
@@ -357,15 +368,15 @@ const readSince = (held: Held, listed: Listed): boolean =>
   held.gone_at == null && typeof listed.issue['updated_at'] === 'string' && (held.details_read_at ?? 0) >= Date.parse(listed.issue['updated_at']) + READ_AFTER_MS;
 
 /**
- * Every bounty issue, or with `short` one page of those changed lately. A held bounty whose issue changed since it was read
+ * Every bounty issue, or with `short` one page of those changed since `since`. A held bounty whose issue changed since it was read
  * is put first in line, once per change, so one the budget cuts off takes its turn behind the others. The short search
  * writes nothing for a held one already read, and never says which bounties search still returns (`seen_at`).
  */
-async function search(env: Env, github: GitHub, now: number, short: boolean, stored: string | undefined): Promise<{ readonly complete: boolean }> {
+async function search(env: Env, github: GitHub, now: number, short: boolean, answered: string | undefined, stored: string | undefined): Promise<{ readonly complete: boolean }> {
   const db = env.DB;
   let complete = false;
   const known = new Map<string, boolean>();
-  const since = short ? `%20updated%3A%3E%3D${encodeURIComponent(`${new Date(now - CHANGED_WITHIN_MS).toISOString().slice(0, 19)}Z`)}` : '';
+  const since = short ? `%20updated%3A%3E%3D${encodeURIComponent(changedSince(now, answered))}` : '';
   const before = JSON.parse(stored ?? '{}') as Record<string, unknown>;
   const changed: Record<string, unknown> = {};
   for (let page = 1; page <= (short ? 1 : SEARCH_PAGES); page++) {
@@ -433,6 +444,27 @@ async function search(env: Env, github: GitHub, now: number, short: boolean, sto
   return { complete };
 }
 
+/**
+ * One page of the pull requests changed since the last answered search. Of each, three things are read: its repository, the bounty its link names
+ * and when it changed. A held bounty of that repository not read since is read in this run. Nothing else is taken or stored.
+ */
+async function searchPulls(db: Db, github: GitHub, now: number, answered: string | undefined): Promise<void> {
+  const answer = await github.get(`/search/issues?q=${encodeURIComponent(`${PULL_SEARCH} updated:>=${changedSince(now, answered)}`)}&per_page=30&sort=updated&order=desc`);
+  if (answer.status !== 200 || !record(answer.json) || !Array.isArray(answer.json['items'])) throw new GitHubUnavailable(`GitHub's search answered ${answer.status}`);
+  const named = new Map<string, { readonly id: string; readonly repository: string; readonly updated: number }>();
+  for (const item of answer.json['items'] as unknown[]) {
+    if (!record(item) || typeof item['body'] !== 'string' || typeof item['updated_at'] !== 'string') continue;
+    const repository = repositoryOf(item);
+    const id = BOUNTY_LINK.exec(item['body'])?.[1];
+    const updated = Date.parse(item['updated_at']);
+    if (repository === undefined || id === undefined || Number.isNaN(updated)) continue;
+    const key = `${id} ${repository.toLowerCase()}`;
+    if (updated > (named.get(key)?.updated ?? -Infinity)) named.set(key, { id, repository, updated });
+  }
+  await runAll(db, [...named.values()].map(one => readLineNow(db, one.id, one.repository, one.updated + READ_AFTER_MS, now)));
+  await setMeta(db, PULLS_SEARCHED_KEY, String(now));
+}
+
 /** The fields a list of pull requests is read for: what is held between runs of a list of several pages. */
 const PULL_FIELDS = ['number', 'state', 'created_at', 'merged_at', 'draft', 'repository_url'] as const;
 function trimmed(pull: Record<string, unknown>): Record<string, unknown> {
@@ -490,20 +522,36 @@ export async function readPullRequests(env: Env, github: GitHub, id: string, rep
   return true;
 }
 
-/** An open bounty the finished search no longer returns: read its issue directly. */
-async function readIssueAgain(env: Env, github: GitHub, id: string, repository: string, number: number, now: number): Promise<boolean> {
+/**
+ * Reads one held bounty's issue and saves what it says: the run's way for an open bounty the finished search no longer
+ * returns. False when there is nothing more to read of it. Without `mayRemove`, an issue that is gone or no longer this
+ * bounty's changes nothing.
+ */
+async function readIssueAgain(env: Env, github: GitHub, id: string, repository: string, number: number, now: number, mayRemove = true): Promise<boolean> {
   const answer = await github.get(`/repos/${repository}/issues/${number}`);
-  if (answer.status === 404 || answer.status === 410) return !await removeBounty(env.DB, id, 'gone', now) && !await isGone(env.DB, id);
+  if (answer.status === 404 || answer.status === 410) return mayRemove && !await removeBounty(env.DB, id, 'gone', now) && !await isGone(env.DB, id);
   if (answer.status !== 200) return true;
   // An answer that is another issue than the held one (it was transferred) is read by its own block.
   const listed = readIssue(answer.json, heldFrom(await heldRows(env.DB, [id]), answer.json));
   if ('refused' in listed || listed.id !== id) {
+    if (!mayRemove) return false;
     const removed = await removeBounty(env.DB, id, 'readable', now);
     await log(env.DB, now, 'refused' in listed ? listed.refused : 'id-changed', 'refused' in listed ? listed.url : null);
     if (!removed) await runAll(env.DB, [rewardRemoved(env.DB, id), env.DB.prepare('UPDATE bounties SET seen_at = ? WHERE id = ?').bind(now, id)]);
     return !removed;
   }
   return await storeIssue(env, github, listed, now);
+}
+
+/**
+ * One held bounty named to the website (changed-call.ts): its issue, then its pull requests, saved as the minute run saves
+ * them. No comment is read, so no deal changes. A closed bounty with nothing owed is never read again by the run unless
+ * search returns it, so it is not removed here either. False when GitHub did not answer the list of pull requests.
+ */
+export async function readChanged(env: Env, github: GitHub, id: string, held: { readonly repository: string; readonly issue_number: number; readonly issue_state: string }, now: number): Promise<boolean> {
+  const mayRemove = held.issue_state === 'open' || await isOwed(env.DB, id);
+  if (!await readIssueAgain(env, github, id, held.repository, held.issue_number, now, mayRemove)) return true;
+  return readPullRequests(env, github, id, held.repository);
 }
 
 /** The label the search asks for. */
@@ -531,9 +579,10 @@ export type RefreshResult = { readonly requests: number; readonly state: 'done' 
 export async function refresh(env: Env): Promise<RefreshResult> {
   const db = env.DB;
   const now = env.now?.() ?? Date.now();
-  const initial = await db.prepare(`SELECT 'meta' AS kind, key, value FROM meta WHERE key IN ('search_tried_at', 'search_complete_at', '${CHANGED_KEY}', '${PASS_KEY}')
-    UNION ALL SELECT 'settled', b.id, '' FROM bounties b WHERE b.gone_at IS NOT NULL AND NOT ${OWED}`)
-    .all<{ kind: 'meta' | 'settled'; key: string; value: string }>();
+  const initial = await db.prepare(`SELECT 'meta' AS kind, key, value FROM meta WHERE key IN ('search_tried_at', 'search_complete_at', '${CHANGED_KEY}', '${PASS_KEY}', '${ISSUES_SEARCHED_KEY}', '${PULLS_SEARCHED_KEY}')
+    UNION ALL SELECT 'settled', b.id, '' FROM bounties b WHERE b.gone_at IS NOT NULL AND NOT ${OWED}
+    UNION ALL SELECT 'open', '', '' WHERE EXISTS (SELECT 1 FROM bounties WHERE issue_state = 'open' AND gone_at IS NULL)`)
+    .all<{ kind: 'meta' | 'settled' | 'open'; key: string; value: string }>();
   const meta = new Map(initial.results.filter(row => row.kind === 'meta').map(row => [row.key, row.value]));
   // A hidden bounty that owes nothing any more leaves as a removed one does.
   for (const row of initial.results.filter(row => row.kind === 'settled')) await removeBounty(db, row.key, 'gone', now);
@@ -552,12 +601,23 @@ export async function refresh(env: Env): Promise<RefreshResult> {
     const full = now - Number(meta.get('search_tried_at') ?? 0) >= FULL_SEARCH_EVERY_MS;
     if (full) await setMeta(db, 'search_tried_at', String(now));
     try {
-      const { complete } = await search(env, github, now, !full, meta.get(CHANGED_KEY));
+      const { complete } = await search(env, github, now, !full, meta.get(ISSUES_SEARCHED_KEY), meta.get(CHANGED_KEY));
       searched = true;
-      if (full && complete) { completeAt = now; await db.batch([metaStatement(db, 'search_complete_at', String(now)), readLinesUnseen(db, now)]); }
+      const answered = metaStatement(db, ISSUES_SEARCHED_KEY, String(now));
+      if (full && complete) { completeAt = now; await db.batch([answered, metaStatement(db, 'search_complete_at', String(now)), readLinesUnseen(db, now)]); }
+      else await db.batch([answered]);
     } catch (error) {
       if (!(error instanceof GitHubUnavailable) || error.endsRun) throw error;
       failed = error;
+    }
+    // It leaves at least one read for the bounties. Skipped, it keeps its time, so the next one looks back further.
+    if (initial.results.some(row => row.kind === 'open') && github.left > 1) {
+      try {
+        await searchPulls(db, github, now, meta.get(PULLS_SEARCHED_KEY));
+      } catch (error) {
+        if (!(error instanceof GitHubUnavailable) || error.endsRun) throw error;
+        failed ??= error;
+      }
     }
     // PF9b: a repository the setting names is removed at the next run, not at its next scheduled read: one batched delete
     // per name (a no-op once gone), and no database call at all when the setting is empty.

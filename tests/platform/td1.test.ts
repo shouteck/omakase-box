@@ -435,24 +435,24 @@ describe('TD1 rule 6: the daily pass', () => {
 describe('TD1 rule 8: the paces of a read', () => {
   const next = async (n: number) => { const found = await line(n, 'read'); return found === null ? null : found.due_at - r.clock.at; };
 
-  it('open: a minute; accepted: an hour; closed with nothing: a day, for 30 days', async () => {
+  it('open: ten minutes; accepted: an hour; closed with nothing: a day, for 30 days', async () => {
     await ready(); add(2); add(3, OWNER, SOLVER, { state: 'closed', closedAt: at(-5) }); add(4, OWNER, SOLVER, { state: 'closed', closedAt: new Date(NOW - 31 * DAY).toISOString() });
     await read();
-    expect([await next(2), await next(3), await next(4)]).toEqual([MINUTE, DAY, null]);
+    expect([await next(2), await next(3), await next(4)]).toEqual([10 * MINUTE, DAY, null]);
     accept(1); await read();
-    expect([await next(1), await next(2)]).toEqual([HOUR, MINUTE]);
+    expect([await next(1), await next(2)]).toEqual([HOUR, 10 * MINUTE]);
     // The 30 days end.
     r.clock.at += 31 * DAY; await refreshUntilDone(r);
     expect(await next(3)).toBeNull();
   });
 
-  it('reopening an issue puts it back at a read a minute', async () => {
+  it('reopening an issue puts it back at a read every ten minutes', async () => {
     await ready(); issueOf(1).state = 'closed'; issueOf(1).closedAt = new Date(NOW - 31 * DAY).toISOString();
     await read();
     expect(await next(1)).toBeNull();
     Object.assign(issueOf(1), { state: 'open', closedAt: undefined, updatedAt: new Date(r.clock.at).toISOString() });
     r.clock.at += MINUTE; await refresh(env);
-    expect(await next(1)).toBe(MINUTE);
+    expect(await next(1)).toBe(10 * MINUTE);
   });
 
   it('paid: no line; a payment taken back, by the solver or by Stripe, brings it back', async () => {
@@ -605,7 +605,7 @@ describe('TD1 rule 9: a database from before the list', () => {
     r.clock.at = NOW;
     expect((await refresh(env)).state).toBe('github-unavailable');
     const filled = [
-      { bounty_id: idOf(1), what: 'read', due_at: read + MINUTE },
+      { bounty_id: idOf(1), what: 'read', due_at: read + 10 * MINUTE },
       { bounty_id: idOf(2), what: 'pay', due_at: NOW },
       { bounty_id: idOf(2), what: 'read', due_at: read + HOUR },
       { bounty_id: idOf(3), what: 'refund', due_at: NOW - DAY * 2 },

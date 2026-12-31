@@ -4,13 +4,13 @@
 // public answers only: the tool holds no session and needs none. Connecting a way to be paid is a person's step there.
 import { tmpdir } from 'node:os';
 import { acceptanceOf, issueStateOf, type Place } from './accept.js';
-import { boardAddress, boardUnreachable, readBountyView, UNREACHABLE_LINE, websiteDown } from './board.js';
+import { boardAddress, boardUnreachable, readBountyView, tellChanged, UNREACHABLE_LINE, websiteDown } from './board.js';
 import { BountyRefused } from './errors.js';
 import { api, gitFromGitHub, invalid, isObject, pages, pushOrRefuse, readOnlyApi, refuseIfUnreachable, remoteUrl, signedAccount } from './gh.js';
 import { git, gitOutcome, mergeBase } from './git.js';
 import type { Acceptance } from './record.js';
 import { repositoryAddress } from './repository.js';
-import { publicText } from './format.js';
+import { BOUNTY_LINK_TEXT, publicText } from './format.js';
 import { bountyFacts, ID, loadTaken, takenBounties, type Facts, type Taken } from './take.js';
 import { solverPayee } from './untrusted.js';
 
@@ -165,7 +165,7 @@ export function pullRequestText(id: string, facts: Facts, login: string, board: 
   const title = [...`Solution: ${oneLine(facts.title)}`].slice(0, 256).join('');
   const issue = `#${String(facts.issueNumber)}`;
   // The website address comes from this computer's environment: only a plain origin is written. Anything else leaves the link out.
-  const link = PLAIN_ORIGIN.test(board) ? [`[See the bounty on Omakase Box](${board}/b/${id}/)`] : [];
+  const link = PLAIN_ORIGIN.test(board) ? [`[${BOUNTY_LINK_TEXT}](${board}/b/${id}/)`] : [];
   const paragraphs = [`For the bounty in ${issue}.`, ...(facts.reward > 0 ? [`If this is accepted, @${login} is owed the reward.`] : []), ...link];
   return { title, body: paragraphs.join('\n\n') };
 }
@@ -217,6 +217,7 @@ export function submitTakenResult(id: string): SubmitResult {
   const outcome: SubmitResult['outcome'] = existing === null ? 'submitted' : pushed ? 'updated' : 'already-submitted';
   const changedFiles = gitOutcome(workspace, ['diff', '--name-only', countingBase(taken), 'HEAD']).stdout.split('\n').filter(line => line.trim() !== '').length;
   const heading = outcome === 'submitted' ? 'Submitted' : outcome === 'updated' ? 'Updated' : 'Already submitted';
+  tellChanged(id);
   return {
     id, outcome, pullRequest: pr.number, url: pr.url, changedFiles, target, branch,
     text: `${heading}: #${pr.number} ${pr.url}`

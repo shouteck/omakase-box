@@ -243,8 +243,7 @@ export function postDocument(result: PostResult, lines: readonly string[], notic
     base: record?.github.base ?? null, commit: record?.github.commit ?? (result.outcome === 'already-open' ? result.found.commit : null),
     issue: { number: issue.number, url: issue.url },
     reward: result.outcome === 'already-open' ? result.found.reward : result.outcome === 'finished' ? rewardOf(result.record) : boundAmount(result.record) ?? null,
-    notIncluded: result.outcome === 'already-open' ? null : result.notIncluded,
-    ...(result.outcome === 'already-open' || result.webhook === null ? {} : { webhook: result.webhook.has })
+    notIncluded: result.outcome === 'already-open' ? null : result.notIncluded
   }, lines, notices);
 }
 

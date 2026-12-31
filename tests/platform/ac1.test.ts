@@ -44,8 +44,8 @@ describe('AC1 — an accepted bounty whose issue is open', { timeout: 120000 }, 
   };
   const acceptedRow = async (n: number) => (await r.env.DB.prepare('SELECT pull_number FROM acceptances WHERE bounty_id = ?').bind(idOf(n)).first<{ pull_number: number }>())?.pull_number ?? null;
   const readAt = async (n: number) => (await r.env.DB.prepare('SELECT details_read_at AS at FROM bounties WHERE id = ?').bind(idOf(n)).first<{ at: number }>())!.at;
-  /** The pace of one bounty now: whether the next minute's run reads it again, only the run an hour on, or no run does. */
-  const pace = async (n: number): Promise<'minute' | 'hour' | 'none'> => {
+  /** The pace of one bounty now: whether a run ten minutes on reads it again, only the run an hour on, or no run does. */
+  const pace = async (n: number): Promise<'ten minutes' | 'hour' | 'none'> => {
     await run(61 * MINUTE);
     const read = await readAt(n);
     expect(read).toBe(r.clock.at);
@@ -55,8 +55,8 @@ describe('AC1 — an accepted bounty whose issue is open', { timeout: 120000 }, 
       expect(await readAt(n)).toBe(read);
       return 'none';
     }
-    await run();
-    if (await readAt(n) === r.clock.at) return 'minute';
+    await run(10 * MINUTE);
+    if (await readAt(n) === r.clock.at) return 'ten minutes';
     expect(await readAt(n)).toBe(read);
     await run(60 * MINUTE);
     expect(await readAt(n)).toBe(r.clock.at);
@@ -77,34 +77,34 @@ describe('AC1 — an accepted bounty whose issue is open', { timeout: 120000 }, 
   });
 
   // @guards BD3
-  it('is read hourly until it is paid; one with nothing accepted and nothing paid is read every minute', async () => {
+  it('is read hourly until it is paid; one with nothing accepted and nothing paid is read every ten minutes', async () => {
     await hold(1, 2);
     accept(1);
     await run();
     expect(await pace(1)).toBe('hour');
-    expect(await pace(2)).toBe('minute');
+    expect(await pace(2)).toBe('ten minutes');
     await recordByHand(r.env.DB, idOf(1), 'example-fern', new Date(r.clock.at).toISOString());
     expect(await pace(1)).toBe('none');
   });
 
-  it('a merged one nobody accepted is read every minute until it is paid, and again when the payment is taken back', async () => {
+  it('a merged one nobody accepted is read every ten minutes until it is paid, and again when the payment is taken back', async () => {
     await hold(1);
     merge(1);
     await run();
     expect(await acceptedRow(1)).toBeNull();
-    expect(await pace(1)).toBe('minute');
+    expect(await pace(1)).toBe('ten minutes');
     await recordByHand(r.env.DB, idOf(1), 'example-fern', new Date(r.clock.at).toISOString());
     expect(await pace(1)).toBe('none');
     await r.env.DB.prepare('UPDATE paid_clicks SET withdrawn = 1').run();
     await fillToDo(r.env.DB, r.clock.at); // Written by hand here; the daily pass finds it.
-    expect(await pace(1)).toBe('minute');
+    expect(await pace(1)).toBe('ten minutes');
     await r.env.DB.prepare(`INSERT INTO charges (bounty_id, state, pull_number, solver, amount, at) VALUES (?, 'paid', 101, 'example-fern', 45, ?)`).bind(idOf(1), r.clock.at).run();
     expect(await pace(1)).toBe('none');
     await recordByHand(r.env.DB, idOf(1), 'example-fern', new Date(r.clock.at).toISOString());
     await r.env.DB.prepare(`UPDATE paid_clicks SET withdrawn = 1`).run();
     await r.env.DB.prepare(`UPDATE charges SET payment_intent = 'pi_returned'`).run();
     await recordRefund(r.env, 'pi_returned', null, r.clock.at); // The real write: it puts the read back on the list.
-    expect(await pace(1)).toBe('minute');
+    expect(await pace(1)).toBe('ten minutes');
   });
 
   it('a change on its issue is read by the next run, as on a closed one', async () => {

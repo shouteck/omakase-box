@@ -216,6 +216,15 @@ export function tellPosted(id: string, repository: string, number: number): stri
 }
 
 /**
+ * Tells the website that something of this bounty changed on GitHub, naming the bounty and nothing else; the website reads
+ * GitHub for itself. Asked once, and what it answers changes nothing here.
+ */
+export function tellChanged(id: string): void {
+  if (boardAddress() === '') return;
+  boardCalls([{ path: `/api/bounties/${id}/changed`, body: '' }], ANSWER_BYTES_MAX, TELL_DEADLINE_MS);
+}
+
+/**
  * Before `post` creates anything: asks whether this poster may post this reward, and refuses on anything but a clear yes.
  * With no website set nothing is asked.
  */
