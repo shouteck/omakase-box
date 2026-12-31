@@ -72,6 +72,7 @@ Base: `8e3e9fdd` (`origin/master`) · Branch: `wave/AL1`
 - pf64.test.ts::the owner: the close reads the bounty's answer, keeps it, and status says the same line until it is paid — the accept's answer holds the record, so the payment line is read from it
 - sr1.test.ts::close: the same whatever the website answers — retitled: with no website at the address, `close` cannot know what is accepted and refuses
 - wp1.test.ts::404 is an answer: the issue's amount and the accept comment are still shown — retitled: an accept comment alone is not an acceptance with a website set
+- bt117-solve2.test.ts::closed on GitHub, accepted by an owner comment, the website not yet knowing: "#<n> was accepted" — retitled: with a website set, a comment with no record is no acceptance
 
 ### Test changes the check does not flag
 
@@ -81,6 +82,8 @@ Base: `8e3e9fdd` (`origin/master`) · Branch: `wave/AL1`
   issue's reward is still the one shown.
 - bt102, bt112-merged, fx1, il1, pc1, pf15: the stand-in website lists the bounty and holds the record
   (`tests/box/bounty/website-record.ts`), in place of the comment alone.
+- p3.test.ts: the stand-in website records the journey's accept.
+- SURFACE.txt: the two new refusals, `accept-not-recorded` and `not-listed`.
 - refresh.test.ts: 60 issues in place of 40, so that a run still has more to read than its budget.
 - support.ts and the three page tests: the stand-in's own seeded accept comments are told to the board too.
 

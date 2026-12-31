@@ -188,7 +188,7 @@ describe('status of a taken bounty with nothing submitted (BT117)', { timeout: 1
     });
   });
 
-  it('closed on GitHub, accepted by an owner comment, the website not yet knowing: "#<n> was accepted"', async () => {
+  it('closed on GitHub with an owner accept comment the website holds no record of: "closed, nothing accepted"', async () => {
     const { id, base } = postedWorld();
     serve(id, await websiteAnswer(id, async (run: Run) => { await postedRow(run, id, base); }));
     withBoard(({ waitingPr, state, update }) => {
@@ -200,7 +200,7 @@ describe('status of a taken bounty with nothing submitted (BT117)', { timeout: 1
         issues: state().issues.map(issue => ({ ...issue, state: 'closed' })),
         comments: [...state().comments, { body: `omakase accept ${id} #${number} ${waitingPr}`, user: { login: 'owner' }, created_at: '2026-11-05T01:00:00Z' }],
       });
-      expect(attemptStatus(id)).toBe(`${id}: #${number} was accepted`);
+      expect(attemptStatus(id)).toBe(`${id} closed, nothing accepted`);
     });
   });
 
