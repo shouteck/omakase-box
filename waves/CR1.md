@@ -20,6 +20,9 @@ Base: `09aff20a` (`origin/master`) · Branch: `wave/CR1`
 - A part of the sandbox scripts follows: the relay passes the question and rewrites its answer, and the runs mark a
   bounty to be read.
 
+- `circle.ts` is in `docs/box-v4/register.json`, and the find text of the guard audit's break
+  `posted-reward-follows-issue` follows the statement it breaks.
+
 ## Tests
 
 - New: `tests/platform/cr1.test.ts`, `tests/platform/cr1-migration.test.ts`, and in `tests/box/bounty/wp1.test.ts`
