@@ -6,12 +6,14 @@ import { SKILL_TEXT } from '../../packages/box-bounty/wording.js';
 import cli from '../../packages/box-cli/package.json' with { type: 'json' };
 import { handle } from '../../packages/box-platform/src/api.js';
 import { LIMIT_MAX } from '../../packages/box-platform/src/calls.js';
-import { DETAIL_BYTES_MAX, PAGE_BYTES_MAX } from '../../packages/box-platform/src/feed.js';
+import { PAGE_BYTES_MAX } from '../../packages/box-platform/src/feed.js';
 import { type LocalBoard, startLocal } from '../../packages/box-platform/src/local.js';
 import { idOf, seed120, type StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { MINUTE, NOW, refreshUntilDone, rig, SCHEMA, type Rig } from './support.js';
 
 const ORIGIN = 'http://board.test';
+// The stated bound of one bounty's answer, the whole task included: 6 bytes for each of 65,536 task units (the longest JSON escape), plus 32 KiB for the rest. Same number as box-bounty board.ts BOUNTY_ANSWER_BYTES_MAX.
+const DETAIL_BYTES_MAX = 6 * 65536 + 32 * 1024;
 const ask = (r: Rig, path: string, init?: RequestInit) => handle(new Request(`${ORIGIN}${path}`, init), r.env);
 const askJson = async (r: Rig, path: string): Promise<any> => (await ask(r, path)).json();
 // The money and then the competition come before the rest.
@@ -136,7 +138,7 @@ describe('the feed', () => {
 
   it('a detail is the entry, the task, the payment and the solutions, and nothing about how the board works', async () => {
     const { bounty } = await askJson(r, `/bounties/${idOf(2)}.json`); // n = 1: $50, repo-1
-    expect(bounty.poster_says).toEqual({ title: 'Add thing 1', task: 'Task 1.', task_truncated: false });
+    expect(bounty.poster_says).toEqual({ title: 'Add thing 1', task: 'Task 1.' });
     expect(JSON.stringify(bounty).toLowerCase()).not.toMatch(/funded|escrow/);
     expect(bounty.payment).toMatchObject({ state: 'nothing-owed', owed: null, note: expect.stringContaining('paid directly') });
     expect(Object.keys(bounty)).toEqual([...ENTRY_ORDER, 'closed_at', 'payment', 'automatic_payment_to', 'solution_list', 'accepted']);
@@ -180,7 +182,8 @@ describe('hostile and maximum-size bounties', () => {
     const detail = await (await ask(r, `/bounties/${HUGE_ID}.json`)).text();
     const { bounty } = JSON.parse(detail);
     expect(bounty.solution_list).toHaveLength(50);
-    expect(bounty.poster_says.task_truncated).toBe(true);
+    // The whole stored task (65,536 units, refresh.ts TASK_MAX), not a cut of it.
+    expect(bounty.poster_says.task).toHaveLength(65536);
     expect(new TextEncoder().encode(detail).length).toBeLessThanOrEqual(DETAIL_BYTES_MAX);
   });
 

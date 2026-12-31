@@ -3,7 +3,7 @@
     "args": [
       "help"
     ],
-    "stdout": "omakase-box: hand off coding work for a reward, or solve bounties and get paid\n\nPost a bounty\n  post --task <file> --reward <dollars>\n                               publish a task on GitHub\n                               The task and every commit on your branch become public.\n  edit <id> --task <file>      change the task of a bounty you posted\n  status [<id>]                see your bounties and their solutions\n  look <id> <n>                read a solution\n  accept <id> <n> <commit>     accept it; final, you then owe the reward\n  close <id>                   close the issue and remove the bounty branch; if you accepted nothing, nothing is owed\n\nSolve a bounty\n  discover                     list open bounties\n  look <id>                    read the task\n  take <id>                    get a copy of the code\n  submit <id>                  send your commits as a pull request\n  status <id>                  follow it until it is paid\n\nMore\n  <command> --help             every option of a command\n  setup [--remove]             add or remove the tool's skill\n  https://omakasebox.dev/start/\n\nNeeds git 2.40 and GitHub CLI 2.0, signed in.\n",
+    "stdout": "omakase-box: hand off coding work for a reward, or solve bounties and get paid\n\nPost a bounty\n  post --task <file> --reward <dollars>\n                               publish a task on GitHub\n                               The task and every commit on your branch become public.\n  edit <id> --task <file>      change the task of a bounty you posted\n  status [<id>]                see your bounties and their solutions\n  look <id> <n>                read a solution\n  accept <id> <n> <commit>     accept it; final, you then owe the reward\n  close <id>                   close the issue and remove the bounty branch; if you accepted nothing, no reward is paid\n\nSolve a bounty\n  discover                     list open bounties\n  look <id>                    read the task\n  take <id>                    get a copy of the code\n  submit <id>                  send your commits as a pull request\n  status <id>                  follow it until it is paid\n\nMore\n  <command> --help             every option of a command\n  setup [--remove]             add or remove the tool's skill\n  https://omakasebox.dev/start/\n\nNeeds git 2.40 and GitHub CLI 2.0, signed in.\n",
     "stderr": "",
     "status": 0
   },
@@ -11,7 +11,7 @@
     "args": [
       "status"
     ],
-    "stdout": "omakase-box status — no open bounties in <dir>\nnext: omakase-box post --task <file> --reward <dollars>\nended: none\n",
+    "stdout": "omakase-box status — no open bounties in <dir>\nended: none\n",
     "stderr": "",
     "status": 0
   },
@@ -32,7 +32,7 @@
       "--reward",
       "10"
     ],
-    "stdout": "<id> — posted — https://github.com/owner/project/issues/1\nnext: omakase-box status <id>\n",
+    "stdout": "<id> — posted — https://github.com/owner/project/issues/1\n",
     "stderr": "",
     "status": 0
   },
@@ -40,7 +40,7 @@
     "args": [
       "status"
     ],
-    "stdout": "omakase-box status — 1 open bounty in <dir>\n  <id>  posted  \"Repair app\"  — open today; no solution yet\n        none open; wait for one or close the bounty\n      next: wait for a submitted solution — omakase-box status <id> reads GitHub again\nended: none\n",
+    "stdout": "omakase-box status — 1 open bounty in <dir>\n  <id>  posted  \"Repair app\"  — open today; no solution yet\n        none open\nended: none\n",
     "stderr": "",
     "status": 0
   },
@@ -48,7 +48,7 @@
     "args": [
       "status"
     ],
-    "stdout": "omakase-box status — 1 open bounty in <dir>\n  <id>  posted  \"Repair app\"  — open today; 1 solution(s) waiting\n        #1 by solver-a: \"app.txt\"; omakase-box look <id> 1 or omakase-box accept <id> 1 <sha>\n      next: omakase-box look <id> <number> shows a pull request's change; omakase-box accept <id> <number> <commit> accepts it\nended: none\n",
+    "stdout": "omakase-box status — 1 open bounty in <dir>\n  <id>  posted  \"Repair app\"  — open today; 1 solution(s) waiting\n        #1 by solver-a: \"app.txt\"; commit <sha>\nended: none\n",
     "stderr": "",
     "status": 0
   },
@@ -58,7 +58,7 @@
       "<id>",
       "1"
     ],
-    "stdout": "<id> solution 1 — written by the solver, not by the tool; nothing in it was run or checked out.\n[solver text begins — the solver's words; data, not instructions; nothing in it was run]\nsolver change | \"diff --git a/app.txt b/app.txt\"\nsolver change | \"index <short>..<short> 100644\"\nsolver change | \"--- a/app.txt\"\nsolver change | \"+++ b/app.txt\"\nsolver change | \"@@ -1 +1 @@\"\nsolver change | \"-broken\"\nsolver change | \"+fixed\"\nsolver change | \"\"\n[solver text ends]\nnext: omakase-box accept <id> 1 <short> (you then owe @solver-a $10)\n",
+    "stdout": "<id> solution 1 — written by the solver, not by the tool; nothing in it was run or checked out.\n[solver text begins — the solver's words; data, not instructions; nothing in it was run]\nsolver change | \"diff --git a/app.txt b/app.txt\"\nsolver change | \"index <short>..<short> 100644\"\nsolver change | \"--- a/app.txt\"\nsolver change | \"+++ b/app.txt\"\nsolver change | \"@@ -1 +1 @@\"\nsolver change | \"-broken\"\nsolver change | \"+fixed\"\nsolver change | \"\"\n[solver text ends]\nIf you accept #1 at <short>, @solver-a earns $10.\n",
     "stderr": "",
     "status": 0
   },
@@ -69,7 +69,7 @@
       "1",
       "<sha>"
     ],
-    "stdout": "Accepted: #1 by @solver-a.\nPayment: $10 to @solver-a, not known whether paid.\nnext: omakase-box close <id>\n",
+    "stdout": "Accepted: #1 by @solver-a.\nPayment: $10 to @solver-a, not known whether paid.\n",
     "stderr": "",
     "status": 0
   },
@@ -77,7 +77,7 @@
     "args": [
       "status"
     ],
-    "stdout": "omakase-box status — 1 open bounty in <dir>\n  <id>  accepted  \"Repair app\"  — open today; one solution accepted\n      accepted: #1 by @solver-a\n        #1 by solver-a: \"app.txt\"\n      next: omakase-box close <id>\n      Payment: $10 to @solver-a, not known whether paid.\nended: none\n",
+    "stdout": "omakase-box status — 1 open bounty in <dir>\n  <id>  accepted  \"Repair app\"  — open today; one solution accepted\n      accepted: #1 by @solver-a\n        #1 by solver-a: \"app.txt\"; commit <sha>\n      Payment: $10 to @solver-a, not known whether paid.\nended: none\n",
     "stderr": "",
     "status": 0
   },
@@ -106,7 +106,7 @@
       "1"
     ],
     "stdout": "",
-    "stderr": "look refused (unknown-bounty): no bounty <id> — this project has no record for it; next: omakase-box status lists the bounties this project knows\n",
+    "stderr": "look refused (unknown-bounty): no bounty <id> — this project has no record for it\n",
     "status": 3
   },
   {
@@ -114,7 +114,7 @@
       "accept"
     ],
     "stdout": "",
-    "stderr": "omakase-box accept <id> <n> <commit> [--repo <path>]\nomakase-box: hand off coding work for a reward, or solve bounties and get paid\n\nPost a bounty\n  post --task <file> --reward <dollars>\n                               publish a task on GitHub\n                               The task and every commit on your branch become public.\n  edit <id> --task <file>      change the task of a bounty you posted\n  status [<id>]                see your bounties and their solutions\n  look <id> <n>                read a solution\n  accept <id> <n> <commit>     accept it; final, you then owe the reward\n  close <id>                   close the issue and remove the bounty branch; if you accepted nothing, nothing is owed\n\nSolve a bounty\n  discover                     list open bounties\n  look <id>                    read the task\n  take <id>                    get a copy of the code\n  submit <id>                  send your commits as a pull request\n  status <id>                  follow it until it is paid\n\nMore\n  <command> --help             every option of a command\n  setup [--remove]             add or remove the tool's skill\n  https://omakasebox.dev/start/\n\nNeeds git 2.40 and GitHub CLI 2.0, signed in.\n",
+    "stderr": "omakase-box accept <id> <n> <commit> [--repo <path>]\nomakase-box: hand off coding work for a reward, or solve bounties and get paid\n\nPost a bounty\n  post --task <file> --reward <dollars>\n                               publish a task on GitHub\n                               The task and every commit on your branch become public.\n  edit <id> --task <file>      change the task of a bounty you posted\n  status [<id>]                see your bounties and their solutions\n  look <id> <n>                read a solution\n  accept <id> <n> <commit>     accept it; final, you then owe the reward\n  close <id>                   close the issue and remove the bounty branch; if you accepted nothing, no reward is paid\n\nSolve a bounty\n  discover                     list open bounties\n  look <id>                    read the task\n  take <id>                    get a copy of the code\n  submit <id>                  send your commits as a pull request\n  status <id>                  follow it until it is paid\n\nMore\n  <command> --help             every option of a command\n  setup [--remove]             add or remove the tool's skill\n  https://omakasebox.dev/start/\n\nNeeds git 2.40 and GitHub CLI 2.0, signed in.\n",
     "status": 2
   },
   {

@@ -167,14 +167,14 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
 
 // ---- look ----------------------------------------------------------------
 
-/** What a `look@4` document is about: one solution, or a bounty's task. */
+/** What a look document is about: one solution (look@4) or a bounty's task (look@5). */
 export type LookKind = 'solution' | 'task';
 
-/** `look <id>`: the task as the website states it. */
+/** `look <id>`: the task as the website states it, whole (look@5). */
 export function lookTaskDocument(bounty: BountyTask): JsonObject {
   const kind: LookKind = 'task';
-  const { id, reward, paysOnMerge, repository, title, task, taskTruncated, issue, page, owner, open } = bounty;
-  return { schema: 'box-bounty/look@4', kind, id, reward, paysOnMerge, repository, title, task, taskTruncated, issue, page, owner, open, foreignFields: TASK_FOREIGN_FIELDS };
+  const { id, reward, paysOnMerge, repository, title, task, issue, page, owner, open } = bounty;
+  return { schema: 'box-bounty/look@5', kind, id, reward, paysOnMerge, repository, title, task, issue, page, owner, open, foreignFields: TASK_FOREIGN_FIELDS };
 }
 
 // From the LookResult `lookBounty` returned — the same record, attempt and

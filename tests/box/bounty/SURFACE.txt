@@ -85,6 +85,22 @@ field box-bounty/look@4 report array
 field box-bounty/look@4 report[] string
 field box-bounty/look@4 schema string
 field box-bounty/look@4 tooLarge null
+field box-bounty/look@5 foreignFields array
+field box-bounty/look@5 foreignFields[] object
+field box-bounty/look@5 foreignFields[].field string
+field box-bounty/look@5 foreignFields[].source string
+field box-bounty/look@5 id string
+field box-bounty/look@5 issue string
+field box-bounty/look@5 kind string
+field box-bounty/look@5 open boolean
+field box-bounty/look@5 owner string
+field box-bounty/look@5 page string
+field box-bounty/look@5 paysOnMerge boolean
+field box-bounty/look@5 repository string
+field box-bounty/look@5 reward number
+field box-bounty/look@5 schema string
+field box-bounty/look@5 task string
+field box-bounty/look@5 title string
 field box-bounty/post@3 base string
 field box-bounty/post@3 branch string
 field box-bounty/post@3 commit string
@@ -341,6 +357,7 @@ schema box-bounty/discover@5
 schema box-bounty/edit@1
 schema box-bounty/help@1
 schema box-bounty/look@4
+schema box-bounty/look@5
 schema box-bounty/post@3
 schema box-bounty/refusal@3
 schema box-bounty/setup@1
@@ -354,6 +371,7 @@ values box-bounty/look@3 foreignFields[].source closed other%20account|solver
 values box-bounty/look@4 files[].change open added|changed|deleted
 values box-bounty/look@4 kind open solution|task
 values box-bounty/look@4 tooLarge.reason open solution-too-large-to-show
+values box-bounty/look@5 kind open solution|task
 values box-bounty/refusal@3 refused open above-maximum|accept-not-yours|already-accepted|already-open|already-taken|answer-empty|answer-unsafe-path|board-off|board-unread|bounty-ambiguous|bounty-busy|bounty-ended|bounty-id-invalid|bounty-not-open|branch-moved|commit-missing|failed|fork-name-taken|git-missing|git-too-old|github-account-changed|github-behind|github-bounty-mismatch|github-bounty-not-yours|github-branch-changed|github-cli-missing|github-cli-too-old|github-cli-unsafe|github-command-failed|github-fork-failed|github-git-failed|github-issue-mismatch|github-no-public-base|github-not-signed-in|github-permission-denied|github-post-incomplete|github-pr-changed|github-pr-missing|github-pr-not-descended|github-pr-unreadable|github-pr-wrong-branch|github-private-repository|github-push-denied|github-push-refused|github-rate-limited|github-rejected|github-remote-mismatch|github-remote-required|github-repository-missing|github-response-invalid|github-unavailable|github-unreachable|github-visibility-unreadable|issue-too-large|missing-task|not-a-repository|not-github-posted|not-taken|nothing-owed|nothing-to-submit|post-unfinished|pull-request-closed|pull-request-head|pull-request-moved|pull-request-not-on-bounty|pull-request-not-open|record-corrupt|record-write-failed|repository-address-required|repository-choice-needed|repository-destination-mismatch|reward-amount-invalid|reward-required|solution-unreadable|taken-record-unreadable|taken-status-options|task-marks-missing|uncommitted-changes|unknown-bounty|usage|workspace-exists
 values box-bounty/setup@1 action open help|remove|setup
 values box-bounty/status@10 foreignFields[].source closed other%20account|solver

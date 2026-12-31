@@ -26,6 +26,13 @@ export const BOARD_DEFAULT = 'https://omakasebox.dev';
 
 const DEADLINE_MS = 2500;
 const ANSWER_BYTES_MAX = 65536;
+/**
+ * One bounty's answer, the whole task included. The website stores at most 65,536 UTF-16 units of task (refresh.ts TASK_MAX),
+ * and writes them as JSON, where the longest escape is six bytes (\uXXXX) per unit: 6 × 65,536 = 393,216 bytes. The rest of
+ * the answer is under 32 KiB: a title of at most 300 units escapes to 1,800 bytes, each of at most 50 solutions is about 400
+ * bytes (20,000), and the links, the payment and the fixed fields make up the rest. 393,216 + 32,768 = 425,984 bytes.
+ */
+export const BOUNTY_ANSWER_BYTES_MAX = 6 * 65536 + 32 * 1024;
 const READS_PER_COMMAND = 5;
 const READ_FRESH_MS = 300000; // A kept read is not asked again for five minutes.
 
@@ -109,7 +116,7 @@ const jsonOf = (reply: Reply): Record<string, unknown> | null => {
 
 /** Several bounties in one child, each answer kept as the command's one read of that bounty. */
 function readDetails(ids: readonly string[]): readonly Reply[] {
-  return boardCalls(ids.map(id => ({ path: `/bounties/${id}.json` }))).map((reply, index) => readOnce(`board\n${ids[index]}`, () => reply));
+  return boardCalls(ids.map(id => ({ path: `/bounties/${id}.json` })), BOUNTY_ANSWER_BYTES_MAX).map((reply, index) => readOnce(`board\n${ids[index]}`, () => reply));
 }
 
 export const BOUNTY_FEED_PATH = '/bounties.json';
@@ -135,7 +142,7 @@ export function readFeedPage(query: string): { readonly page: Record<string, unk
 export function readBountyDetail(id: string): { readonly detail: Record<string, unknown> } | { readonly failed: string; readonly notListed?: true; readonly down?: true } {
   if (boardAddress() === '') return { failed: 'Omakase Box is off' };
   // Asked once per command: no retry, and every part of the command sees one answer.
-  const reply = readOnce(`board\n${id}`, () => boardCalls([{ path: `/bounties/${id}.json` }])[0]!);
+  const reply = readOnce(`board\n${id}`, () => boardCalls([{ path: `/bounties/${id}.json` }], BOUNTY_ANSWER_BYTES_MAX)[0]!);
   if ('failed' in reply) return { failed: reply.failed, down: true };
   if (isDown(reply)) return { failed: `Omakase Box answered ${reply.status}`, down: true };
   if (reply.status === 404) return { failed: 'Omakase Box does not list it', notListed: true };

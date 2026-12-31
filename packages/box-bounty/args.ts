@@ -69,7 +69,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     values: { '--repo': REPO },
     switches: {
       '--full': { help: 'add the full reports' },
-      '--json': { help: 'print one JSON document (schema box-bounty/status@10) instead of text' }
+      '--json': { help: 'print one JSON document (schema box-bounty/status@11) instead of text' }
     }
   },
   post: {
@@ -82,7 +82,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
       '--reward': { ...AMOUNT, help: 'the reward the bounty states, in whole dollars, at least 1' },
       '--repo': REPO
     },
-    switches: { '--json': { help: 'print one JSON document (schema box-bounty/post@2) instead of text' } }
+    switches: { '--json': { help: 'print one JSON document (schema box-bounty/post@3) instead of text' } }
   },
   edit: {
     label: 'omakase-box edit', usage: 'omakase-box edit <id> --task <file|-> [--json] [--repo <path>]',
@@ -102,7 +102,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     values: { '--repo': REPO },
     switches: {
       '--full': { help: 'print the whole change, however large' },
-      '--json': { help: 'print one JSON document (schema box-bounty/look@3) instead of text' }
+      '--json': { help: 'print one JSON document (schema box-bounty/look@4 for a solution, box-bounty/look@5 for a task) instead of text' }
     }
   },
   close: {
@@ -126,7 +126,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     example: 'omakase-box discover',
     positionals: 0,
     switches: {
-      '--json': { help: 'print one JSON document (schema box-bounty/discover@4) instead of text' }
+      '--json': { help: 'print one JSON document (schema box-bounty/discover@5) instead of text' }
     }
   },
   take: {
