@@ -427,9 +427,9 @@ describe('a read that fails is not an answer', () => {
     const stored = () => env.DB.prepare('SELECT COUNT(*) AS n FROM pull_requests WHERE bounty_id = ?').bind(ID).first<{ n: number }>();
     for (let run = 0; run < 40 && (await stored())!.n !== 230; run += 1) { r.clock.at += MINUTE; await env.DB.prepare("DELETE FROM meta WHERE key LIKE 'budget_%'").run(); await refresh(r.env); }
     expect(await stored()).toEqual({ n: 230 });
-    // With reads to spare for the comments, the finished list's pages are dropped.
+    // At its next turn, with a read to spare, the finished list's pages are dropped.
     Object.assign(r.env, { tickReads: 6 });
-    r.clock.at += MINUTE; await env.DB.prepare("DELETE FROM meta WHERE key LIKE 'budget_%'").run(); await refresh(r.env);
+    r.clock.at += 11 * MINUTE; await env.DB.prepare("DELETE FROM meta WHERE key LIKE 'budget_%'").run(); await refresh(r.env);
     expect(await metaOf(`pulls_pages/${ID}`)).toBeNull();
   });
 });

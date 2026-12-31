@@ -55,7 +55,7 @@ export const MERGED_SOLUTION = `(p.state = 'merged' AND NOT (COALESCE(p.author_i
 /**
  * Taking bounties off the board. Records of money outlive them: charges, paid_clicks and receipts, kept by bounty id and
  * naming no repository, so a bounty that returns finds them and is never charged again. An acceptance is kept the same way
- * (PF71): it holds only a pull request number and a commit, and its comments are never read again, so a returning bounty is
+ * (PF71): it holds only a pull request number and a commit, and it is final, so a returning bounty is
  * still owed the solution the owner accepted.
  */
 export const isGone = async (db: Db, id: string): Promise<boolean> =>

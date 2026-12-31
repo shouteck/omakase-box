@@ -13,7 +13,7 @@ import { StandinBucket } from '../../packages/box-platform/standin/bucket.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
-import { MINUTE, NOW, refreshUntilDone, rig, schemaAt, type Rig } from './support.js';
+import { byCommand, MINUTE, NOW, refreshUntilDone, rig, schemaAt, type Rig } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const REPOSITORY = 'example-org/ledger';
@@ -65,7 +65,7 @@ async function read(minutes = 70): Promise<void> { r.clock.at += minutes * MINUT
 /** The poster's accept comment. */
 function accept(pull = 41, id = 500 + pull): void {
   const now = new Date(r.clock.at).toISOString();
-  (theIssue().comments ??= []).push({ id, login: OWNER.login, association: 'OWNER', body: `omakase accept ${ID} #${pull} ${sha(pull)}`, created_at: now, updated_at: now });
+  (theIssue().comments ??= []).push(byCommand({ id, login: OWNER.login, association: 'OWNER', body: `omakase accept ${ID} #${pull} ${sha(pull)}`, created_at: now, updated_at: now }));
 }
 async function accepted(): Promise<void> { accept(); await read(); await makePictures(env); }
 async function listed(over: Partial<StandinIssue> = {}): Promise<void> {

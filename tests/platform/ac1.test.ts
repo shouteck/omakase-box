@@ -5,7 +5,7 @@ import { refresh } from '../../packages/box-platform/src/refresh.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { fillToDo } from '../../packages/box-platform/src/to-do.js';
 import { recordRefund } from '../../packages/box-platform/src/charge.js';
-import { askJson, MINUTE, NOW, recordByHand, rig, type Rig } from './support.js';
+import { byCommand, tellAccepts, askJson, MINUTE, NOW, recordByHand, rig, type Rig } from './support.js';
 
 const REPOSITORY = 'example-tidepool/ledger';
 const OWNER = 'example-mara';
@@ -27,10 +27,10 @@ describe('AC1 — an accepted bounty whose issue is open', { timeout: 120000 }, 
   afterEach(() => r.close());
 
   const issue = (n: number) => r.standin.issues.find(entry => entry.number === n)!;
-  const run = async (after = MINUTE) => { r.clock.at += after; await refresh(r.env); };
+  const run = async (after = MINUTE) => { r.clock.at += after; await tellAccepts(r.env, r.standin); await refresh(r.env); };
   const accept = (n: number) => {
     const at = new Date(r.clock.at).toISOString();
-    issue(n).comments!.push({ login: OWNER, association: 'OWNER', body: `omakase accept ${idOf(n)} #${100 + n} ${SHA}`, created_at: at, updated_at: at });
+    issue(n).comments!.push(byCommand({ login: OWNER, association: 'OWNER', body: `omakase accept ${idOf(n)} #${100 + n} ${SHA}`, created_at: at, updated_at: at }));
     Object.assign(issue(n), { updatedAt: at });
   };
   const merge = (n: number) => {

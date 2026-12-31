@@ -10,7 +10,7 @@ import { settlePayPal } from '../../packages/box-platform/src/paypal-pay.js';
 import type { StandinIssue, StandinPull } from '../../packages/box-platform/standin/standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
-import { MINUTE, NOW, recordByHand, refreshUntilDone, rig, schemaFileAt, type Rig } from './support.js';
+import { byCommand, MINUTE, NOW, recordByHand, refreshUntilDone, rig, schemaFileAt, type Rig } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const REPO = 'owner/project';
@@ -56,7 +56,7 @@ async function reread(): Promise<void> {
 async function accept(number: number): Promise<void> {
   r.clock.at += MINUTE;
   const now = new Date(r.clock.at).toISOString();
-  (issue.comments ??= []).push({ login: OWNER.login, association: 'OWNER', body: `omakase accept ${ID} #${number} ${'a'.repeat(40)}`, created_at: now, updated_at: now });
+  (issue.comments ??= []).push(byCommand({ login: OWNER.login, association: 'OWNER', body: `omakase accept ${ID} #${number} ${'a'.repeat(40)}`, created_at: now, updated_at: now }));
   await reread();
 }
 async function card(): Promise<void> {

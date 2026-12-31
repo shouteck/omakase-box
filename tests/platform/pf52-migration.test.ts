@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import worker from '../../packages/box-platform/src/worker.js';
 import { automaticTo } from '../../packages/box-platform/src/charge.js';
 import { commitFor, type StandinIssue } from '../../packages/box-platform/standin/standin.js';
-import { accepting, MINUTE, rig, schemaFileAt, type Rig } from './support.js';
+import { tellAccepts, accepting, MINUTE, rig, schemaFileAt, type Rig } from './support.js';
 import { StripeStandin } from './stripe-standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 
@@ -121,6 +121,7 @@ describe.each(['stripe'] as const)('PF52 migrated pre-PF52 data: %s scheduled wo
       issue.pulls![0]!.state = 'closed'; issue.pulls![0]!.merged_at = new Date(r.clock.at).toISOString(); accepting(issue);
     }
 
+    await tellAccepts(r.env, r.standin); // `accept` tells the website of its comment.
     for (let tick = 0; tick < 360; tick++) { r.clock.at += MINUTE; await worker.scheduled({}, r.env); }
 
     expect(await r.env.DB.prepare('SELECT id FROM bounties WHERE id = ?').bind(ID).first()).toEqual({ id: ID });

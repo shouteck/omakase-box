@@ -5,7 +5,7 @@ import { handle } from '../../packages/box-platform/src/api.js';
 import { type BountyPayment, notCounted, paymentOf } from '../../packages/box-platform/src/payments.js';
 import { decidePay, payeeFacts } from '../../packages/box-platform/src/charge.js';
 import { type StandinIssue, type StandinPull } from '../../packages/box-platform/standin/standin.js';
-import { MINUTE, NOW, rig, type Rig, refreshUntilDone, recordByHand } from './support.js';
+import { byCommand, MINUTE, NOW, rig, type Rig, refreshUntilDone, recordByHand } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const DAY = 86400000;
@@ -107,7 +107,7 @@ describe('on the real routes', () => {
   const pull = (number: number, author: string, over: Partial<StandinPull> = {}): StandinPull => ({ number, author, state: 'closed', created_at: ago(9), merged_at: ago(6), ...over });
   const issue = (id: string, number: number, poster: string, pulls: StandinPull[], over: Partial<StandinIssue> = {}): StandinIssue => ({ id, repository, number, title: `Bounty ${number}`, task: 'Do it.', poster, amount: 50, createdAt: ago(10), pulls, ...over });
 
-  const accepts = (id: string, number: number, poster: string): Partial<StandinIssue> => ({ comments: [{ login: poster, association: 'OWNER', body: `omakase accept ${id} #${number} ${'a'.repeat(40)}`, created_at: ago(2), updated_at: ago(2) }] });
+  const accepts = (id: string, number: number, poster: string): Partial<StandinIssue> => ({ comments: [byCommand({ login: poster, association: 'OWNER', body: `omakase accept ${id} #${number} ${'a'.repeat(40)}`, created_at: ago(2), updated_at: ago(2) })] });
 
   async function send(jar: Jar | null, path: string, init: RequestInit = {}): Promise<Response> {
     const headers = new Headers(init.headers);

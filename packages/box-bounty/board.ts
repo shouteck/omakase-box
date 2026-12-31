@@ -161,6 +161,12 @@ function bountyOf(id: string, detail: Record<string, unknown>, repository: strin
   return bounty['id'] === id && typeof where === 'string' && where.toLowerCase() === repository.toLowerCase() && typeof issue === 'string' && issue.endsWith(`/issues/${number}`) ? bounty : null;
 }
 
+/** Whether the website's answer is the bounty of this very issue. */
+export function listedHere(id: string, repository: string, number: number): boolean {
+  const read = readBountyDetail(id);
+  return !('failed' in read) && bountyOf(id, read.detail, repository, number) !== null;
+}
+
 /** The reward the website lists for this issue, or null: not listed, no answer, or no website. */
 export function listedReward(id: string, repository: string, number: number): number | null {
   const read = readBountyDetail(id);
@@ -267,12 +273,6 @@ export function websiteRecord(id: string, repository: string, number: number): W
   return 'failed' in read ? null : recordOf(id, read.detail, repository, number);
 }
 
-/** The record among the facts `status` already read, so it asks the website no more than it does. */
-export function readRecord(root: string, record: BountyRecord): WebsiteRecord | null {
-  const fact = boardFact(root, record);
-  return fact?.kind === 'listed' ? fact.accepted ?? null : null;
-}
-
 // ---- what the board says about a person ------------------------------------
 
 const LOGIN = /^[a-z\d][a-z\d-]{0,38}(?:\[bot\])?$/i;
@@ -290,8 +290,6 @@ export type BoardFact =
   | {
     readonly kind: 'listed'; readonly at: string; readonly page: string; readonly solutions: number; readonly payment: PaymentState;
     readonly amount: number | null; readonly to: string | null; readonly since: string | null; readonly pullRequest: number | null;
-    /** The website's record of the acceptance, where the answer is of this very issue. */
-    readonly accepted?: WebsiteRecord | null;
     readonly recordedBy: string | null; readonly recordedAt: string | null; readonly solverBy: string | null; readonly solverSays: string | null; readonly solverAt: string | null;
     readonly charge?: string | null; readonly stripe?: boolean; readonly paypal?: boolean; readonly paypalCharge?: boolean;
     /** Who pays the record's payee, or the one the board names (PF64). */
@@ -438,8 +436,7 @@ export function readBoardFacts(root: string, onlyId?: string, amountsFor: readon
       if ('failed' in reply) return { id, fact: { kind: 'unreachable', at, reason: reply.failed } };
       if (reply.status === 404) return { id, fact: { kind: 'not-listed', at, ...(aboveMaximumOf(reply.text, github.repository, github.issue?.number) ? { aboveMaximum: true as const } : {}) } };
       const detail = jsonOf(reply);
-      const read = detail === null ? null : factFrom(id, detail, at, payee(id));
-      const fact = read?.kind === 'listed' ? { ...read, accepted: recordOf(id, detail!, github.repository, github.issue!.number) } : read;
+      const fact = detail === null ? null : factFrom(id, detail, at, payee(id));
       return { id, fact: fact ?? { kind: 'unreachable', at, reason: reply.status === 200 ? 'its answer could not be read' : `it answered ${reply.status}` } };
     });
     const keep = (): void => {

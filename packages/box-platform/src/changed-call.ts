@@ -1,6 +1,6 @@
 // POST /api/bounties/<id>/changed, no body: the tool saying something of a bounty changed on GitHub. There is no sign-in and
 // nothing in the call is believed: the website reads the issue and the pull requests from GitHub now, by the code the minute
-// run uses (refresh.ts). No reward, acceptance or payment is touched; an accept comment is the minute run's to find. What
+// run uses (refresh.ts). No reward, acceptance or payment is touched; only the accept call records an acceptance. What
 // this call cannot finish, the next run does: the bounty's read is made due.
 import { json, mayRead } from './accepted-call.js';
 import { notOnBoard } from './feed.js';

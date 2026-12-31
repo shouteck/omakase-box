@@ -1,18 +1,17 @@
-// POST /api/bounties/<id>/accepted, body {"comment": <comment id>}: the tool saying a poster has just accepted. There is
-// no sign-in and nothing in the call is believed: it only makes the website read GitHub for this bounty now. What it
-// records, it records through the code the minute run uses (accept.ts, payment-comment.ts, refresh.ts). When that is an
-// acceptance, the payment due on it starts after the answer, by the run's own code (charge.ts).
-import { decisionOf } from '../../box-bounty/decisions.js';
-import { acceptedOf, commentsDecide } from './accept.js';
+// POST /api/bounties/<id>/accepted, body {"comment": <comment id>}: the tool saying a poster has just accepted, and the
+// only way an acceptance is recorded. There is no sign-in and nothing in the call is believed: the website reads that one
+// comment by its id and the bounty's pull requests from GitHub, and records what they say (accept.ts) before it answers.
+// The accept told first counts. When something is recorded, the payment due on it starts after the answer, by the run's
+// own code (charge.ts). A call that cannot finish answers 202 and leaves nothing to be finished later.
+import { decisionOf, isSolution, type CommentFacts } from '../../box-bounty/decisions.js';
+import { acceptedOf, choiceOpen, pullsOf, writeChoice } from './accept.js';
 import { startPayment } from './charge.js';
 import { bountyDetail, notOnBoard } from './feed.js';
 import { BudgetSpent, type Env, GitHub, GitHubUnavailable } from './github.js';
-import { commentOf, readPaymentComments } from './payment-comment.js';
 import { readPullRequests } from './refresh.js';
 import { type Db, getMeta, log } from './store.js';
-import { readLine } from './to-do.js';
 
-/** The comment, one page of pull requests, one page of comments. A longer list is the minute run's. */
+/** The comment and two pages of pull requests. A longer list is read on by the next call. */
 const READS = 3;
 /** One reading of a bounty in this long, and this many readings in a minute for the whole site. */
 const PER_BOUNTY_MS = 5000;
@@ -36,17 +35,38 @@ export async function mayRead(db: Db, key: string, perMinute: number, id: string
 
 interface Listed { readonly poster: string; readonly poster_id: number | null; readonly created_at: string; readonly repository: string; readonly issue_number: number }
 
-/** `finished`: GitHub was read as far as this call needs. 'not-an-accept': the comment named is none. */
-async function read(env: Env, github: GitHub, id: string, row: Listed, comment: number): Promise<'finished' | 'unfinished' | 'not-an-accept'> {
+/** One comment as GitHub answers it, or null when it cannot be read. */
+function commentOf(value: unknown): CommentFacts | null {
+  const comment = value as { id?: unknown; body?: unknown; user?: { id?: unknown; login?: unknown }; created_at?: unknown; updated_at?: unknown } | null;
+  if (!Number.isSafeInteger(comment?.id) || typeof comment!.body !== 'string' || typeof comment!.created_at !== 'string' || typeof comment!.user?.login !== 'string') return null;
+  return {
+    id: comment!.id as number, body: comment!.body, createdAt: comment!.created_at,
+    updatedAt: typeof comment!.updated_at === 'string' ? comment!.updated_at : null,
+    author: { login: comment!.user.login, id: Number.isSafeInteger(comment!.user.id) ? comment!.user.id as number : null }
+  };
+}
+
+/**
+ * `finished`: the comment and the pull requests were read, and what they say is written. 'not-an-accept' and
+ * 'not-a-solution': the comment named, or the pull request it names, is none for this bounty.
+ */
+async function read(env: Env, github: GitHub, id: string, row: Listed, comment: number): Promise<'finished' | 'unfinished' | 'not-an-accept' | 'not-a-solution'> {
   const answer = await github.get(`/repos/${row.repository}/issues/comments/${comment}`);
   if (answer.status !== 200 && answer.status !== 404) return 'unfinished';
   const facts = answer.status === 200 ? commentOf(answer.json) : null;
   const issue = (answer.json as { issue_url?: unknown } | null)?.issue_url;
-  if (facts === null || facts.id !== comment || typeof issue !== 'string' || !issue.toLowerCase().endsWith(`/repos/${row.repository}/issues/${row.issue_number}`.toLowerCase())
-    || decisionOf(facts, { id, poster: { login: row.poster, id: row.poster_id }, openedAt: row.created_at }) === null) return 'not-an-accept';
+  const poster = { login: row.poster, id: row.poster_id };
+  const onIssue = typeof issue === 'string' && issue.toLowerCase().endsWith(`/repos/${row.repository}/issues/${row.issue_number}`.toLowerCase());
+  const decision = facts === null || facts.id !== comment || !onIssue ? null : decisionOf(facts, { id, poster, openedAt: row.created_at });
+  if (decision === null) return 'not-an-accept';
   if (!await readPullRequests(env, github, id, row.repository)) return 'unfinished';
-  // The comment just read is handed over: the list may not show a new comment yet.
-  return await readPaymentComments(env, github, id, row.repository, row.issue_number, facts) ? 'finished' : 'unfinished';
+  if (!(await pullsOf(env.DB, id)).some(pull => pull.number === decision.number && isSolution(pull, poster))) return 'not-a-solution';
+  // Asked again: another call may have recorded one while GitHub was read.
+  const open = await choiceOpen(env.DB, id);
+  if (open === null) return 'finished';
+  await writeChoice(env.DB, id, poster, [decision], open === 'no-record' ? null : open, env.now?.() ?? Date.now());
+  // With no record still, a payment already under way or recorded holds the write back.
+  return await acceptedOf(env, id) === null ? 'unfinished' : 'finished';
 }
 
 export async function acceptedCall(request: Request, env: Env, id: string, now: number): Promise<Response> {
@@ -56,7 +76,7 @@ export async function acceptedCall(request: Request, env: Env, id: string, now: 
     return detail === null ? notOnBoard(env, id) : json(status, detail);
   };
   if (await bountyDetail(env, id, now, origin) === null) return notOnBoard(env, id);
-  if (await commentsDecide(env.DB, id) === null) return document(200);
+  if (await choiceOpen(env.DB, id) === null) return document(200);
   let comment: unknown;
   try { comment = (JSON.parse(await request.text()) as { comment?: unknown } | null)?.comment; } catch { comment = undefined; }
   if (!Number.isSafeInteger(comment) || (comment as number) < 1) return json(400, { error: 'Send {"comment": <the id of the accept comment>}. Nothing changed.' });
@@ -73,6 +93,7 @@ export async function acceptedCall(request: Request, env: Env, id: string, now: 
     await github.settle();
   }
   if (outcome === 'not-an-accept') return json(409, { error: 'That comment is not an accept of this bounty by its poster. Nothing changed.' });
+  if (outcome === 'not-a-solution') return json(409, { error: 'That accept names no solution of this bounty. Nothing changed.' });
   const after = await acceptedOf(env, id);
   // What this call recorded is paid for now, after the answer: the answer never waits for a provider.
   const pay = async (status: number): Promise<Response> => {
@@ -82,8 +103,5 @@ export async function acceptedCall(request: Request, env: Env, id: string, now: 
     if (env.defer === undefined) await work; else env.defer(work);
     return answer;
   };
-  if (outcome === 'finished') return pay(200);
-  // The minute run finishes it, and takes this bounty first.
-  await env.DB.batch([env.DB.prepare('UPDATE bounties SET details_read_at = 0 WHERE id = ?').bind(id), readLine(env.DB, id, 0)]);
-  return pay(202);
+  return pay(outcome === 'finished' ? 200 : 202);
 }

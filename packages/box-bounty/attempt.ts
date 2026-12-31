@@ -323,7 +323,7 @@ interface Source { readonly root: string; readonly place: Place }
 /** How the work stands on GitHub alone. */
 const unanswered = (stands: string): string => `${stands}. ${UNREACHABLE_LINE}`;
 
-/** A closed issue whose website answer names no accepted solution (BT117): the acceptance GitHub shows for the bounty.
+/** A closed issue whose website answer names no accepted solution (BT117): the acceptance read for the bounty.
     This pull request's solver accepted is said so; another's is named as the accepted one; none is nothing accepted. */
 function closedLine({ root, place }: Source, view: BountyView | null, solver: string): string {
   const { id, poster } = place;
@@ -391,7 +391,8 @@ function pullStatus(id: string, pull: OwnPull, view: BountyView | null, login: s
     : `${id} submitted #${pull.number}, waiting for ${who}`;
 }
 
-/** A merged pull request the website does not name as accepted: GitHub's accept comment, if any, then how it stands. */
+/** A merged pull request the website's answer above does not name as accepted: the acceptance read for the bounty, if any,
+    then how it stands. */
 function mergedStatus(id: string, number: number, view: BountyView | null, login: string, source: Source | null, who: string): string {
   if (view !== null && view.accepted !== null) return `${id} not accepted, #${view.accepted} was`;
   let shown: Acceptance | null = null;

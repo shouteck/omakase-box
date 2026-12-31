@@ -16,7 +16,6 @@ import { sitemapResponse } from './sitemap.js';
 import { mcpResponse } from './mcp.js';
 import { secured } from './security-headers.js';
 import { chipFactsOf, COMPLETED_AT, COMPLETED_WHERE, DAY, filterOf, freshness, FROM_LISTED, languagesOf, OPEN_COUNT, OPEN_WHERE, paymentsOf, solverOf, summaryOf, readBounty, stateOf } from './query.js';
-import { getMeta } from './store.js';
 
 const PAGE_SIZE = 20;
 const SOLUTIONS_MAX = 50;
@@ -170,8 +169,6 @@ async function bounty(env: Env, id: string, now: number): Promise<Response> {
   const { row, pulls, accepted } = facts;
   const base = `https://github.com/${row.repository}`;
   const paying = (await payingIds(env, [row.id])).has(row.id);
-  // An edited accept comment was ignored: the page tells its owner to post a new one.
-  const edited = await getMeta(env.DB, `edited_comment/accept/${row.id}`) !== null;
   return json(200, {
     ...await freshness(env),
     bounty: {
@@ -189,8 +186,7 @@ async function bounty(env: Env, id: string, now: number): Promise<Response> {
       links: { issue: `${base}/issues/${row.issue_number}` },
       solutions: pulls.slice(0, SOLUTIONS_MAX).map(pull => ({ number: pull.number, author: pull.author, state: pull.state, url: `${base}/pull/${pull.number}` })),
       // PF73: the solution the owner accepted, or null. Accepting is not merging; its author is owed the full reward.
-      accepted: accepted === null ? null : { pull_request: accepted.pull_number },
-      ...(edited ? { accept_comment_edited: true } : {})
+      accepted: accepted === null ? null : { pull_request: accepted.pull_number }
     }
   });
 }

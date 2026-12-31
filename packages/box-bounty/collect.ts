@@ -2,7 +2,7 @@ import { parseNameStatus } from './publish-plan.js';
 import { titleId } from './task-text.js';
 import { bountyPulls, isMergedOnGitHub, posterOf, readStanding } from './accept.js';
 import { samePerson } from './decisions.js';
-import { dealUnknown, readRecord } from './board.js';
+import { boardAddress, dealUnknown } from './board.js';
 import { invalid,isObject,type GitHubPublication,remoteGit,api,pages,number,redact,login,namesGitHubCause,remoteBranchSha } from './gh.js';
 import { NOTHING_RUN,quoteForeign,showPath } from './notice.js';
 import { BountyRefused } from './errors.js';
@@ -69,16 +69,16 @@ export function refreshGitHubStatus(root: string, record: BountyRecord): void {
     const answers = listGitHubAnswers(root, record.id, record);
     publication.answers = { at: new Date().toISOString(), text: answers };
     const merged = record.merged ?? [];
-    // The comments are read only when they can matter: a closed issue, a merged pull request, or an issue with comments.
-    // With no usable answer from the website, what is accepted is not worked out here.
+    // With a website set only its record says what is accepted; with no usable answer from it, that is not worked out here.
+    // With no website, the comments are read only when they can matter: a closed issue, a merged pull request, or an issue
+    // with comments.
     const unknown = dealUnknown(root, record);
-    if (unknown) {
+    const board = boardAddress() !== '';
+    if (unknown || board) {
       delete record.accepted;
       if (record.stage === 'accepted') record.stage = closed ? 'closed' : 'posted';
-    } else {
-      const recorded = readRecord(root, record);
-      if (recorded !== null || closed || merged.length > 0 || publication.comments !== 0) readStanding(root, record, recorded);
     }
+    if (!unknown && (board || closed || merged.length > 0 || publication.comments !== 0)) readStanding(root, record);
     const accepted = record.accepted;
     // AC1: with a solution accepted, or when that is not known, the listing says nothing of waiting.
     if (unknown || accepted !== undefined) publication.answers = { ...publication.answers, text: withoutNoneOpen(publication.answers.text) };

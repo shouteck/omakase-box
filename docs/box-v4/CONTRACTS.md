@@ -36,7 +36,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Inputs and outputs.** Reads records (`record.ts`, `keep.ts`), GitHub when posted (accept comments, PR heads — `collect.ts`, `gh.ts`). Writes nothing shared.
 
-**States.** open (the issue is open and nothing is accepted), accepted (the website records an accepted solution; where it answers with none, the poster's accept comment stands; the issue may be open or closed), closed (the issue is closed; with or without an accepted solution). Moves nothing.
+**States.** open (the issue is open and nothing is accepted), accepted (the website records an accepted solution; with no website, the poster's accept comment stands; the issue may be open or closed), closed (the issue is closed; with or without an accepted solution). Moves nothing.
 
 **Guarantees.**
 - T2. The overview is bounded regardless of record count (`render.ts`; `bt28.test.ts`).
@@ -76,7 +76,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Commands and options.** `omakase-box accept <id> <n> <commit>` (`close.ts` `acceptBounty`, `accept.ts`), `omakase-box close [<id>]` (`close.ts` `closeBounty`), the branch rule (`close.ts` `finishBranch`, `close` only).
 
-**Inputs and outputs.** Reads the issue, the poster's comments, the pull requests, the branch and the current checkout. Writes the accept comment (the only comment `accept` or `close` writes), the issue's open or closed state, and, `close` only, the bounty branch.
+**Inputs and outputs.** Reads the issue, the poster's comments, the pull requests, the branch and the current checkout. Writes the accept comment (`accept` only), the issue's open or closed state, and, `close` only, the bounty branch.
 
 **States.** open → accepted (`accept`; the issue and branch stay); accepted → closed (`close`); open → closed (`close`, nothing accepted, nothing owed); closed with nothing accepted → accepted (`accept`, the issue stays closed).
 
@@ -87,7 +87,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 - D7. `accept` changes nothing in the poster's checkout (no merge; the working tree, index, `HEAD` and branch as they were) and touches no branch on GitHub (`close.ts` `acceptBounty`; `ap1-accept.test.ts`, `pc1.test.ts`).
 - D8. An accepted solution stays accepted and owed when GitHub closes its pull request with the removed branch (`decisions.ts`; `pc1.test.ts`, `tests/platform/accept.test.ts`).
 
-**Refusals.** `commit-missing`, `pull-request-moved`, `pull-request-not-on-bounty`, `pull-request-not-open`, `accept-not-yours`, `already-accepted`.
+**Refusals.** `commit-missing`, `pull-request-moved`, `pull-request-not-on-bounty`, `pull-request-not-open`, `accept-not-yours`, `already-accepted`, `board-unread`, `not-listed`, `accept-not-recorded`.
 
 **Scale target.** Cheap at 1,000 records (PLAN.md); see proof map.
 
@@ -184,7 +184,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Guarantees.**
 - BD1. The board never lists, renders, stores or offers a private repository, and one that turns private leaves its pages, feed and lists at the next refresh or at once at render (`box-platform/src/refresh.ts`; `tests/platform/refresh.test.ts`, `pages.test.ts`, `machine.test.ts`) — hard stop 2, board side.
-- BD2. The poster's comment asks for the acceptance; the website's record of it is final. It changes only after a refund in full, before any other payment or a solver's "I got paid", by a later accept naming another solution. A solution is owed only when an accept is recorded; merging decides nothing. A recorded or provider payment still names the solver it went to (`decisions.ts`, `payments.ts`; `tests/platform/s10-merge.test.ts`, `payments.test.ts`).
+- BD2. Only the accept call records an acceptance, from the one comment it names; the website's record of it is final. It changes only after a refund in full, before any other payment or a solver's "I got paid", by a later accept naming another solution. A solution is owed only when an accept is recorded; merging decides nothing. A recorded or provider payment still names the solver it went to (`decisions.ts`, `payments.ts`; `tests/platform/s10-merge.test.ts`, `payments.test.ts`).
 - BD3. The board looks at GitHub every minute, on at most six reads a run, working from a list of what is due: what changed in the last 10 minutes is read first; a bounty whose issue is open with nothing accepted and nothing paid (or in dispute) is due again after a minute; an accepted one not yet paid, after an hour; a closed one with nothing accepted, after a day, for 30 days; a settled one not at all, until something about it changes. Only the full search, every 15 minutes, finds what it no longer returns: each such held bounty is then read, and that read removes what is gone (`refresh.ts`, `to-do.ts`, `worker.ts`; `tests/platform/pf28.test.ts`, `tests/platform/ac1.test.ts`, `tests/platform/td1.test.ts`).
 - BD4. An acceptance the website records is saved in one transaction with the line that has the minute run look at its payment (`accept.ts`, `to-do.ts`; `tests/platform/td1.test.ts`).
 - BD5. The run after an accept, the minute run and a click make one charge for a bounty: the claim on its payment row admits one (`charge.ts`; `tests/platform/td1.test.ts`).

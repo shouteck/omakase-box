@@ -6,7 +6,7 @@ import { answerOf, decisionOf, type Answer, type PullFacts } from '../../package
 import { useGitHubTransportForTests } from '../../packages/box-bounty/gh.js';
 import type { StandinIssue, StandinPull } from '../../packages/box-platform/standin/standin.js';
 import { handle } from '../../packages/box-platform/src/api.js';
-import { askJson, MINUTE, NOW, rig, type Rig, refreshUntilDone } from './support.js';
+import { byCommand, askJson, MINUTE, NOW, rig, type Rig, refreshUntilDone } from './support.js';
 
 const REPOSITORY = 'example-org/ledger';
 const ID = 'bt-00000000000a';
@@ -20,7 +20,7 @@ const at = (minutes: number) => new Date(NOW + minutes * MINUTE).toISOString();
 type Comment = NonNullable<StandinIssue['comments']>[number];
 type Said = Comment & { deleted?: boolean };
 const say = (body: string, minute: number, login = OWNER): Said => ({ login, association: 'NONE', body, created_at: at(minute), updated_at: at(minute) });
-const accept = (n: number, minute: number, login = OWNER): Said => say(`omakase accept ${ID} #${n} ${SHA}`, minute, login);
+const accept = (n: number, minute: number, login = OWNER): Said => byCommand(say(`omakase accept ${ID} #${n} ${SHA}`, minute, login));
 const edited = (said: Said): Said => ({ ...said, updated_at: at(90) });
 const deleted = (said: Said): Said => ({ ...said, deleted: true });
 

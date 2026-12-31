@@ -7,7 +7,7 @@ import { refresh } from '../../packages/box-platform/src/refresh.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
-import { accepting, MINUTE, NOW, rig, type Rig } from './support.js';
+import { tellAccepts, accepting, MINUTE, NOW, rig, type Rig } from './support.js';
 
 const REPO = 'owner/project';
 const at = (minutes: number) => new Date(NOW + minutes * MINUTE).toISOString();
@@ -29,6 +29,7 @@ async function minutes(count: number, until: () => boolean = () => false): Promi
   for (let turn = 0; turn < count; turn += 1) {
     if (until()) return turn;
     r.clock.at += MINUTE;
+    await tellAccepts(r.env, r.standin);
     expect((await refresh({ ...r.env, tickReads: 6 })).requests).toBeLessThanOrEqual(6);
     await settleCharges(r.env); await settlePayPal(r.env);
   }
