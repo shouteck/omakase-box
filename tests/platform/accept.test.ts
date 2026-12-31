@@ -1,5 +1,6 @@
 // Accepting (PF71), on the real routes, the real comment reader and the real settle, against the Stripe stand-in.
 // The owner accepts one solution by comment; accepting starts the payment. Merging counts as accepting. One reward per bounty.
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
 import { settleCharges, recordRefund } from '../../packages/box-platform/src/charge.js';
@@ -703,7 +704,7 @@ describe('AL1: the one comment the website is told of, and its record', () => {
     expect(await acceptance()).toBeNull();
   });
 
-  it('two calls for two different solutions: the one told first stays, also at the same moment', async () => {
+  it('two calls for two different solutions: the one told first stays', async () => {
     await open([pull(7, SHA_A), pull(8, SHA_B)]);
     const first = posted(written(8, SHA_B, 4));
     const second = posted(written(7, SHA_A, 3), 502);
@@ -713,6 +714,14 @@ describe('AL1: the one comment the website is told of, and its record', () => {
     expect([later.status, later.body.bounty.accepted.pull_request]).toEqual([200, 8]);
     expect(await acceptance()).toEqual({ pull_number: 8 });
     expect(charged()).toHaveLength(1);
+  });
+
+  it('al1.sql deletes the rows of the two keys no code reads, and nothing else', async () => {
+    const held = async () => (await env.DB.prepare(`SELECT key FROM meta WHERE key LIKE '%/bt-x' ORDER BY key`).all<{ key: string }>()).results.map(row => row.key);
+    for (const key of ['decision_scan/bt-x', 'edited_comment/accept/bt-x', 'merge_payment_off/bt-x']) await env.DB.prepare('INSERT INTO meta (key, value) VALUES (?, ?)').bind(key, '1').run();
+    const file = readFileSync(new URL('../../packages/box-platform/migrations/al1.sql', import.meta.url), 'utf8');
+    for (const sql of file.replace(/^--.*$/gm, '').split(/;\s*$/m).filter(sql => sql.trim())) await env.DB.prepare(sql).run();
+    expect(await held()).toEqual(['merge_payment_off/bt-x']);
   });
 
   it('the same call twice at the same moment: one record, one charge', async () => {
