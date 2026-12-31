@@ -263,7 +263,7 @@ describe('posting an open task again with another reward', { timeout: 240000 }, 
   const again = (repo: string, reward: string) => postBounty({ root: repo, taskPath: join(repo, 'TASK.md'), reward });
   const refusal = (id: string, also: string) => expect.objectContaining({
     reason: 'already-open',
-    message: `${id} is already open for $1${also}; nothing was posted`
+    message: `${id} is already open for $1${also}; nothing was posted; the reward of an open bounty cannot change`
   });
 
   it('refuses, saying how many solutions wait, and writes nothing to GitHub; the same reward shows the bounty', () => postedFixture(({ repo, id, pr, update, state }) => {

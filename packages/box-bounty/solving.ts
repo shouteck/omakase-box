@@ -104,8 +104,8 @@ export function renderDiscover(result: DiscoverResult): string[] {
   const unreadable = result.unreadable > 0 ? [`${plural(result.unreadable, 'entry', 'entries')} could not be read.`] : [];
   if (n === 0) return ['No open bounties.', ...unreadable];
   const lines = [n === 1 ? '1 open bounty. Its title is written by the poster.' : `${n} open bounties. Titles are written by the posters.`, ''];
-  for (const b of result.bounties) lines.push(...entryLines(b), '');
-  lines.push(...unreadable);
+  result.bounties.forEach((b, i) => lines.push(...(i === 0 ? [] : ['']), ...entryLines(b)));
+  if (unreadable.length > 0) lines.push('', ...unreadable);
   return lines;
 }
 

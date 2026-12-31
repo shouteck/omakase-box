@@ -78,8 +78,21 @@ Each changed test expected the removed text, or a removed field, or a version th
 - `SURFACE.txt`: regenerated with `node scripts/surface.mjs --write`. The record lists the new versions and the removed `next` fields.
 - `surface.ts`: OWNERS and rows follow the new versions (status@11, look@4, look@5, refusal@3).
 - `nx1.test.ts`: new (see Guard).
+- `ft1-whole-task.test.ts` (from master, FT1): the task document is `box-bounty/look@5`, as the handoff says (task @4 → @5 with `next` removed). [version bump]
+- `p4-auth.test.ts`: the missing-gh refusal is checked by its text; `gh auth login` was in the deleted `next:` clause. [next removed]
+- `bt7.test.ts`: a large change prints its file list and no full-change line; the full diff still comes from `--full`. [the offer line was a next line]
+- `fx1.test.ts`: the already-open refusal for another reward carries `; the reward of an open bounty cannot change`. [message change]
 
-Also changed: `packages/box-platform` is not changed. The webhook line is removed from the skill text only; no box-platform test required it.
+Also changed outside the tool and its tests:
+- `packages/box-platform/local-board-rehearsal.mjs` (run by `tests/platform/local-rehearsal.test.ts`): it asserted the tool's `next: omakase-box close` line after status; it now asserts there is no `next:` line. [rule 5; the rehearsal reads tool output]
+- `packages/box-bounty/notice.ts`: the parameter of `setMergeNoticeListener` is named `listener`, so the source guard does not match its type annotation. [name only]
+- `packages/box-bounty/solving.ts` `renderDiscover`: the blank line goes between bounties, not after the last one, because the `next:` line that followed it is gone. [output shape]
+- `tests/box/bounty/surface.ts`: the foreign-field values rows use the current versions (close@2, discover@5, look@4, look@5, status@11, submit@1, take@2); they were still at status@10, look@3, discover@4. The record was regenerated after this. [version bump]
+- `tests/box/bounty/bt43.test.ts` span floor: 700 (see above). The span-walk floor is a sanity check that the walk ran; the count fell by the removed clauses.
+
+Merge with master (FT1): `waves/NX1.md` and every conflict were resolved by hand: look task @5 and solution @4 without `taskTruncated`/`next`; the `look` help in args.ts names look@4 and look@5; `SURFACE.txt` regenerated.
+
+The webhook line is removed from the skill text only; no box-platform test required it.
 
 ## Departures and leftovers
 - The status commit (`; commit <sha>`) is a kept fact, not a command. It was only in the deleted accept clause. Tell the owner if this is not wanted.

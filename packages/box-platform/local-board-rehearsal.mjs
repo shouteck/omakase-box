@@ -153,7 +153,7 @@ if (squash) {
   await post('accept', id, String(submitted.pullRequest.number), pr.head.sha);
   const status = await post('status', id);
   assert.match(status, /accepted: #\d+ by @solver, merged on GitHub/);
-  assert.match(status, new RegExp(`next: omakase-box close ${id}`));
+  assert.doesNotMatch(status, /next:/);
   assert.match(await post('close', id), /^Closed: bt-[a-f\d]{12}\.\r?\nAccepted: #\d+ by @solver\./);
   assert.equal(JSON.parse(readFileSync(state, 'utf8')).issues[0].state, 'closed');
 } else {

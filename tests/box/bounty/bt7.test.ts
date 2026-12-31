@@ -73,12 +73,11 @@ describe('BT7a look', () => {
     expect(looked.diff).toBeNull();
     expect(looked.files).toEqual(['app.txt', 'big.txt']);
     expect(lookBounty(context.repo, context.id, 2, { full: true }).diff).toContain('+line 249');
-    // The CLI prints the file list, never the diff, and names the --full route.
+    // The CLI prints the file list, never the diff, and no command for the diff.
     const out = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'look', context.id, '2', '--repo', context.repo], { encoding: 'utf8' });
     expect(out.status).toBe(0);
     expect(out.stdout).toContain('2 file(s) changed');
     expect(out.stdout).toContain('written by the solver');
-    expect(out.stdout).toContain('the full change: git diff');
     expect(out.stdout).not.toContain('+line 249');
     const full = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'look', context.id, '2', '--full', '--repo', context.repo], { encoding: 'utf8' });
     expect(full.status).toBe(0);

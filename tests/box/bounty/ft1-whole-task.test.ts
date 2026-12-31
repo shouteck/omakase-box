@@ -60,7 +60,7 @@ describe('look <id>: a bounty\'s whole task', () => {
       const document = box(work, ['look', id, '--json']);
       expect(document.status, document.stdout + document.stderr).toBe(0);
       const look = JSON.parse(document.stdout) as Record<string, unknown>;
-      expect(look['schema']).toBe('box-bounty/look@4');
+      expect(look['schema']).toBe('box-bounty/look@5');
       expect(look['task']).toBe(task);
       expect(look).not.toHaveProperty('taskTruncated');
 
