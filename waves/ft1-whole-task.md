@@ -45,9 +45,9 @@ First run of each path in a fresh process: JSON 5.6 ms for letters (includes the
 - Break check, done on the working files, then restored and rebuilt: cutting the task to 4,000 characters in `feed.ts` fails all eight platform cases; cutting it in `solving.ts` fails all four box cases.
 
 ## Changed expectations
-- tests/platform/machine.test.ts::a detail is the entry, the task, the payment and the solutions, and nothing about how the board works — the poster_says of a short task is now `{ title, task }`; `task_truncated` is no longer in the answer, because nothing in the answer is cut.
-- tests/platform/machine.test.ts::no page or detail exceeds its stated size — the expectation that the hostile 70,000-unit task is cut (`task_truncated` true) is replaced by the expectation that the whole stored task of 65,536 units is in the answer; the size bound is now `6 × 65,536 + 32 KiB` (it was `DETAIL_BYTES_MAX` = 40,000 bytes, the old cut's bound, which no longer exists).
-- tests/box/bounty/json-agreement.test.ts::look <id>: a bounty's task, from the website alone shows the task as the poster's words, names take only while it can be taken, and writes nothing — the task document is `look@4` and has no `taskTruncated`; the accepted case no longer expects "The rest is on the issue: <address>" for a cut task, and it asserts that line is absent, because the task is never cut.
+- machine.test.ts::a detail is the entry, the task, the payment and the solutions, and nothing about how the board works — the poster_says of a short task is now `{ title, task }`; `task_truncated` is no longer in the answer, because nothing in the answer is cut.
+- machine.test.ts::no page or detail exceeds its stated size — the expectation that the hostile 70,000-unit task is cut (`task_truncated` true) is replaced by the expectation that the whole stored task of 65,536 units is in the answer; the size bound is now `6 × 65,536 + 32 KiB` (it was `DETAIL_BYTES_MAX` = 40,000 bytes, the old cut's bound, which no longer exists).
+- json-agreement.test.ts::look <id>: a bounty's task, from the website alone shows the task as the poster's words, names take only while it can be taken, and writes nothing — the task document is `look@4` and has no `taskTruncated`; the accepted case no longer expects "The rest is on the issue: <address>" for a cut task, and it asserts that line is absent, because the task is never cut.
 
 ## Checks run locally
 - `node scripts/pnpm.mjs run check` (type check): passes.
