@@ -119,6 +119,26 @@ describe('the search for pull requests', () => {
   });
 });
 
+describe('the pull request search and the budget', () => {
+  it('is skipped when the full issue search leaves one read: a due bounty is read, and the next run finds what changed meanwhile', async () => {
+    await listed();
+    // 401 labelled issues, five pages: the others state no bounty.
+    r.standin.issues.push(...Array.from({ length: 400 }, (_, n) => issue({ id: `bt-${String(n + 1).padStart(12, '0')}`, number: 1000 + n, rawBody: 'Not a bounty.' })));
+    r.env = { ...r.env, tickReads: 6 } as Rig['env'];
+    r.clock.at += 15 * MINUTE;
+    await r.env.DB.prepare('UPDATE repositories SET read_at = ?').bind(r.clock.at).run();
+    let before = [searches(), pullReads()];
+    expect((await refresh(r.env)).requests).toBe(6);
+    expect([searches(), pullReads()]).toEqual([before[0]! + 5, before[1]! + 1]);
+    r.standin.issues[0]!.pulls!.push(solution(45, { updated_at: iso(r.clock.at + 30000) }));
+    await r.env.DB.prepare("UPDATE to_do SET due_at = ? WHERE what = 'read'").bind(r.clock.at + DAY).run();
+    before = [searches(), pullReads()];
+    await tick();
+    expect([searches(), pullReads()]).toEqual([before[0]! + 2, before[1]! + 1]);
+    expect(await held()).toEqual([expect.objectContaining({ number: 45 })]);
+  });
+});
+
 describe('the pace', () => {
   it('a live bounty is read every ten minutes, so a pull request the search does not name shows then', async () => {
     await listed();

@@ -156,6 +156,9 @@ describe('a minute\'s run at 6 reads', { timeout: 120000 }, () => {
     accept(1);
     merge(issue(2).pulls![0]!);
     r.standin.issues.push(bounty(3, { createdAt: new Date(r.clock.at).toISOString() }));
+    // Both bounties and the repository are due at the first turn, so that run runs out of reads.
+    await r.env.DB.prepare("UPDATE to_do SET due_at = 0 WHERE what = 'read'").run();
+    await r.env.DB.prepare('UPDATE repositories SET read_at = 0').run();
     const states = new Set<string>();
     for (let turn = 0; turn < 20; turn++) {
       // One read fewer than a run has: with the repository read due, the others run out.

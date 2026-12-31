@@ -80,7 +80,7 @@ const board = local.url;
 const read = async () => {
   await local.env.DB.prepare('UPDATE bounties SET details_read_at = 0').run();
   await local.env.DB.prepare("UPDATE to_do SET due_at = 0 WHERE what = 'read'").run();
-  for (let turn = 0; turn < 20; turn++) {
+  for (let turn = 0; turn < 30; turn++) {
     await local.env.DB.prepare("DELETE FROM meta WHERE key LIKE 'budget_%'").run();
     const { state } = await local.refresh();
     if (state === 'done') return;

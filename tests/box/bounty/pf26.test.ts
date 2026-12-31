@@ -125,12 +125,11 @@ describe('status on a taken bounty', { timeout: 120000 }, () => {
     route(`/bounties/${id}.json`, {}, 404);
     // The board cannot say the solution was accepted, so the line rests on GitHub alone: the draft is still a draft.
     expect(attemptStatus(id)).toBe(`${id} submitted #${number}, waiting for @owner`);
-    // Public reads only: GET, the bounty's detail, no cookie and no authorization.
+    // Public reads only, besides `submit` telling of the change: GET, the bounty's detail, no cookie and no authorization.
     const asked = boardRequests();
     expect(asked.length).toBeGreaterThan(0);
     for (const request of asked) {
-      expect(request.method).toBe('GET');
-      expect(request.path).toMatch(new RegExp(`^/bounties/${id}\\.json$`));
+      expect([request.method, request.path]).toEqual(request.path.endsWith('/changed') ? ['POST', `/api/bounties/${id}/changed`] : ['GET', `/bounties/${id}.json`]);
       expect(Object.keys(request.headers).filter(name => /cookie|authorization/i.test(name))).toEqual([]);
     }
   }));

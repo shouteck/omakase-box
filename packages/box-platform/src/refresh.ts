@@ -609,7 +609,8 @@ export async function refresh(env: Env): Promise<RefreshResult> {
       if (!(error instanceof GitHubUnavailable) || error.endsRun) throw error;
       failed = error;
     }
-    if (initial.results.some(row => row.kind === 'open')) {
+    // It leaves at least one read for the bounties. Skipped, it keeps its time, so the next one looks back further.
+    if (initial.results.some(row => row.kind === 'open') && github.left > 1) {
       try {
         await searchPulls(db, github, now, meta.get(PULLS_SEARCHED_KEY));
       } catch (error) {

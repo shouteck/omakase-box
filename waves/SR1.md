@@ -16,6 +16,8 @@ Branch `shouteck/sr1-search-discovery-drop`, from `616741e19fd396f00cfcaf9e0496f
 - Both searches look back to the earlier of ten minutes ago and two minutes before that search's last answered run started
   (`issue_search_at`, `pull_search_at`). A search that fails leaves its time. `read_at` is not used for this: it is written
   only when a whole run has an answer.
+- The pull request search runs only when it leaves at least one of the run's reads for the bounties. Skipped, it keeps its
+  time.
 - A live bounty is read every ten minutes. The accepted, closed and daily paces are as before.
 
 ### Tool
@@ -44,6 +46,14 @@ read at the bounty's ten minute turn.
 - `tests/platform/td1.test.ts::open: a minute; accepted: an hour; closed with nothing: a day, for 30 days` — the same.
 - `tests/platform/td1.test.ts::reopening an issue puts it back at a read a minute` — the same.
 - `tests/platform/td1.test.ts::the migration and one run give the right list, and a second time changes nothing` — the open bounty's line is due ten minutes after its read.
+
+- `tests/box/bounty/pf26.test.ts::each payment state reads from the board's public answer as its own line, from the solver's side; no board session is used` — `submit`, which the test runs first, now tells the website of the change: that one POST is allowed, by its exact path, and every other request is still the public read.
+- `tests/box/bounty/bt105.test.ts::the website is told before the issue is closed, by accept and close too; with no website `recorded` is null` — `close` also tells the change, so the three calls are named in order.
+
+Two changes of setup, with every expectation as it was: `pf28.test.ts::search failing for several runs holds up no held
+bounty, and claims nothing it did not finish` makes both bounties and the repository due at its first turn, so that run
+still runs out of reads at the ten minute pace; `local-board-rehearsal.mjs`, which `local-rehearsal.test.ts` runs, allows
+30 runs to read the board, up from 20, as each run now spends a read on the second search.
 
 Test support: `board-standin.cjs` can close a connection with no answer; the GitHub stand-in of the website answers the
 search for pull requests; the tool's `gh` stand-in no longer has webhooks.
