@@ -10,9 +10,6 @@ import { MERGED_SOLUTION, notListedIssues, SOLUTION } from './store.js';
 
 /** Stated bounds, tested on maximum-size bounties. MCP carries the same JSON twice, as the specification recommends. */
 export const PAGE_BYTES_MAX = 100_000;
-export const DETAIL_BYTES_MAX = 40_000;
-const TASK_CHARS_MAX = 4000;
-const TASK_JSON_BYTES_MAX = 12_000;
 const SOLUTIONS_MAX = 50;
 const FEED_INPUTS = Object.keys(FIND_BOUNTIES.inputs);
 
@@ -92,20 +89,11 @@ export async function findBounties(env: Env, q: URLSearchParams, now: number, or
   };
 }
 
-/** The first characters of the task, bounded in what they cost once encoded: a hostile task is mostly escapes. */
-function capTask(task: string, bytes = TASK_JSON_BYTES_MAX): string {
-  let cut = task.slice(0, TASK_CHARS_MAX);
-  const encoder = new TextEncoder();
-  while (encoder.encode(JSON.stringify(cut)).length > bytes) cut = cut.slice(0, Math.floor(cut.length * 0.8));
-  return /[\ud800-\udbff]$/.test(cut) ? cut.slice(0, -1) : cut;
-}
-
-/** One bounty in full, or null. The private rule at render is readBounty's. */
+/** One bounty in full, or null. The task is the whole stored task. The private rule at render is readBounty's. */
 export async function bountyDetail(env: Env, id: string, now: number, origin: string) {
   const read = await readBounty(env, id, now);
   if (read === null) return null;
   const { row, pulls, accepted } = read;
-  const task = capTask(row.task);
   const payment = paymentOf((await loadPayments(env.DB, 'b.id = ?', id))[0] ?? emptyPayment(row));
   const paying = (await payingIds(env, [id])).has(id);
   const open = pulls.filter(pull => pull.state === 'open');
@@ -114,7 +102,7 @@ export async function bountyDetail(env: Env, id: string, now: number, origin: st
     ...await facts(env),
     bounty: {
       ...entry,
-      poster_says: { title: row.title, task, task_truncated: task.length < row.task.length },
+      poster_says: { title: row.title, task: row.task },
       closed_at: row.closed_at,
       payment,
       automatic_payment_to: await automaticTo(env, id, now),
@@ -122,12 +110,6 @@ export async function bountyDetail(env: Env, id: string, now: number, origin: st
       accepted: accepted === null ? null : { pull_request: accepted.pull_number, commit: accepted.commit_sha, author: accepted.author, at: accepted.accepted_at }
     }
   };
-  const encoder = new TextEncoder();
-  const remaining = DETAIL_BYTES_MAX - encoder.encode(JSON.stringify(detail)).length + encoder.encode(JSON.stringify(task)).length;
-  if (remaining < TASK_JSON_BYTES_MAX) {
-    detail.bounty.poster_says.task = capTask(row.task, Math.max(2, remaining));
-    detail.bounty.poster_says.task_truncated = detail.bounty.poster_says.task.length < row.task.length;
-  }
   return detail;
 }
 

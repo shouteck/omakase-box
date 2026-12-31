@@ -71,7 +71,7 @@ export const FEED_SCHEMA = object({
 export const DETAIL_SCHEMA = object({
   ...FRESHNESS,
   bounty: object({
-    ...entryFields(object({ title: text(), task: text(), task_truncated: flag('True when the rest of the task is on the issue (links.issue).') }, [], POSTER_SAYS)),
+    ...entryFields(object({ title: text(), task: text() }, [], POSTER_SAYS)),
     closed_at: textOrNull(),
     payment: PAYMENT,
     automatic_payment_to: list(text(), 'Solution authors who would be paid automatically if theirs is accepted now, or are owed and will be.'),
