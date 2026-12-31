@@ -72,7 +72,7 @@ describe('look <id>: a bounty\'s whole task', () => {
       expect(taskLines.length).toBeGreaterThan(0);
       // The last poster line carries the task's last words, quoted as the tool quotes every stranger's line.
       expect(taskLines.at(-1)!.endsWith(name === '4,001 characters' ? '!"' : 'FT1-LAST-WORDS."')).toBe(true);
-      expect(lines.at(-2)).toBe('[poster text ends]');
+      expect(lines.at(-1)).toBe('[poster text ends]');
     });
   });
 });

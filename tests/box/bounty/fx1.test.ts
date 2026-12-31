@@ -281,7 +281,7 @@ describe('posting an open task again with another reward', { timeout: 240000 }, 
     expect(JSON.parse(run.stdout)).toMatchObject({ refused: 'already-open' });
     expect(JSON.parse(run.stdout)).not.toHaveProperty('next');
     const text = cli('post', '--task', join(repo, 'TASK.md'), '--reward', '3', '--repo', repo);
-    expect(text.stderr.trimEnd()).toBe(`post refused (already-open): ${id} is already open for $1 with 2 solutions waiting; nothing was posted`);
+    expect(text.stderr.trimEnd()).toBe(`post refused (already-open): ${id} is already open for $1 with 2 solutions waiting; nothing was posted; the reward of an open bounty cannot change`);
     expect(writes(state)).toHaveLength(before);
   }, { reward: 1 }));
 
