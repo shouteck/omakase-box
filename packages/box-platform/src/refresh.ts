@@ -603,8 +603,9 @@ export async function refresh(env: Env): Promise<RefreshResult> {
     try {
       const { complete } = await search(env, github, now, !full, meta.get(ISSUES_SEARCHED_KEY), meta.get(CHANGED_KEY));
       searched = true;
-      await setMeta(db, ISSUES_SEARCHED_KEY, String(now));
-      if (full && complete) { completeAt = now; await db.batch([metaStatement(db, 'search_complete_at', String(now)), readLinesUnseen(db, now)]); }
+      const answered = metaStatement(db, ISSUES_SEARCHED_KEY, String(now));
+      if (full && complete) { completeAt = now; await db.batch([answered, metaStatement(db, 'search_complete_at', String(now)), readLinesUnseen(db, now)]); }
+      else await db.batch([answered]);
     } catch (error) {
       if (!(error instanceof GitHubUnavailable) || error.endsRun) throw error;
       failed = error;
