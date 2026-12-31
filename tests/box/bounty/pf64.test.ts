@@ -20,7 +20,7 @@ const BOARD = 'https://board.example';
 const ID = 'bt-0123456789ab';
 const PAGE = `${BOARD}/b/${ID}/`;
 const AUTOMATIC = 'Payment: $5 to @solver1, automatic.';
-const OWNER = `Payment: you owe @solver1 $5. Pay: ${PAGE}`;
+const OWNER = `Payment: $5 to @solver1. Pay: ${PAGE}`;
 const SEE = `Payment: $5 to @solver1. See ${PAGE}`;
 const PAID = 'Payment: $5 to @solver1, paid.';
 
@@ -92,7 +92,7 @@ describe('against a board', { timeout: 180000 }, () => {
     const states: [Record<string, unknown>, boolean, string[]][] = [
       [{ state: 'nothing-owed' }, true, [automatic]],
       [{ state: 'owed', owed: { to: 'solver1', amount: 5 } }, true, [automatic]],
-      [{ state: 'owed', owed: { to: 'solver1', amount: 5 } }, false, [`Payment: you owe @solver1 $5. Pay: ${page}`]],
+      [{ state: 'owed', owed: { to: 'solver1', amount: 5 } }, false, [`Payment: $5 to @solver1. Pay: ${page}`]],
       [{ state: 'recorded', owed: { to: 'solver1', amount: 5 }, recorded_paid: { source: 'paypal' }, charge: { state: 'paid' } }, true, ['Payment: $5 to @solver1, paid.']]
     ];
     for (const [payment, on, lines] of states) {
@@ -107,7 +107,7 @@ describe('against a board', { timeout: 180000 }, () => {
     const sha = pr('solver1');
     const page = `${board}/b/${id}/`;
     const automatic = 'Payment: $5 to @solver1, automatic.';
-    const owner = `Payment: you owe @solver1 $5. Pay: ${page}`;
+    const owner = `Payment: $5 to @solver1. Pay: ${page}`;
     const see = `Payment: $5 to @solver1. See ${page}`;
     const answer = (accepted: unknown, on: boolean, more: { listed?: boolean; read?: boolean; state?: string; to?: string } = {}) =>
       ({ bounty: { ...detail(on, { ...more, id }).bounty, ...(accepted === undefined ? {} : { accepted }) } });

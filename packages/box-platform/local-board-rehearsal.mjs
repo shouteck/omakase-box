@@ -173,7 +173,7 @@ assert(merged.solution_list.some(pr => pr.number === submitted.pullRequest.numbe
 assert.equal(merged.payment.state, 'owed');
 assert.equal(merged.payment.owed.to, 'solver');
 const solverStatus = await solve('status', id);
-assert.equal(solverStatus, `${id} accepted, @owner owes you $10`);
+assert.equal(solverStatus, `${id} accepted, you earned $10 from @owner`);
 assert.doesNotMatch(solverStatus, /file\(s\) changed/);
 
 // BT110: marking a bounty as paid is removed; the rehearsal stops at the owed state.

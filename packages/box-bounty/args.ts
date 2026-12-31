@@ -114,7 +114,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
   },
   accept: {
     label: 'omakase-box accept', usage: 'omakase-box accept <id> <n> <commit> [--repo <path>]',
-    blurb: 'accept a solution; this is final, and you then owe the reward; merging is separate',
+    blurb: 'accept a solution; this is final, and the solver has then earned the reward; merging is separate',
     example: 'omakase-box accept bt-a1b2c3d4e5f6 62 3f2a9c1',
     positionals: 3,
     values: { '--repo': REPO }

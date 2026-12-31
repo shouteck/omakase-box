@@ -48,7 +48,7 @@ describe('IL1: the issue text', () => {
   it('states no amount, and neither does the pull request', () => {
     expect(made('Fix it.').body.slice(0, made('Fix it.').body.indexOf('<!-- box-bounty-format'))).not.toMatch(/\$|reward\*\*|25/);
     const facts = { repository: 'owner/project', bountyBranch: `box-bounty/${ID}`, baseCommit: 'a'.repeat(40), reward: 45, paysOnMerge: true, owner: 'owner', open: true, title: 'T', issueNumber: 12, closesIssue: null };
-    expect(pullRequestText(ID, facts, 'sam', 'https://omakasebox.dev').body).toBe(`For the bounty in #12.\n\nIf this is accepted, @sam is owed the reward.\n\n[See the bounty on Omakase Box](https://omakasebox.dev/b/${ID}/)`);
+    expect(pullRequestText(ID, facts, 'sam', 'https://omakasebox.dev').body).toBe(`For the bounty in #12.\n\nIf this is accepted, @sam earns the reward.\n\n[See the bounty on Omakase Box](https://omakasebox.dev/b/${ID}/)`);
   });
 
   it('writes only "<!--" otherwise, so a task keeps its code and cannot hold our marks', () => {

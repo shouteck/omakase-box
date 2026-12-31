@@ -158,7 +158,7 @@ describe('the owner message', { timeout: 180000 }, () => {
     rewarded(scratch, board);
     const shown = detail(id, { state: 'owed', owed: { to: 'solver1', amount: 5 } });
     routes({ [`/bounties/${id}.json`]: { status: 200, body: { bounty: { ...shown.bounty, accepted: { pull_request: 1 } } } } });
-    expect(merged(repo, id, pr)).toContain(`Payment: you owe @solver1 $5. Pay: ${board}/b/${id}/`);
+    expect(merged(repo, id, pr)).toContain(`Payment: $5 to @solver1. Pay: ${board}/b/${id}/`);
     expect(requests().filter(request => request.method === 'GET').map(request => request.path)).toEqual([`/bounties/${id}.json`]);
   }, undefined, undefined, 5));
 
@@ -223,10 +223,10 @@ describe('status', { timeout: 180000 }, () => {
   }, undefined, undefined, 5));
 
   it.each([
-    ['owed', { state: 'owed', owed: { to: 'solver1', amount: 5, since: '2026-10-15T00:00:00Z' } }, 'Payment: you owe @solver1 $5. Pay: '],
+    ['owed', { state: 'owed', owed: { to: 'solver1', amount: 5, since: '2026-10-15T00:00:00Z' } }, 'Payment: $5 to @solver1. Pay: '],
     ['recorded paid', { state: 'recorded', owed: { to: 'solver1', amount: 5 }, recorded_paid: { by: 'owner', at: '2026-10-16T00:00:00Z' } }, null],
     ['confirmed received', { state: 'confirmed', owed: { to: 'solver1', amount: 5 }, recorded_paid: { by: 'owner', at: '2026-10-16T00:00:00Z' }, solver_says: { by: 'solver1', word: 'received', at: '2026-10-17T00:00:00Z' } }, null],
-    ['refunded, so owed again', { state: 'owed', refunded: true, owed: { to: 'solver1', amount: 5, since: '2026-10-15T00:00:00Z' }, charge: { state: 'refunded' } }, 'Payment: you owe @solver1 $5. Pay: ']
+    ['refunded, so owed again', { state: 'owed', refunded: true, owed: { to: 'solver1', amount: 5, since: '2026-10-15T00:00:00Z' }, charge: { state: 'refunded' } }, 'Payment: $5 to @solver1. Pay: ']
   ])('a merged bounty that reads %s', (_name, payment, expected) => fixture(({ repo, id, scratch, pr }) => {
     rewarded(scratch, board);
     merged(repo, id, pr);

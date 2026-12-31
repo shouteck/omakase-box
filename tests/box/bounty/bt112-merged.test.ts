@@ -70,6 +70,6 @@ describe('BT112: status of a merged solution', { timeout: 60000 }, () => {
     acceptBounty(repo, id, 1, sha);
     markMerged(g, 1, landOn(g, sha));
     closeBounty(repo, id);
-    expect(status(repo, id).stdout).toContain(`  Payment: you owe @solver $25. Pay: ${board}/b/${id}/\n`);
+    expect(status(repo, id).stdout).toContain(`  Payment: $25 to @solver. Pay: ${board}/b/${id}/\n`);
   }, undefined, undefined, 25));
 });

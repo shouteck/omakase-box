@@ -289,7 +289,7 @@ describe('the payment line for each ending (BT117)', { timeout: 120000 }, () => 
     });
   });
 
-  it('merged into the bounty branch and owed: "accepted, @owner owes you $45"', async () => {
+  it('merged into the bounty branch and owed: "accepted, you earned $45 from @owner"', async () => {
     const { id, base } = postedWorld();
     // The number of the pull request the solver opens is the first one after the issue, as in the stand-in.
     serve(id, await websiteAnswer(id, async (run: Run) => { await postedRow(run, id, base); }));
@@ -303,7 +303,7 @@ describe('the payment line for each ending (BT117)', { timeout: 120000 }, () => 
       submitTakenResult(id);
       git(bare, ['update-ref', `refs/heads/box-bounty/${id}`, `refs/heads/box-solve/${id}-solver`]);
       serve(id, ended);
-      expect(attemptStatus(id)).toBe(`${id} accepted, @owner owes you $45`);
+      expect(attemptStatus(id)).toBe(`${id} accepted, you earned $45 from @owner`);
     });
   });
 

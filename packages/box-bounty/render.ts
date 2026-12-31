@@ -201,7 +201,7 @@ Post a bounty
   edit <id> --task <file>      change the task of a bounty you posted
   status [<id>]                see your bounties and their solutions
   look <id> <n>                read a solution
-  accept <id> <n> <commit>     accept it; final, you then owe the reward
+  accept <id> <n> <commit>     accept it; final, the solver has then earned the reward
   close <id>                   ${CLOSE_WORDS}
 
 Solve a bounty

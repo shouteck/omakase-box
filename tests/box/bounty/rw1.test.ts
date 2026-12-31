@@ -109,7 +109,7 @@ describe.each([
         serve(id, answers[paid]);
         // Each command is a process of its own in real use: nothing the last one read is kept.
         metaSet(repo, `board_read:${id}`, null);
-        const line = paid === 'owed' ? `Payment: you owe @solver1 $45. Pay: ${board}/b/${id}/` : 'Payment: $45 to @solver1, paid.';
+        const line = paid === 'owed' ? `Payment: $45 to @solver1. Pay: ${board}/b/${id}/` : 'Payment: $45 to @solver1, paid.';
         expect(paymentLines(renderStatus(repo, { id })), paid).toEqual([line]);
         const entry = (statusDocument(repo, { id }, () => {}) as any).bounties[0];
         expect(entry.reward, paid).toBe(45);

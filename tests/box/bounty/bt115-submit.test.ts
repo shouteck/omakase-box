@@ -55,7 +55,7 @@ const forkRequests = (state: () => GhState) => state().calls.filter(call => call
 const fork = (scratch: string) => join(scratch, 'fork.git');
 const bodyOf = (board: string, id: string, login: string, reward = 45, issue = 1) => [
   `For the bounty in #${issue}.`,
-  ...(reward > 0 ? [`If this is accepted, @${login} is owed the reward.`] : []),
+  ...(reward > 0 ? [`If this is accepted, @${login} earns the reward.`] : []),
   `[See the bounty on Omakase Box](${board}/b/${id}/)`
 ].join('\n\n');
 

@@ -399,7 +399,7 @@ once: a page that shows this acceptance says who pays; one that shows none yet i
 or the owner; one that shows another solution, or cannot be read, gives the `See <page>` line.
 
 - `Payment: $N to @solver, automatic.`
-- `Payment: you owe @solver $N. Pay: <page>`
+- `Payment: $N to @solver. Pay: <page>`
 - `Payment: $N, you choose whom to pay: <page>`
 - `Payment: $N to @solver. See <page>` when the tool cannot tell
 - `Payment: $N to @solver, paid.` when it is paid

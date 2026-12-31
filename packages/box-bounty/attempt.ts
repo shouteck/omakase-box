@@ -166,7 +166,7 @@ export function pullRequestText(id: string, facts: Facts, login: string, board: 
   const issue = `#${String(facts.issueNumber)}`;
   // The website address comes from this computer's environment: only a plain origin is written. Anything else leaves the link out.
   const link = PLAIN_ORIGIN.test(board) ? [`[${BOUNTY_LINK_TEXT}](${board}/b/${id}/)`] : [];
-  const paragraphs = [`For the bounty in ${issue}.`, ...(facts.reward > 0 ? [`If this is accepted, @${login} is owed the reward.`] : []), ...link];
+  const paragraphs = [`For the bounty in ${issue}.`, ...(facts.reward > 0 ? [`If this is accepted, @${login} earns the reward.`] : []), ...link];
   return { title, body: paragraphs.join('\n\n') };
 }
 
@@ -302,11 +302,12 @@ function acceptedLine(id: string, view: BountyView | null, poster: string | null
       return `${id} marked as paid; confirm it: ${fact.page}`;
     case 'confirmed': return `${id} paid${amount === null ? '' : ` ${amount}`}; you said you received it`;
     case 'owed': {
-      const to = fact.to !== null && fact.to.toLowerCase() === solver?.toLowerCase() ? 'you' : solverPayee(fact.to);
-      const owed = `${id} accepted, ${who} owes ${to}${amount === null ? '' : ` ${amount}`}`;
+      const sum = amount ?? 'the reward';
+      const earned = fact.to !== null && fact.to.toLowerCase() === solver?.toLowerCase() ? `you earned ${sum}` : `${solverPayee(fact.to)} earned ${sum}`;
+      const owed = `${id} accepted, ${earned} from ${who}`;
       return `${owed}${notReady ? '; not set up to get paid: omakasebox.dev/me/#get-paid' : ''}`;
     }
-    case 'no-reward': return `${id} accepted; no reward, so nothing is owed`;
+    case 'no-reward': return `${id} accepted; no reward`;
     case 'nothing-owed': return `${id} accepted; the website has not read it yet`;
   }
 }

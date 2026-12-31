@@ -12,7 +12,7 @@ describe('BT57: a hostile board address never reaches GitHub as live text', () =
       const { body } = pullRequestText('bt-0123456789ab', FACTS, 'solver1', address);
       expect(body, JSON.stringify(address)).not.toContain('Omakase Box');
       expect(body, JSON.stringify(address)).not.toContain('Fixes #1');
-      expect(body, JSON.stringify(address)).toBe('For the bounty in #61.\n\nIf this is accepted, @solver1 is owed the reward.');
+      expect(body, JSON.stringify(address)).toBe('For the bounty in #61.\n\nIf this is accepted, @solver1 earns the reward.');
     }
     expect(pullRequestText('bt-0123456789ab', FACTS, 'solver1', 'https://board.example').body.split('\n').at(-1)).toBe('[See the bounty on Omakase Box](https://board.example/b/bt-0123456789ab/)');
     expect(pullRequestText('bt-0123456789ab', FACTS, 'solver1', 'https://board.example:8443').body).toContain('(https://board.example:8443/b/bt-0123456789ab/)');
