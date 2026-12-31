@@ -301,7 +301,6 @@
   "packages/box-platform/src/mcp.ts": "not pinned",
   "packages/box-platform/src/methods.ts": "not pinned",
   "packages/box-platform/src/openapi.ts": "not pinned",
-  "packages/box-platform/src/payment-comment.ts": "not pinned",
   "packages/box-platform/src/payments.ts": "not pinned",
   "packages/box-platform/src/picture.ts": "not pinned",
   "packages/box-platform/src/paypal-pay.ts": "not pinned",

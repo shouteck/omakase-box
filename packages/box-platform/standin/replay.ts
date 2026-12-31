@@ -26,14 +26,21 @@ export function replayReads(directory: string) {
     if (path === REPO) return ok({ full_name: 'owner/project', visibility: 'public', private: false, language: null, default_branch: 'main' });
     if (!path.startsWith(`${REPO}/`)) return undefined;
     const route = path.slice(REPO.length + 1);
+    // A comment's id is its place among all the comments, from 1: the one the gh stand-in answers when it takes it.
+    const comments = () => (state().comments ?? []).map((comment, index) => ({
+      id: index + 1, issue: comment.issue, body: comment.body, user: { login: comment.user?.login ?? 'owner', id: 1, type: 'User' }, author_association: 'OWNER', created_at: comment.created_at, updated_at: comment.created_at,
+      issue_url: `https://api.github.com${REPO}/issues/${comment.issue}`, html_url: `https://github.com/owner/project/issues/${comment.issue}#issuecomment-${index + 1}`,
+    }));
     const commentsOf = /^issues\/(\d+)\/comments$/.exec(route)?.[1];
     if (commentsOf !== undefined) {
       // BT108: the comments the gh stand-in recorded for this issue, as GitHub lists them (an unknown issue is a 404).
       if (!state().issues.some(entry => entry.number === Number(commentsOf))) return missing;
-      return ok((state().comments ?? []).filter(comment => comment.issue === Number(commentsOf)).map((comment, index) => ({
-        id: index + 1, body: comment.body, user: { login: comment.user?.login ?? 'owner', id: 1, type: 'User' }, author_association: 'OWNER', created_at: comment.created_at, updated_at: comment.created_at,
-        html_url: `https://github.com/owner/project/issues/${commentsOf}#issuecomment-${index + 1}`,
-      })));
+      return ok(comments().filter(comment => comment.issue === Number(commentsOf)));
+    }
+    const commentNumber = /^issues\/comments\/(\d+)$/.exec(route)?.[1];
+    if (commentNumber !== undefined) {
+      const found = comments().find(comment => comment.id === Number(commentNumber));
+      return found === undefined ? missing : ok(found);
     }
     const issueNumber = /^issues\/(\d+)$/.exec(route)?.[1];
     if (issueNumber !== undefined) {

@@ -235,15 +235,15 @@ describe('g. the website gives no usable answer', { timeout: 180000 }, () => {
     expect(lines.join('\n')).not.toMatch(DEAL);
   }));
 
-  it('404 is an answer: the issue\'s amount and the accept comment are still shown', () => accepted(({ repo, id }) => {
+  it('404 is an answer: status --json holds the issue\'s amount, and an accept comment alone is not an acceptance', () => accepted(({ repo, id }) => {
     setBoardAddress(board);
     const said = cli(repo, 'status', id);
-    expect(said).toContain('accepted: #');
-    expect(said).toContain('$45');
+    expect(said).not.toContain('accepted: #');
+    expect(said).toContain('not listed yet');
     expect(said).not.toContain(UNREACHABLE);
     const document = JSON.parse(cli(repo, 'status', '--json'));
     expect(document.board).toMatchObject({ answered: true });
-    expect(document.bounties[0]).toMatchObject({ stage: 'accepted', reward: 45 });
+    expect(document.bounties[0]).toMatchObject({ stage: 'posted', reward: 45, accepted: null });
   }));
 
   it('a solver reads one line of how the pull request stands, naming nobody', () => postedFixture(({ bare, id, state, update }) => {

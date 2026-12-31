@@ -8,7 +8,7 @@ import { CALLS, DETAIL_SCHEMA, FEED_SCHEMA, PRODUCT, type Schema } from '../../p
 import { assetsFrom } from '../../packages/box-platform/src/local.js';
 import { idOf, type StandinIssue, type StandinPull } from '../../packages/box-platform/standin/standin.js';
 import { ensureBuild, OUT } from './build.js';
-import { MINUTE, NOW, recordByHand, refreshUntilDone, rig, type Rig } from './support.js';
+import { byCommand, MINUTE, NOW, recordByHand, refreshUntilDone, rig, type Rig } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const REPOSITORY = 'example-org/ledger';
@@ -47,8 +47,8 @@ beforeAll(async () => {
   r.standin.issues.push(
     issue(ids.open, 1, []),
     issue(ids.waiting, 2, [pull(21)]),
-    issue(ids.accepted, 3, [pull(31)], { comments: [{ login: 'poster', association: 'OWNER', body: `omakase accept ${ids.accepted} #31 ${sha(31)}`, created_at: at(-5) }] }),
-    issue(ids.merged, 4, [landed(41)], { state: 'closed', closedAt: at(-10), comments: [{ login: 'poster', association: 'OWNER', body: `omakase accept ${ids.merged} #41 ${sha(41)}`, created_at: at(-5) }] }),
+    issue(ids.accepted, 3, [pull(31)], { comments: [byCommand({ login: 'poster', association: 'OWNER', body: `omakase accept ${ids.accepted} #31 ${sha(31)}`, created_at: at(-5) })] }),
+    issue(ids.merged, 4, [landed(41)], { state: 'closed', closedAt: at(-10), comments: [byCommand({ login: 'poster', association: 'OWNER', body: `omakase accept ${ids.merged} #41 ${sha(41)}`, created_at: at(-5) })] }),
     issue(ids.two, 5, [landed(51), landed(52)], { state: 'closed', closedAt: at(-10) }),
     issue(ids.pushed, 6, [landed(61, { pushed: true })], { state: 'closed', closedAt: at(-10) }),
     issue(ids.paid, 7, [landed(71)], { state: 'closed', closedAt: at(-10) }),

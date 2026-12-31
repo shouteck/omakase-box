@@ -1,6 +1,6 @@
 // Accepting (PF71): the poster's comment that picks one solution. Accepting is not merging, and it starts a payment.
-// payment-comment.ts reads the comments; what they and the pull requests add up to is decided by the module the tool uses
-// too (box-bounty/decisions.ts). The `acceptances` row holds that answer. Nothing here calls a payment provider.
+// accepted-call.ts reads the one comment it is told of; what that and the pull requests add up to is decided by the module
+// the tool uses too (box-bounty/decisions.ts). The `acceptances` row holds that answer. Nothing here calls a payment provider.
 import { BEFORE_SETUP, RAISED_KEY } from './automatic.js';
 import { answerOf, replacementOf, type Decision, type PullFacts } from '../../box-bounty/decisions.js';
 import { type Db, getMeta, SOLVER_SAID, type Statement } from './store.js';
@@ -15,17 +15,17 @@ const choiceFixed = (bounty: string): string => `(EXISTS (SELECT 1 FROM charges 
   OR EXISTS (SELECT 1 FROM paid_clicks WHERE bounty_id = ${bounty} AND ${SOLVER_SAID()}))`;
 
 /** The bounty's stored pull requests as facts: the board reads only those into the bounty's own branch. */
-const pullsOf = async (db: Db, id: string): Promise<PullFacts[]> => (await db.prepare('SELECT number, author, author_id FROM pull_requests WHERE bounty_id = ?').bind(id).all<{ number: number; author: string; author_id: number | null }>()).results
+export const pullsOf = async (db: Db, id: string): Promise<PullFacts[]> => (await db.prepare('SELECT number, author, author_id FROM pull_requests WHERE bounty_id = ?').bind(id).all<{ number: number; author: string; author_id: number | null }>()).results
   .map(row => ({ number: row.number, author: { login: row.author, id: row.author_id }, intoBranch: true }));
 
 /** A full refund's marker under `merge_payment_off/<id>`: `refunded/<payment>/<time of the refund>`. */
 interface Refund { readonly marker: string; readonly since: string }
 
 /**
- * Whether the bounty's comments are still to be read, and why. The record of an acceptance is final, so with a row they
- * are not; the one exception is a full refund of the recorded solution, until another has been accepted.
+ * Whether an accept comment can still decide anything, and why. The record of an acceptance is final, so with a row none
+ * can; the one exception is a full refund of the recorded solution, until another has been accepted.
  */
-export async function commentsDecide(db: Db, id: string): Promise<'no-record' | Refund | null> {
+export async function choiceOpen(db: Db, id: string): Promise<'no-record' | Refund | null> {
   const row = await db.prepare(`SELECT pull_number, accepted_at, ${choiceFixed('?1')} AS fixed FROM acceptances WHERE bounty_id = ?1`).bind(id).first<{ pull_number: number; accepted_at: string; fixed: number }>();
   if (row === null) return 'no-record';
   const marker = await getMeta(db, `merge_payment_off/${id}`);
@@ -35,7 +35,7 @@ export async function commentsDecide(db: Db, id: string): Promise<'no-record' | 
 }
 
 /**
- * An accept made before its poster last raised their maximum stays for the poster to pay, whenever the board reads it.
+ * An accept made before its poster last raised their maximum stays for the poster to pay, whenever the board is told of it.
  * `when`: holds only where the batch this is in records that accept. A marker already there stays as it is.
  */
 const offIfBeforeRaise = (db: Db, id: string, acceptedAt: string, when: string): Statement =>
@@ -43,7 +43,7 @@ const offIfBeforeRaise = (db: Db, id: string, acceptedAt: string, when: string):
     JOIN meta raised ON raised.key = '${RAISED_KEY}' || b.poster_id
     WHERE b.id = ?1 AND julianday(?2) < julianday(raised.value) AND ${when}`).bind(id, acceptedAt);
 
-/** Writes the first accept that stands, once; after a full refund, the accept that takes its place. */
+/** Writes the accept that stands, once; after a full refund, the accept that takes its place. */
 export async function writeChoice(db: Db, id: string, poster: { id: number | null; login: string }, decisions: readonly Decision[], refund: Refund | null, now: number): Promise<void> {
   const pulls = await pullsOf(db, id);
   if (refund !== null) {

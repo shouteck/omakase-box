@@ -5,7 +5,7 @@ import worker from '../../packages/box-platform/src/worker.js';
 import { applyEvent, automaticTo, decidePay, payeeFacts, settleCharges, setStripeReady } from '../../packages/box-platform/src/charge.js';
 import { applyPayPalEvent, settlePayPal } from '../../packages/box-platform/src/paypal-pay.js';
 import { payFromSavedCard } from '../../packages/box-platform/src/saved-card.js';
-import { accepting, refreshUntilDone, rig, MINUTE, NOW, type Rig, recordByHand } from './support.js';
+import { tellAccepts, accepting, refreshUntilDone, rig, MINUTE, NOW, type Rig, recordByHand } from './support.js';
 import { StripeStandin } from './stripe-standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
@@ -360,6 +360,7 @@ describe('PF52: approved listed pay on merge', () => {
     for (let tick = 0; tick < 120 && stripe.charged().length === 0; tick += 1) {
       r.clock.at += MINUTE;
       await worker.scheduled(undefined, r.env);
+      await tellAccepts(r.env, r.standin); // Told once the bounty is listed.
     }
     expect(stripe.charged()).toHaveLength(1); expect(await state()).toMatchObject({ state: 'paid' });
   });

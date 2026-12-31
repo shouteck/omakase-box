@@ -1,10 +1,11 @@
 // `accept` records the choice and leaves the issue, the branch and the pull requests alone; `close` ends the bounty: it
-// closes the issue, then `finishBranch` does what is due on the branch (AC1). Neither writes a comment other than the
-// accept comment, and neither rewrites the issue. Neither waits for a payment or changes what is owed.
-import { acceptanceFor, acceptedLines, checkAccept, recordAcceptance, setIssueState, standingAccept } from './accept.js';
+// closes the issue, then `finishBranch` does what is due on the branch (AC1). The one comment either writes is `accept`'s,
+// and neither rewrites the issue. Neither waits for a payment or changes what is owed. With a website set `close` goes by
+// its record of an acceptance and never makes one.
+import { acceptanceFor, acceptedLines, checkAccept, recordAcceptance, setIssueState, type Website } from './accept.js';
 import { checkSolutionTree } from './collect.js';
 import { BountyRefused } from './errors.js';
-import { rewardOf } from './board.js';
+import { boardAddress, boardUnreachable, rewardOf, websiteDown } from './board.js';
 import { api, apiOnce, invalid, isObject, recoverIssue, remoteBranchSha, remoteGit, signedAccount } from './gh.js';
 import { gitOutcome } from './git.js';
 import { mainBranch, notYours } from './github-bounty.js';
@@ -151,11 +152,13 @@ export function closeBounty(root: string, id: string): CloseResult {
   if (account !== publication.account) notYours(id, publication.issue?.number ?? 0, account);
   const { repository } = publication;
   const number = publication.issue!.number;
-  // A read that fails is no answer: it throws here, and nothing is written.
+  // A read that fails is no answer: it throws here, and nothing is written. The website's record says what is accepted,
+  // so without its answer nothing is written either.
+  if (websiteDown(id)) throw boardUnreachable();
   const accepted = acceptanceFor(root, record);
   if (accepted !== null) {
     const wasClosed = publication.issueState === 'closed';
-    const { website } = recordAcceptance(root, id, { repository, number, n: accepted.n, head: accepted.commit, standing: standingAccept(root, record) });
+    const website: Website = { recorded: boardAddress() === '' ? null : true };
     // The issue first, then the branch: a stop in between is finished by running `close` again.
     if (!wasClosed) setIssueState(root, repository, number, 'closed');
     const kept = finishBranch(root, record, accepted);

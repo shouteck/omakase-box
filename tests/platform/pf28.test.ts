@@ -42,14 +42,14 @@ describe('a minute\'s run at 6 reads', { timeout: 120000 }, () => {
   };
   /** Something done on the issue now, so GitHub moves its updated_at. */
   const touched = (n: number, over: Partial<StandinIssue>) => Object.assign(issue(n), over, { updatedAt: new Date(r.clock.at).toISOString() });
-  const accept = (n: number) => {
-    const at = new Date(r.clock.at).toISOString();
-    issue(n).comments!.push({ login: OWNER, association: 'OWNER', body: `omakase accept ${idOf(n)} #${100 + n} ${SHA}`, created_at: at, updated_at: at });
+  /** A further solution arrives, and GitHub moves the issue's updated_at. */
+  const answered = (n: number) => {
+    issue(n).pulls!.push({ number: 200 + n, author: 'example-wren', state: 'open', created_at: new Date(r.clock.at).toISOString() });
     touched(n, {});
   };
+  const holds = async (n: number) => await r.env.DB.prepare('SELECT 1 AS yes FROM pull_requests WHERE bounty_id = ? AND number = ?').bind(idOf(n), 200 + n).first() !== null;
   const merge = (pull: StandinPull) => Object.assign(pull, { state: 'closed', merged_at: new Date(r.clock.at).toISOString() });
   const row = (n: number) => r.env.DB.prepare('SELECT * FROM bounties WHERE id = ?').bind(idOf(n)).first<Record<string, unknown>>();
-  const accepted = async (n: number) => (await r.env.DB.prepare('SELECT pull_number FROM acceptances WHERE bounty_id = ?').bind(idOf(n)).first<{ pull_number: number }>())?.pull_number ?? null;
   const merged = async () => (await r.env.DB.prepare(`SELECT COUNT(*) AS n FROM pull_requests WHERE state = 'merged'`).first<{ n: number }>())!.n;
   const listed = async () => (await askJson(r, handle, '/api/board')).body.open_total as number;
 
@@ -61,11 +61,11 @@ describe('a minute\'s run at 6 reads', { timeout: 120000 }, () => {
     expect(await listed()).toBe(3);
   });
 
-  it('an accept comment, a close and a reopen are each seen by the next run', async () => {
+  it('a new solution, a close and a reopen are each seen by the next run', async () => {
     await held(bounty(1), bounty(2));
-    accept(1);
+    answered(1);
     await run();
-    expect(await accepted(1)).toBe(101);
+    expect(await holds(1)).toBe(true);
     touched(2, { state: 'closed', closedAt: new Date(r.clock.at).toISOString() });
     await run();
     expect(await row(2)).toMatchObject({ issue_state: 'closed' });
@@ -76,11 +76,11 @@ describe('a minute\'s run at 6 reads', { timeout: 120000 }, () => {
     expect(await row(2)).toMatchObject({ issue_state: 'open' });
   });
 
-  it('on a closed bounty, an accept comment is seen by the next run, not after its hour', async () => {
+  it('on a closed bounty, a new solution is seen by the next run, not after its hour', async () => {
     await held(bounty(1, { state: 'closed', closedAt: before(DAY / 2) }), bounty(2));
-    accept(1);
+    answered(1);
     await run();
-    expect(await accepted(1)).toBe(101);
+    expect(await holds(1)).toBe(true);
   });
 
   it('a merge, which leaves the issue as it was, is seen by the next run when two bounties are open', async () => {
@@ -138,12 +138,12 @@ describe('a minute\'s run at 6 reads', { timeout: 120000 }, () => {
     expect(await listed()).toBe(1);
   });
 
-  it.each([1, 2])('runs left %i read(s) lose nothing: a closed bounty\'s accept is recorded by the next full run', async reads => {
+  it.each([1, 2])('runs left %i read(s) lose nothing: a closed bounty\'s new solution is read by the next full run', async reads => {
     await held(bounty(1, { state: 'closed', closedAt: before(DAY / 2) }), bounty(2), bounty(3));
-    accept(1);
+    answered(1);
     for (let turn = 0; turn < 3; turn++) await run({ ...r.env, tickReads: reads });
     await run();
-    expect(await accepted(1)).toBe(101);
+    expect(await holds(1)).toBe(true);
   });
 
   const meta = async (key: string) => (await r.env.DB.prepare('SELECT value FROM meta WHERE key = ?').bind(key).first<{ value: string }>())?.value;
@@ -153,7 +153,7 @@ describe('a minute\'s run at 6 reads', { timeout: 120000 }, () => {
     await held(bounty(1), bounty(2));
     const stood = { read: await meta('read_at'), complete: await meta('search_complete_at'), changed: await meta('search_changed') };
     r.standin.searchStatus = 503;
-    accept(1);
+    answered(1);
     merge(issue(2).pulls![0]!);
     r.standin.issues.push(bounty(3, { createdAt: new Date(r.clock.at).toISOString() }));
     // Both bounties and the repository are due at the first turn, so that run runs out of reads.
@@ -161,15 +161,15 @@ describe('a minute\'s run at 6 reads', { timeout: 120000 }, () => {
     await r.env.DB.prepare('UPDATE repositories SET read_at = 0').run();
     const states = new Set<string>();
     for (let turn = 0; turn < 20; turn++) {
-      // One read fewer than a run has: with the repository read due, the others run out.
-      const outcome = await run({ ...live, tickReads: 5 });
+      // Two reads fewer than a run has: with the repository read due, the others run out.
+      const outcome = await run({ ...live, tickReads: 4 });
       states.add(outcome.state);
       // A run whose other reads ran out says so; either way the failure is what is recorded.
       if (outcome.state !== 'budget-spent') expect(outcome.reason).toBe('GitHub answered 503');
       expect(await meta('last_error')).toBe('GitHub answered 503');
     }
     expect([...states].sort()).toEqual(['budget-spent', 'github-unavailable']);
-    expect(await accepted(1)).toBe(101);
+    expect(await holds(1)).toBe(true);
     expect(await merged()).toBe(1);
     expect({ read: await meta('read_at'), complete: await meta('search_complete_at'), changed: await meta('search_changed') }).toEqual(stood);
     r.standin.searchStatus = null;

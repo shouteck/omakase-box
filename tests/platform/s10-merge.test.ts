@@ -7,7 +7,7 @@ import { decide, decidePay, payeeFacts, settleCharges, type ChargeFacts, type Ow
 import { loadPayments, paymentOf } from '../../packages/box-platform/src/payments.js';
 import { commitFor, type StandinIssue, type StandinPull } from '../../packages/box-platform/standin/standin.js';
 import { sideState } from '../../packages/box-platform/components/side-state.js';
-import { MINUTE, NOW, recordByHand, refreshUntilDone, rig, schemaAt, schemaFileAt, type Rig } from './support.js';
+import { byCommand, MINUTE, NOW, recordByHand, refreshUntilDone, rig, schemaAt, schemaFileAt, type Rig } from './support.js';
 import { StripeStandin } from './stripe-standin.js';
 
 const OWNER = { github_id: 8001, login: 'owner' };
@@ -139,7 +139,7 @@ describe('read from GitHub', () => {
 
   /** The poster's accept comment, written now: GitHub moves the issue's updated_at with it, and the search names the issue. */
   async function accept(issue: StandinIssue, number = 41) {
-    issue.comments = [{ ...acceptComment(number), created_at: new Date(r.clock.at).toISOString() }];
+    issue.comments = [byCommand({ ...acceptComment(number), created_at: new Date(r.clock.at).toISOString() })];
     await read(issue);
   }
 

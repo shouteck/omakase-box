@@ -15,6 +15,7 @@ import { fixture } from './github-fixture.js';
 const fixture5 = (run: Parameters<typeof fixture>[0]) => fixture(run, undefined, undefined, 5);
 import { git, runRoot } from './support.js';
 import { setBoardAddress } from './test-env.js';
+import { acceptRoutes, websiteHolds, websiteNames } from './website-record.js';
 
 const BOARD = 'https://board.example';
 const ID = 'bt-0123456789ab';
@@ -81,14 +82,16 @@ describe('against a board', { timeout: 180000 }, () => {
     setBoardAddress(board);
     const sha = pr('solver1');
     lookBounty(repo, id, 1);
-    routes({ [`/bounties/${id}.json`]: detail(true, { id, listed: true }) });
+    const held = websiteHolds(1, sha, 'solver1');
+    const named = websiteNames(repo, id);
+    routes(Object.fromEntries(Object.entries(acceptRoutes(id, { ...detail(true, { id, listed: true }).bounty, ...named }, held)).map(([path, route]) => [path, route.body])));
     git(repo, ['merge', '--no-ff', '-X', 'theirs', '-m', 'agent merged the solution', sha]);
     noticed.length = 0;
     const { lines: printed } = mergeAndAccept(repo, id, 1, { commit: sha });
     const page = `${board}/b/${id}/`;
     const automatic = 'Payment: $5 to @solver1, automatic.';
-    // The website answers without saying what is accepted, so accept says neither who pays.
-    expect(printed.filter(line => line.startsWith('Payment:'))).toEqual([`Payment: $5 to @solver1. See ${page}`]);
+    // The website's record of the accept and the rest of its answer are one read.
+    expect(printed.filter(line => line.startsWith('Payment:'))).toEqual([automatic]);
     const states: [Record<string, unknown>, boolean, string[]][] = [
       [{ state: 'nothing-owed' }, true, [automatic]],
       [{ state: 'owed', owed: { to: 'solver1', amount: 5 } }, true, [automatic]],
@@ -97,7 +100,7 @@ describe('against a board', { timeout: 180000 }, () => {
     ];
     for (const [payment, on, lines] of states) {
       const answer = detail(on, { id, listed: on, read: true }).bounty;
-      routes({ [`/bounties/${id}.json`]: { bounty: { ...answer, solutions: { total: 1 }, payment } } });
+      routes({ [`/bounties/${id}.json`]: { bounty: { ...answer, ...named, ...held, solutions: { total: 1 }, payment } } });
       metaSet(repo, `board_read:${id}`, null); // a kept answer is fresh for five minutes
       expect(renderStatus(repo, { id }).split('\n').filter(line => /^ *(?:payment:|board:|pay:)/i.test(line)).map(line => line.trim())).toEqual(lines);
     }
@@ -107,7 +110,6 @@ describe('against a board', { timeout: 180000 }, () => {
     const sha = pr('solver1');
     const page = `${board}/b/${id}/`;
     const automatic = 'Payment: $5 to @solver1, automatic.';
-    const owner = `Payment: $5 to @solver1. Pay: ${page}`;
     const see = `Payment: $5 to @solver1. See ${page}`;
     const answer = (accepted: unknown, on: boolean, more: { listed?: boolean; read?: boolean; state?: string; to?: string } = {}) =>
       ({ bounty: { ...detail(on, { ...more, id }).bounty, ...(accepted === undefined ? {} : { accepted }) } });
@@ -115,8 +117,11 @@ describe('against a board', { timeout: 180000 }, () => {
     setBoardAddress(board);
 
     // The real command once, then status: no `next:` to accept, in text or in --json; the payment line carries what is left.
-    website(answer(null, true, { listed: true }));
+    const named = websiteNames(repo, id);
+    const held = websiteHolds(1, sha, 'solver1');
+    routes(Object.fromEntries(Object.entries(acceptRoutes(id, { ...answer(undefined, true, { listed: true }).bounty, ...named }, held)).map(([path, route]) => [path, route.body])));
     expect(acceptBounty(repo, id, 1, sha).lines).toEqual(['Accepted: #1 by @solver1.', automatic]);
+    website({ bounty: { ...answer(undefined, true, { listed: true }).bounty, ...named, ...held } });
     const status = renderStatus(repo, { id });
     expect(status).toContain('accepted: #1 by @solver1');
     expect(status).not.toContain('next: omakase-box accept');
@@ -128,9 +133,9 @@ describe('against a board', { timeout: 180000 }, () => {
     const cases: [string, unknown, string][] = [
       ['shows this acceptance', answer({ pull_request: 1 }, true, { listed: true }), automatic],
       ['shows this acceptance, automatic on, solver not read', answer({ pull_request: 1 }, true), see],
-      ['not shown yet: automatic on, this solver among those paid', answer(null, true, { listed: true }), automatic],
-      ['not shown yet: automatic on, this solver read and not among them', answer(null, true, { read: true }), owner],
-      ['not shown yet: automatic off', answer(null, false), owner],
+      ['not shown yet: automatic on, this solver among those paid', answer(null, true, { listed: true }), see],
+      ['not shown yet: automatic on, this solver read and not among them', answer(null, true, { read: true }), see],
+      ['not shown yet: automatic off', answer(null, false), see],
       ['not shown yet: the pull request not read', answer(null, true), see],
       ['not shown yet: reads as paid', answer(null, false, { state: 'recorded', to: 'solver1' }), see],
       ['an old acceptance of another solver', answer({ pull_request: 2 }, true, { listed: true }), see],

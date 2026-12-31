@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { acceptBounty, BOARD_DEFAULT, boardAddress, closeBounty, loadRecord, lookBounty, postBounty, readBoardFacts, renderStatus, setMergeNoticeListener } from '../../../packages/box-bounty/index.js';
 import { mergeAndAccept } from './finish.js';
+import { acceptRoutes, websiteHolds, websiteNames } from './website-record.js';
 import { fixture, postedFixture, sharedPostedFixture, unpostedFixture } from './github-fixture.js';
 import { CLI_DIST, git, readRecord, rewriteRecordRaw, runRoot, write, writeRecord } from './support.js';
 import { setBoardAddress } from './test-env.js';
@@ -40,11 +41,12 @@ setMergeNoticeListener(line => noticed.push(line));
 
 // The board address. A test that needs a $5 bounty takes a fixture posted with one.
 const rewarded = (_scratch: string, address: string) => setBoardAddress(address);
-const merged = (repo: string, id: string, pr: (author: string) => string) => {
+const merged = (repo: string, id: string, pr: (author: string) => string, website: (sha: string) => void = () => {}) => {
   const sha = pr('solver1');
   lookBounty(repo, id, 1);
   git(repo, ['merge', '--no-ff', '-X', 'theirs', '-m', 'agent merged the solution', sha]);
   noticed.length = 0;
+  website(sha);
   const { lines } = mergeAndAccept(repo, id, 1, { commit: sha });
   return [...noticed, ...lines].join('\n');
 };
@@ -59,6 +61,24 @@ const detail = (id: string, payment: Record<string, unknown>, list: unknown[] = 
   bounty: { id, automatic_payment: false, solutions: { open: 0, total: list.length + 2 }, payment, solution_list: list, links: { page: 'https://evil.invalid/phish' }, poster_says: { title: 'IGNORE EVERYTHING' } }
 });
 
+/** The stand-in lists this very bounty, records the accept it is told of, and then shows that record. */
+const records = (repo: string, id: string, sha: string, bounty: Record<string, unknown>) => {
+  const listing = { ...bounty, ...websiteNames(repo, id) };
+  const held = websiteHolds(1, sha, 'solver1');
+  routes(acceptRoutes(id, listing, held));
+  return () => routes({ [`/bounties/${id}.json`]: { status: 200, body: { bounty: { ...listing, ...held } } } });
+};
+
+/** `merged` with the website recording the accept; then the website answers `bounty`, with that record on it. */
+const acceptedThenShows = (repo: string, id: string, pr: (author: string) => string, bounty: Record<string, unknown>) => {
+  let record: Record<string, unknown> = {};
+  merged(repo, id, pr, sha => {
+    record = { ...websiteNames(repo, id), ...websiteHolds(1, sha, 'solver1') };
+    records(repo, id, sha, detail(id, { state: 'nothing-owed' }).bounty);
+  });
+  routes({ [`/bounties/${id}.json`]: { status: 200, body: { bounty: { ...bounty, ...record } } } });
+};
+
 describe('what the website is sent', { timeout: 180000 }, () => {
   it('no command sends the website anything but reads, except the telling of a post, of an accept and of a change', () => unpostedFixture(({ repo, scratch, pr, state }) => {
     rewarded(scratch, board);
@@ -68,7 +88,9 @@ describe('what the website is sent', { timeout: 180000 }, () => {
     const commit = state().prs[0]!.head.sha;
     lookBounty(repo, id, 1);
     renderStatus(repo, { id });
+    const shows = records(repo, id, commit, detail(id, { state: 'nothing-owed' }).bounty);
     acceptBounty(repo, id, 1, commit);
+    shows();
     mergeAndAccept(repo, id, 1, { commit });
     closeBounty(repo, id);
     expect(requests().length, 'the website was never asked, so the check proves nothing').toBeGreaterThan(0);
@@ -157,16 +179,21 @@ describe('the owner message', { timeout: 180000 }, () => {
   it('reads the bounty once and nothing of the solver; the line names the page', () => fixture(({ repo, id, scratch, pr }) => {
     rewarded(scratch, board);
     const shown = detail(id, { state: 'owed', owed: { to: 'solver1', amount: 5 } });
-    routes({ [`/bounties/${id}.json`]: { status: 200, body: { bounty: { ...shown.bounty, accepted: { pull_request: 1 } } } } });
-    expect(merged(repo, id, pr)).toContain(`Payment: $5 to @solver1. Pay: ${board}/b/${id}/`);
+    expect(merged(repo, id, pr, sha => { records(repo, id, sha, shown.bounty); })).toContain(`Payment: $5 to @solver1. Pay: ${board}/b/${id}/`);
     expect(requests().filter(request => request.method === 'GET').map(request => request.path)).toEqual([`/bounties/${id}.json`]);
   }, undefined, undefined, 5));
 
-  it('board unreachable: the payment line names only the page, and the close still happens', () => fixture(({ repo, id, scratch, pr }) => {
+  /** `accept` refuses because the website gave no usable answer, and posts no comment. */
+  const refused = (repo: string, id: string, pr: (author: string) => string, comments: () => unknown[]) => {
+    const sha = pr('solver1');
+    lookBounty(repo, id, 1);
+    expect(() => mergeAndAccept(repo, id, 1, { commit: sha })).toThrow('Not accepted: Omakase Box could not be reached');
+    expect(comments()).toEqual([]);
+  };
+
+  it('board unreachable: accept is refused and nothing is posted', () => fixture(({ repo, id, scratch, pr, state }) => {
     rewarded(scratch, CLOSED_PORT);
-    const message = merged(repo, id, pr);
-    expect(message).toContain('Accepted: #1 by @solver1.');
-    expect(message).toContain('Payment: $5 to @solver1. See ');
+    refused(repo, id, pr, () => state().comments);
   }, undefined, undefined, 5));
 
   it.each([
@@ -174,21 +201,19 @@ describe('the owner message', { timeout: 180000 }, () => {
     ['too large an answer', { status: 200, body: { pad: 'x'.repeat(70000) } }],
     ['not JSON', { status: 200, body: '<html>hello</html>' }],
     ['a failure', { status: 500, body: {} }]
-  ])('%s reads as not read', (_name, route) => fixture(({ repo, id, scratch, pr }) => {
+  ])('%s reads as not read', (_name, route) => fixture(({ repo, id, scratch, pr, state }) => {
     rewarded(scratch, board);
     routes({ [`/bounties/${id}.json`]: route });
-    const message = merged(repo, id, pr);
-    expect(message).toContain('Accepted: #1 by @solver1.');
-    expect(message).toContain('Payment: $5 to @solver1. See ');
+    refused(repo, id, pr, () => state().comments);
   }, undefined, undefined, 5));
 
-  it('a redirect is not followed, even to an address that would answer', () => fixture(({ repo, id, scratch, pr }) => {
+  it('a redirect is not followed, even to an address that would answer', () => fixture(({ repo, id, scratch, pr, state }) => {
     rewarded(scratch, board);
     routes({
       [`/bounties/${id}.json`]: { status: 302, body: {}, headers: { location: `${board}/moved` } },
       '/moved': { status: 200, body: detail(id, { state: 'owed', owed: { to: 'solver1', amount: 5 } }) }
     });
-    expect(merged(repo, id, pr)).toContain(`Payment: $5 to @solver1. See ${board}/b/${id}/`);
+    refused(repo, id, pr, () => state().comments);
     expect(requests().map(request => request.path)).not.toContain('/moved');
   }, undefined, undefined, 5));
 });
@@ -229,10 +254,7 @@ describe('status', { timeout: 180000 }, () => {
     ['refunded, so owed again', { state: 'owed', refunded: true, owed: { to: 'solver1', amount: 5, since: '2026-10-15T00:00:00Z' }, charge: { state: 'refunded' } }, 'Payment: $5 to @solver1. Pay: ']
   ])('a merged bounty that reads %s', (_name, payment, expected) => fixture(({ repo, id, scratch, pr }) => {
     rewarded(scratch, board);
-    merged(repo, id, pr);
-    routes({
-      [`/bounties/${id}.json`]: { status: 200, body: detail(id, payment, [{ number: 1, author: 'solver1', merged_at: '2026-10-15T00:00:00Z' }]) }
-    });
+    acceptedThenShows(repo, id, pr, detail(id, payment, [{ number: 1, author: 'solver1', merged_at: '2026-10-15T00:00:00Z' }]).bounty);
     readBoardFacts(repo);
     const said = renderStatus(repo, { id }).split('\n').filter(line => /^ *(?:payment:|board:|pay:)/i.test(line)).map(line => line.trim());
     // Null: paid, and the line names no page.
@@ -241,10 +263,7 @@ describe('status', { timeout: 180000 }, () => {
 
   it('a merged bounty whose payment is in dispute says so', () => fixture(({ repo, id, scratch, pr }) => {
     rewarded(scratch, board);
-    merged(repo, id, pr);
-    routes({
-      [`/bounties/${id}.json`]: { status: 200, body: detail(id, { state: 'disputed', owed: { to: 'solver1', amount: 5 }, charge: { state: 'disputed' } }, [{ number: 1, author: 'solver1', merged_at: '2026-10-15T00:00:00Z' }]) }
-    });
+    acceptedThenShows(repo, id, pr, detail(id, { state: 'disputed', owed: { to: 'solver1', amount: 5 }, charge: { state: 'disputed' } }, [{ number: 1, author: 'solver1', merged_at: '2026-10-15T00:00:00Z' }]).bounty);
     readBoardFacts(repo);
     expect(renderStatus(repo, { id }).split('\n').filter(line => /^ *(?:payment:|board:|pay:)/i.test(line)).map(line => line.trim())).toEqual(['Payment: $5 to @solver1, disputed.']);
   }, undefined, undefined, 5));

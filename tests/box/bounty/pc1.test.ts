@@ -2,6 +2,7 @@
 // `accept` leaves the branch alone and `close` removes it only when nothing on it would be lost. Real local Git, the
 // stand-in GitHub and the stand-in board.
 import { setBoardAddress } from './test-env.js';
+import { acceptRoutes, websiteHolds } from './website-record.js';
 import childProcess, { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
@@ -30,10 +31,11 @@ beforeAll(async () => {
 afterAll(() => { server.kill(); });
 
 /** The board lists the bounty, naming no commit. */
-function listed(g: GithubFixture): void {
+function listed(g: GithubFixture, record?: Record<string, unknown>): void {
   const bounty = { id: g.id, poster_says: { title: 'Fix the parser' }, state: 'open', reward: { amount: 45 }, automatic_payment: true, poster: 'owner', repository: { name: 'owner/project' },
     links: { issue: 'https://github.com/owner/project/issues/1' }, issue_number: 1, answer: { branch: `box-bounty/${g.id}` } };
-  writeFileSync(join(folder, 'routes.json'), JSON.stringify({ [`/bounties/${g.id}.json`]: { status: 200, body: { bounty } } }));
+  // With `record`, the website also records the accept it is told of.
+  writeFileSync(join(folder, 'routes.json'), JSON.stringify(record === undefined ? { [`/bounties/${g.id}.json`]: { status: 200, body: { bounty } } } : acceptRoutes(g.id, bounty, record)));
   setBoardAddress(board);
 }
 
@@ -202,11 +204,15 @@ describe('accept leaves the branch alone, close finishes', { timeout: 120000 }, 
     pullRef(g, taken.workspace, sent.pullRequest);
     const head = git(taken.workspace, ['rev-parse', 'HEAD']);
     g.update({ account: 'owner' });
+    const held = websiteHolds(sent.pullRequest, head, 'solver');
+    listed(g, held);
     acceptBounty(g.repo, g.id, sent.pullRequest, head);
+    // From here the website shows its record on the bounty.
+    listed(g, held);
+    writeFileSync(join(folder, 'routes.json'), JSON.stringify({ [`/bounties/${g.id}.json`]: JSON.parse(readFileSync(join(folder, 'routes.json'), 'utf8'))[`/api/bounties/${g.id}/accepted`] }));
     closeBounty(g.repo, g.id);
     closePull(g, sent.pullRequest);
     g.update({ account: 'solver' });
-    // The board here has not recorded the accept: GitHub's comment says it.
     expect(attemptStatus(g.id)).toContain(`${g.id} accepted`);
     rmSync(taken.workspace, { recursive: true, force: true });
     expect(submittedStatus(g.id)).toContain(`${g.id} accepted`);

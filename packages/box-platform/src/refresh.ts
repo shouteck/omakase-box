@@ -4,7 +4,6 @@
 import { RepositoryUnanswered } from './github.js';
 import { BOUNTY_LINK_TEXT, type FormatRead, MINIMUM_REWARD_USD, readFormat } from '../../box-bounty/format.js';
 import { markedTask, titleId, titleIn, visibleText } from '../../box-bounty/task-text.js';
-import { readPaymentComments } from './payment-comment.js';
 import { BudgetSpent, type Env, GitHub, GitHubUnavailable, isPublicRepository } from './github.js';
 import { defaultMaximum } from './automatic.js';
 import { aboveMaximumKey, claimedBefore, claimText, type Db, getMeta, getMetas, log, logStatements, metaStatement, promiseKey, purgeRepository, removeBounty, runAll, setMeta, type Statement, isGone, isOwed, OWED } from './store.js';
@@ -643,7 +642,6 @@ export async function refresh(env: Env): Promise<RefreshResult> {
       try {
         if (row.seen_at < completeAt && (row.issue_state === 'open' || await isOwed(db, row.id)) && !await readIssueAgain(env, github, row.id, row.repository, row.issue_number, now)) continue;
         await readPullRequests(env, github, row.id, row.repository);
-        await readPaymentComments(env, github, row.id, row.repository, row.issue_number);
         await db.batch([db.prepare('UPDATE bounties SET details_read_at = ? WHERE id = ?').bind(now, row.id), ...readAgain(db, row.id, now, now)]);
       } catch (error) {
         // A bounty the budget stopped before its first read keeps its place.

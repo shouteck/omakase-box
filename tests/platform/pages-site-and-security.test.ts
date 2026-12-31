@@ -13,7 +13,7 @@ import { STRIPE_COUNTRIES } from '../../packages/box-platform/src/stripe-countri
 import { FIXED_HEADERS, inlineScriptHashes, NOT_A_PAGE_POLICY, pagePolicy } from '../../packages/box-platform/src/security-headers.js';
 import { seed120, seedStates, STATE_IDS } from '../../packages/box-platform/standin/standin.js';
 import { CLI, journeyWorld, wordsOf } from './commands.js';
-import { MINUTE, NOW, SCHEMA } from './support.js';
+import { tellAccepts, MINUTE, NOW, SCHEMA } from './support.js';
 import { BOUNTY_COMMANDS, SETUP_USAGE } from '../../packages/box-bounty/index.js';
 import { pageEvidence } from './page-evidence.js';
 const evidence = pageEvidence();
@@ -70,6 +70,8 @@ describe('the pages', () => {
       if ((await board.refresh()).state === 'done') break;
       await board.env.DB.prepare(`DELETE FROM meta WHERE key LIKE 'budget_%'`).run();
     }
+    // The sample's accepted solutions: the board is told of each accept comment, as `accept` tells it.
+    await tellAccepts(board.env, board.standin);
     browser = await evidence.launch(chromium);
     mkdirSync(SHOTS, { recursive: true });
   }, 300000);

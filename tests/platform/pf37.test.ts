@@ -46,13 +46,13 @@ describe('PF37: the database records which migrations ran', () => {
     live.exec(read('migrations/pf37.sql'));
     live.exec(read('migrations/pf37.sql'));
     // A file newer than PF37 records itself, as migrate.mjs would run it next.
-    for (const name of files().filter(name => name > 'pf37.sql')) live.exec(read(`migrations/${name}`));
+    for (const name of files().filter(name => name > 'pf37.sql' || !name.startsWith('pf'))) live.exec(read(`migrations/${name}`));
     expect(recorded(live)).toEqual(files());
     const fresh = new DatabaseSync(':memory:');
     fresh.exec(read('schema.sql'));
     expect(shape(live)).toEqual(shape(fresh));
     // The dates the older files are given are this wave's, and the record says so.
-    const older = live.prepare("SELECT note FROM migrations WHERE name < 'pf37.sql'").all() as { note: string }[];
+    const older = live.prepare("SELECT note FROM migrations WHERE name < 'pf37.sql' AND name LIKE 'pf%'").all() as { note: string }[];
     expect(older.every(row => row.note.includes('real date unknown'))).toBe(true);
     live.close();
     fresh.close();
@@ -127,11 +127,11 @@ describe('RF1: migrate.mjs says which files run before the deploy and which afte
   const holding = (missing: readonly string[]) => [{ results: files().filter(name => !missing.includes(name)).map(name => ({ name })), success: true }];
   const command = (name: string) => `  node node_modules/wrangler/bin/wrangler.js d1 execute open-bounty-board --remote --file migrations/${name}`;
   const group = (when: 'Before' | 'After', names: readonly string[]) => [`${when} the deploy, in this order (${names.length}):`, ...names.map(command)];
-  const AFTER = ['pf75.sql', 'pf76.sql', 'pf77.sql', 'pf79.sql'];
+  const AFTER = ['al1.sql', 'pf75.sql', 'pf76.sql', 'pf77.sql', 'pf79.sql'];
 
   it('a board with no record yet: the same two groups', () => {
     const lines = printed({ error: { text: 'no such table: migrations' } });
-    const newer = files().filter(name => name > 'pf37.sql');
+    const newer = files().filter(name => name > 'pf37.sql' || !name.startsWith('pf'));
     expect(lines.slice(1)).toEqual(['From packages/box-platform:', ...group('Before', ['pf37.sql', ...newer.filter(name => !AFTER.includes(name))]), ...group('After', ['pf74.sql', ...AFTER])]);
   });
 

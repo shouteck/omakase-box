@@ -12,7 +12,7 @@ import { fillToDo, PASS_KEY } from '../../packages/box-platform/src/to-do.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
-import { MINUTE, NOW, refreshUntilDone, rig, schemaFileAt, type Rig } from './support.js';
+import { byCommand, MINUTE, NOW, refreshUntilDone, rig, schemaFileAt, tellAccepts, type Rig } from './support.js';
 
 type Comment = NonNullable<StandinIssue['comments']>[number];
 type Who = { id: number; login: string };
@@ -83,7 +83,7 @@ async function read(after = 20 * MINUTE): Promise<void> { r.clock.at += after; a
 function accept(n: number, id = 500 + n): number {
   const issue = issueOf(n);
   const now = new Date(r.clock.at).toISOString();
-  issue.comments!.push({ id, login: issue.poster, association: 'OWNER', body: `omakase accept ${idOf(n)} #${100 + n} ${sha(100 + n)}`, created_at: now, updated_at: now } as Comment);
+  issue.comments!.push(byCommand({ id, login: issue.poster, association: 'OWNER', body: `omakase accept ${idOf(n)} #${100 + n} ${sha(100 + n)}`, created_at: now, updated_at: now } as Comment));
   return id;
 }
 /** Merged on GitHub and, unless `accepted` is false, accepted by the poster at the same moment. */
@@ -390,10 +390,10 @@ describe('TD1 rules 2 to 5: a payment due after an accept starts at once', () =>
   // @guards BD4
   it('an acceptance is never saved without its line', async () => {
     await ready();
-    accept(1);
+    const comment = accept(1);
     await exec(`CREATE TRIGGER no_line BEFORE INSERT ON to_do WHEN NEW.what = 'pay' BEGIN SELECT RAISE(ABORT, 'no line'); END`);
     r.clock.at += 20 * MINUTE;
-    await expect(refresh(env)).rejects.toThrow('no line');
+    await expect(tell(1, comment)).rejects.toThrow('no line');
     expect(await accepted(1)).toBe(false);
     await exec('DROP TRIGGER no_line');
     await read();

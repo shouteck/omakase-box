@@ -184,7 +184,7 @@ describe('rate limits', () => {
   it('gives a token its larger budget, under the Workers subrequest limit', async () => {
     const tokened = await rig('not-a-real-token');
     tokened.standin.repositories.set('example-tidepool/ledger', { language: 'Go', visibility: 'public' });
-    for (let i = 0; i < 40; i++) tokened.standin.issues.push(issue({ id: `bt-${String(i).padStart(12, '0')}`, number: i + 1 }));
+    for (let i = 0; i < 60; i++) tokened.standin.issues.push(issue({ id: `bt-${String(i).padStart(12, '0')}`, number: i + 1 }));
     expect((await refresh(tokened.env)).requests).toBe(LIMITS.token.tick);
     expect(LIMITS.token.tick).toBeLessThanOrEqual(50);
     await tokened.close();

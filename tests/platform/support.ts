@@ -3,10 +3,12 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CALLS_KEY } from '../../packages/box-platform/src/accepted-call.js';
+import { handle } from '../../packages/box-platform/src/api.js';
 import type { Env } from '../../packages/box-platform/src/github.js';
 import { localDb } from '../../packages/box-platform/src/local-db.js';
 import { refresh } from '../../packages/box-platform/src/refresh.js';
-import { Standin, type StandinIssue } from '../../packages/box-platform/standin/standin.js';
+import { STATE_IDS, Standin, type StandinIssue } from '../../packages/box-platform/standin/standin.js';
 
 export const SCHEMA = fileURLToPath(new URL('../../packages/box-platform/schema.sql', import.meta.url));
 export const NOW = Date.parse('2026-10-31T12:00:00.000Z');
@@ -42,6 +44,39 @@ export async function rig(token?: string, schema = SCHEMA): Promise<Rig> {
   };
 }
 
+/** Accept comments the `accept` command posted and the website has not yet answered as recorded. One written by hand is
+    never among them. */
+const untold = new WeakSet<object>();
+const seeded = new WeakSet<object>();
+export const byCommand = <T extends object>(comment: T): T => { untold.add(comment); return comment; };
+let nextCommentId = 900000;
+
+/**
+ * The rest of `accept`: the website is told of each such comment. No payment starts in these calls, so a test's own payment
+ * steps take it. The calls' rate limit is cleared, as a test's clock stands still between them.
+ */
+export async function tellAccepts(env: Env, standin: Standin): Promise<void> {
+  // The stand-in's own seeded states hold accept comments too: each is one `accept` posted.
+  for (const issue of standin.issues) {
+    if (issue.id !== STATE_IDS.merged && issue.id !== STATE_IDS.owed) continue;
+    for (const comment of issue.comments ?? []) {
+      if (!seeded.has(comment) && comment.body.startsWith('omakase accept')) { seeded.add(comment); byCommand(comment); }
+    }
+  }
+  const { STRIPE_SECRET_KEY: _key, defer: _defer, ...noPayment } = env;
+  for (const issue of standin.issues) {
+    for (const comment of issue.comments ?? []) {
+      if (!untold.has(comment)) continue;
+      comment.id ??= nextCommentId++;
+      await env.DB.prepare('DELETE FROM meta WHERE key = ?').bind(CALLS_KEY).run();
+      const response = await handle(new Request(`https://board.test/api/bounties/${issue.id}/accepted`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ comment: comment.id }) }),
+        { ...noPayment, GITHUB_TOKEN: env.GITHUB_TOKEN ?? 'standin-token' });
+      await env.DB.prepare('DELETE FROM meta WHERE key = ?').bind(CALLS_KEY).run();
+      if (response.status === 200) untold.delete(comment);
+    }
+  }
+}
+
 /**
  * Refreshes until every bounty's details have been read in full once. While
  * some step was never started the clock moves a tick each time, as the cron
@@ -49,6 +84,13 @@ export async function rig(token?: string, schema = SCHEMA): Promise<Rig> {
  * finished do not, with the hour's budget given back, until a run is done.
  */
 export async function refreshUntilDone(r: Rig): Promise<number> {
+  await tellAccepts(r.env, r.standin);
+  const ticks = await readUntilDone(r);
+  // A bounty listed by these runs is there to be told of now.
+  await tellAccepts(r.env, r.standin);
+  return ticks;
+}
+async function readUntilDone(r: Rig): Promise<number> {
   for (let ticks = 1; ticks < 500; ticks++) {
     const { state } = await refresh(r.env);
     if (state === 'done') return ticks;
@@ -77,6 +119,6 @@ export function accepting<T extends StandinIssue>(issue: T): T {
   const merged = (issue.pulls ?? []).filter(pull => pull.merged_at !== undefined && pull.pushed !== true && pull.author !== issue.poster);
   if (merged.length !== 1 || (issue.comments ?? []).some(comment => comment.body.startsWith('omakase accept'))) return issue;
   const { number, merged_at: at } = merged[0]!;
-  (issue.comments ??= []).push({ login: issue.poster, association: 'OWNER', body: `omakase accept ${issue.id} #${number} ${'a'.repeat(40)}`, created_at: at!, updated_at: at! });
+  (issue.comments ??= []).push(byCommand({ login: issue.poster, association: 'OWNER', body: `omakase accept ${issue.id} #${number} ${'a'.repeat(40)}`, created_at: at!, updated_at: at! }));
   return issue;
 }

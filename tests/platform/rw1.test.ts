@@ -17,7 +17,7 @@ import { setBoardAddress } from '../box/bounty/test-env.js';
 import { runRoot } from '../box/bounty/support.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
-import { MINUTE, NOW, refreshUntilDone, rig, type Rig } from './support.js';
+import { byCommand, MINUTE, NOW, refreshUntilDone, rig, type Rig } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const REPO = 'example-org/ledger';
@@ -69,7 +69,7 @@ async function settle(): Promise<void> { for (let turn = 0; turn < 3; turn++) { 
 /** The owner accepts, the issue is edited before or after, or an old mark sits in the database; the board has read it all. */
 async function accepted(when: 'before' | 'after' | 'mark', edited: number): Promise<void> {
   const accept = async () => {
-    issue.comments = [{ login: OWNER.login, association: 'OWNER', body: `omakase accept ${ID} #7 ${'a'.repeat(40)}`, created_at: new Date(r.clock.at).toISOString() }];
+    issue.comments = [byCommand({ login: OWNER.login, association: 'OWNER', body: `omakase accept ${ID} #7 ${'a'.repeat(40)}`, created_at: new Date(r.clock.at).toISOString() })];
     await read();
   };
   const edit = async () => { issue.amount = edited; issue.updatedAt = new Date(r.clock.at + 19 * MINUTE).toISOString(); await read(); };

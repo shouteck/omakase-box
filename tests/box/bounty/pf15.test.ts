@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closeBounty, loadRecord, postBounty, readBoardFacts, renderHelp, renderStatus, lookBounty } from '../../../packages/box-bounty/index.js';
 import { mergeAndAccept } from './finish.js';
+import { acceptRoutes, websiteHolds, websiteNames } from './website-record.js';
 import { readFormat } from '../../../packages/box-bounty/format.js';
 import { unpostedFixture } from './github-fixture.js';
 import { CLI_DIST, git, runRoot } from './support.js';
@@ -41,7 +42,7 @@ describe('against a board', { timeout: 180000 }, () => {
     if (result.outcome !== 'posted') throw new Error(result.outcome);
     return result.record.id;
   };
-  const detail = (id: string, payment: Record<string, unknown>) => ({ bounty: { id, solutions: { open: 0, total: 1 }, payment, solution_list: [{ number: 1, author: 'solver1', merged_at: '2026-10-15T00:00:00Z' }] } });
+  const detail = (id: string, payment: Record<string, unknown>, more: Record<string, unknown> = {}) => ({ bounty: { id, solutions: { open: 0, total: 1 }, payment, solution_list: [{ number: 1, author: 'solver1', merged_at: '2026-10-15T00:00:00Z' }], ...more } });
 
   it('a new issue says: sign in at the board and set up how you get paid; its block has no pay-to', () => unpostedFixture(({ repo, scratch }) => {
     rewarded(scratch, board);
@@ -68,8 +69,11 @@ describe('against a board', { timeout: 180000 }, () => {
     const sha = pr('solver1', {}, `box-bounty/${id}`, `box-bounty/${id}`);
     lookBounty(repo, id, 1);
     git(repo, ['merge', '--no-ff', '-X', 'theirs', '-m', 'agent merged the solution', sha]);
+    const named = websiteNames(repo, id);
+    const held = websiteHolds(1, sha, 'solver1');
+    routes(acceptRoutes(id, { ...detail(id, { state: 'nothing-owed' }).bounty, ...named }, held));
     mergeAndAccept(repo, id, 1, { commit: sha });
-    routes({ [`/bounties/${id}.json`]: { status: 200, body: detail(id, { state: 'recorded', owed: { to: 'solver1', amount: 5 }, recorded_paid: { by: 'PayPal', at: '2026-10-16T00:00:00Z', source: 'paypal' }, charge: { state: 'paid', whose_word: 'the board\'s, from PayPal\'s answer' } }) } });
+    routes({ [`/bounties/${id}.json`]: { status: 200, body: detail(id, { state: 'recorded', owed: { to: 'solver1', amount: 5 }, recorded_paid: { by: 'PayPal', at: '2026-10-16T00:00:00Z', source: 'paypal' }, charge: { state: 'paid', whose_word: 'the board\'s, from PayPal\'s answer' } }, { ...named, ...held }) } });
     readBoardFacts(repo);
     const status = renderStatus(repo, { id });
     expect(status).toContain('accepted: #1 by @solver1');
@@ -83,9 +87,13 @@ describe('against a board', { timeout: 180000 }, () => {
     const sha = pr('solver1', {}, `box-bounty/${id}`, `box-bounty/${id}`);
     lookBounty(repo, id, 1);
     git(repo, ['merge', '--no-ff', '-X', 'theirs', '-m', 'agent merged the solution', sha]);
+    const named = websiteNames(repo, id);
+    const held = websiteHolds(1, sha, 'solver1');
+    routes(acceptRoutes(id, { ...detail(id, { state: 'nothing-owed' }).bounty, ...named }, held));
     mergeAndAccept(repo, id, 1, { commit: sha });
+    routes({ [`/bounties/${id}.json`]: { status: 200, body: detail(id, { state: 'owed', owed: { to: 'solver1', amount: 5 } }, { ...named, ...held }) } });
     closeBounty(repo, id);
-    routes({ [`/bounties/${id}.json`]: { status: 200, body: detail(id, { state: 'owed', owed: { to: 'solver1', amount: 5, since: '2026-10-15T00:00:00Z' } }) } });
+    routes({ [`/bounties/${id}.json`]: { status: 200, body: detail(id, { state: 'owed', owed: { to: 'solver1', amount: 5, since: '2026-10-15T00:00:00Z' } }, { ...named, ...held }) } });
     readBoardFacts(repo);
     // BT118: a closed bounty has no file, so the overview carries the debt itself.
     expect(renderStatus(repo)).toContain(`${id} Payment: $5 to @solver1. See ${board}/b/${id}/`);

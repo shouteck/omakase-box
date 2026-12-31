@@ -1,12 +1,13 @@
 // Accepting (PF71), on the real routes, the real comment reader and the real settle, against the Stripe stand-in.
 // The owner accepts one solution by comment; accepting starts the payment. Merging counts as accepting. One reward per bounty.
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
 import { settleCharges, recordRefund } from '../../packages/box-platform/src/charge.js';
 import { refresh } from '../../packages/box-platform/src/refresh.js';
 import { removeBounty } from '../../packages/box-platform/src/store.js';
 import { type StandinIssue, type StandinPull } from '../../packages/box-platform/standin/standin.js';
-import { MINUTE, NOW, recordByHand, rig, type Rig, refreshUntilDone } from './support.js';
+import { byCommand, MINUTE, NOW, recordByHand, rig, type Rig, refreshUntilDone, tellAccepts } from './support.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
 
@@ -74,7 +75,10 @@ const say = (body: string, minute: number, login = OWNER, edited = false): Comme
   board().comments!.push(comment);
   return comment;
 };
-const accept = (number: number, sha: string, minute: number, login = OWNER) => say(`omakase accept ${ID} #${number} ${sha}`, minute, login);
+/** The comment alone, as one written by hand. */
+const written = (number: number, sha: string, minute: number, login = OWNER) => say(`omakase accept ${ID} #${number} ${sha}`, minute, login);
+/** `accept`: the comment, of which the website is told at the next turn of the board. */
+const accept = (number: number, sha: string, minute: number, login = OWNER) => byCommand(written(number, sha, minute, login));
 const remove = (comment: Comment) => { board().comments = board().comments!.filter(one => one !== comment); };
 const charged = () => s.charged(accountId);
 const acceptance = async () => await env.DB.prepare('SELECT pull_number FROM acceptances WHERE bounty_id = ?').bind(ID).first<{ pull_number: number }>() ?? null;
@@ -188,15 +192,6 @@ describe('PF71: accepting starts a payment', () => {
     await look(); await look();
     expect(charged()).toHaveLength(0);
     expect(await acceptance()).toBeNull();
-  });
-
-  it('an edited comment is said on the page\'s answer, and only then', async () => {
-    const page = async () => (await (await handle(new Request(`${ORIGIN}/api/b/${ID}`), env)).json() as any).bounty;
-    await open([pull(7, SHA_A)]);
-    expect(await page()).not.toHaveProperty('accept_comment_edited');
-    say(`omakase accept ${ID} #7 ${SHA_A}`, 3, OWNER, true);
-    await look();
-    expect((await page()).accept_comment_edited).toBe(true);
   });
 
   it('an accept dated before automatic payment was on: nobody is named, and nothing is charged', async () => {
@@ -343,7 +338,7 @@ describe('PF71: accepting starts a payment', () => {
     expect(r.standin.requests.filter(path => path.endsWith('/commits'))).toEqual([]);
   });
 
-  it('reading the same comments twice changes nothing', async () => {
+  it('later turns of the board change nothing', async () => {
     await open([pull(7, SHA_A)]);
     accept(7, SHA_A, 3);
     await look(); await look(); await look();
@@ -358,7 +353,7 @@ const closeUnmerged = (number: number, issueToo: boolean): void => {
   if (issueToo) { board().state = 'closed'; board().closedAt = at(9); }
 };
 /** One turn of the board: the details, and with them the comments, are read again. */
-const nextRun = async (): Promise<void> => { r.clock.at += MINUTE; await refresh(env); };
+const nextRun = async (): Promise<void> => { r.clock.at += MINUTE; await tellAccepts(env, r.standin); await refresh(env); };
 const refreshNow = async (): Promise<void> => { r.clock.at += 16 * MINUTE; await refreshUntilDone(r); };
 
 describe('PF71: an accepted solution closed without merging stays owed', () => {
@@ -427,8 +422,8 @@ describe('PF71: an accepted solution closed without merging stays owed', () => {
 const autoOff = () => env.DB.prepare('UPDATE automatic_payment SET on_at = NULL, maximum = NULL WHERE github_id = ?').bind(OWNER_ID).run();
 const pullOf = (number: number): StandinPull => board().pulls!.find(entry => entry.number === number)!;
 
-describe('PF71: the choice is derived from all the comments at every turn', () => {
-  it('accept A, delete it, accept B, B closed unmerged: scanned again, B is still owed', async () => {
+describe('PF71: the record holds through later turns', () => {
+  it('accept A, deleted before the website is told, accept B, B closed unmerged: B is owed', async () => {
     await open([pull(7, SHA_A), pull(8, SHA_B)]);
     await autoOff();
     remove(accept(7, SHA_A, 3)); accept(8, SHA_B, 5);
@@ -438,7 +433,7 @@ describe('PF71: the choice is derived from all the comments at every turn', () =
     expect(await acceptance()).toEqual({ pull_number: 8 });
   });
 
-  it('the accepted commit is gone from its pull request: scanned again, it is still owed', async () => {
+  it('the accepted commit is gone from its pull request: it is still owed', async () => {
     await open([pull(7, SHA_A)]);
     await autoOff();
     accept(7, SHA_A, 3);
@@ -448,7 +443,7 @@ describe('PF71: the choice is derived from all the comments at every turn', () =
     expect(await acceptance()).toEqual({ pull_number: 7 });
   });
 
-  it('an accept read before its pull request was stands at a later turn', async () => {
+  it('an accept told before its pull request was there is recorded when told again', async () => {
     await open([pull(7, SHA_A)]);
     await autoOff();
     accept(8, SHA_B, 3);
@@ -486,7 +481,7 @@ describe('PF71: the choice is derived from all the comments at every turn', () =
     expect(await acceptance()).toEqual({ pull_number: 7 });
   });
 
-  it('the run a minute after an accept comment records it, and it is charged once', async () => {
+  it('told of an accept, the run a minute later charges it once', async () => {
     await open([pull(7, SHA_A)]);
     accept(7, SHA_A, 3);
     await nextRun();
@@ -507,11 +502,8 @@ describe('PF71: the choice is derived from all the comments at every turn', () =
 
 });
 
-/** Comments by an account that is not the poster: never kept, however many. */
+/** Comments by an account that is not the poster. */
 const chatter = (count: number) => { for (let n = 0; n < count; n++) say(`me too ${n}`, 2, OTHER); };
-/** One turn of the board at the live Worker's cap of reads (worker.ts), as when the list is longer than a run. */
-const shortRun = async (reads = 6): Promise<void> => { r.clock.at += 16 * MINUTE; await refresh({ ...env, GITHUB_TOKEN: 'standin-token', tickReads: reads }); };
-const scan = async () => (await env.DB.prepare('SELECT value FROM meta WHERE key = ?').bind(`decision_scan/${ID}`).first<{ value: string }>())?.value;
 /** GitHub answering `status` for the requests `matches` picks. */
 function failing(matches: (url: URL) => boolean, status = 404): void {
   const nativeFetch = globalThis.fetch;
@@ -521,44 +513,21 @@ function failing(matches: (url: URL) => boolean, status = 404): void {
   });
 }
 
-describe('FX3: the website\'s reading of a list, and its record', () => {
+describe('AL1: the one comment the website is told of, and its record', () => {
   afterEach(() => vi.restoreAllMocks());
   const shown = async () => (await (await handle(new Request(`${ORIGIN}/api/b/${ID}`), env)).json() as any).bounty;
   const owed = async () => (await (await handle(new Request(`${ORIGIN}/bounties/${ID}.json`), env)).json() as any).bounty.payment;
   const commentRequests = () => r.standin.requests.filter(path => path.includes('/comments')).length;
-  const untilRead = async () => { for (let turn = 0; turn < 12; turn++) { await shortRun(); if (await scan() === undefined) return; } };
 
-  it('more than 100 comments, over several runs: only the poster\'s accepts are held, and the record is written at the end', async () => {
+  it('an accept comment written by hand: no run records it, however many turns, and no comment is asked for', async () => {
     await open([pull(7, SHA_A)]);
-    await autoOff();
-    accept(7, SHA_A, 3);
-    chatter(450);
-    await shortRun();
-    expect(JSON.parse((await scan())!).found).toMatchObject([{ number: 7 }]);
+    written(7, SHA_A, 3);
+    const before = commentRequests();
+    await refreshNow(); await nextRun(); await refreshNow(); await settleCharges(env);
     expect(await acceptance()).toBeNull();
-    await untilRead();
-    expect(await acceptance()).toEqual({ pull_number: 7 });
-  });
-
-  it('a stranger posting hundreds of comments never grows what is held', async () => {
-    await open([pull(7, SHA_A)]);
-    chatter(600);
-    await shortRun();
-    expect(JSON.parse((await scan())!).found).toEqual([]);
-    expect((await scan())!.length).toBeLessThan(200);
-  });
-
-  it('a list that fails halfway records nothing until it is read to its end', async () => {
-    await open([pull(7, SHA_A)]);
-    await autoOff();
-    accept(7, SHA_A, 3);
-    chatter(150);
-    failing(url => url.pathname.endsWith('/comments') && url.searchParams.get('page') === '2');
-    await refreshNow();
-    expect(await acceptance()).toBeNull();
-    vi.restoreAllMocks();
-    await refreshNow();
-    expect(await acceptance()).toEqual({ pull_number: 7 });
+    expect(charged()).toHaveLength(0);
+    expect((await shown()).accepted).toBeNull();
+    expect(commentRequests()).toBe(before);
   });
 
   it.each(['edited', 'deleted', 'gone with every other comment'])('an accept recorded and then %s: still accepted and owed, and no comment is asked for again', async change => {
@@ -574,7 +543,6 @@ describe('FX3: the website\'s reading of a list, and its record', () => {
     await refreshNow(); await settleCharges(env); await refreshNow();
     expect(await acceptance()).toEqual({ pull_number: 7 });
     expect(await owed()).toMatchObject({ state: 'owed', owed: { to: SOLVER, amount: 45 } });
-    expect(await shown()).not.toHaveProperty('accept_comment_edited');
     expect(commentRequests()).toBe(before);
   });
 
@@ -602,15 +570,7 @@ describe('FX3: the website\'s reading of a list, and its record', () => {
     expect(charged()).toHaveLength(0);
   });
 
-  it('a list not read to its end before a charge for a merged solution: nothing is charged', async () => {
-    await open([pull(7, SHA_A)]);
-    await mergeOn(7, 4);
-    failing(url => url.pathname.endsWith('/comments'));
-    await settleCharges(env);
-    expect(charged()).toHaveLength(0);
-  });
-
-  it.each(['charging', 'owner-paying', 'owner-must-authenticate', 'paid', 'disputed'])('an accept read while the charge is %s and nothing is recorded: nothing is written', async state => {
+  it.each(['charging', 'owner-paying', 'owner-must-authenticate', 'paid', 'disputed'])('an accept told while the charge is %s and nothing is recorded: nothing is written', async state => {
     await open([pull(7, SHA_A)]);
     await autoOff();
     await env.DB.prepare(`INSERT INTO charges (bounty_id, state, pull_number, solver, account_id, amount, at) VALUES (?, ?, 7, ?, ?, 45, ?)`).bind(ID, state, SOLVER, accountId, r.clock.at).run();
@@ -663,7 +623,7 @@ describe('FX3: the website\'s reading of a list, and its record', () => {
   it('refunded and the recorded solution merged: it stays', async () => {
     await paid();
     await mergeOn(7, 11);
-    accept(8, SHA_B, 12);
+    written(8, SHA_B, 12);
     await refreshNow();
     expect(await acceptance()).toEqual({ pull_number: 7 });
   });
@@ -678,10 +638,11 @@ describe('FX3: the website\'s reading of a list, and its record', () => {
   it('refunded, and the solver says they were paid: nothing is replaced until that is withdrawn', async () => {
     await paid();
     await recordByHand(env.DB, ID, SOLVER, at(11));
-    accept(8, SHA_B, 12);
+    const said = accept(8, SHA_B, 12);
     await refreshNow();
     expect(await acceptance()).toEqual({ pull_number: 7 });
     expect((await post(`/api/b/${ID}/receipt`, await signIn(SOLVER_ID, SOLVER), { says: null })).status).toBe(200);
+    byCommand(said); // `accept` run again.
     r.clock.at += 61 * MINUTE; await refreshUntilDone(r);
     expect(await acceptance()).toEqual({ pull_number: 8 });
   });
@@ -697,7 +658,7 @@ describe('FX3: the website\'s reading of a list, and its record', () => {
 
   it('told of an accept: recorded before the call ends, the payment started, and the comment deleted right after changes nothing', async () => {
     await open([pull(7, SHA_A)]);
-    const comment = accept(7, SHA_A, 3);
+    const comment = written(7, SHA_A, 3);
     const answer = await tell(posted(comment));
     expect([answer.status, answer.body.bounty.accepted.pull_request]).toEqual([200, 7]);
     expect(await charges()).toBe(1); // With nothing to defer to, the call itself waits for the payment.
@@ -710,25 +671,81 @@ describe('FX3: the website\'s reading of a list, and its record', () => {
     expect(reads()).toBe(before);
   });
 
-  it('GitHub not answering: 202, and the next run records it, the issue closed or not', async () => {
+  it('GitHub not answering: 202, nothing is left for a run to finish, and the same call records it later', async () => {
     await open([pull(7, SHA_A)]);
-    const comment = posted(accept(7, SHA_A, 3));
+    const comment = posted(written(7, SHA_A, 3));
     board().state = 'closed'; board().closedAt = at(3);
     failing(() => true, 500);
+    const due = async () => await env.DB.prepare(`SELECT b.details_read_at, t.due_at FROM bounties b JOIN to_do t ON t.bounty_id = b.id AND t.what = 'read' WHERE b.id = ?`).bind(ID).first();
+    const before = await due();
     const answer = await tell(comment);
     expect([answer.status, answer.body.bounty.accepted]).toEqual([202, null]);
+    expect(await due()).toEqual(before);
     vi.restoreAllMocks();
-    await nextRun();
+    await nextRun(); await refreshNow();
+    expect(await acceptance()).toBeNull();
+    expect((await tell(comment)).status).toBe(200);
     expect(await acceptance()).toEqual({ pull_number: 7 });
   });
 
-  it('a comment list longer than a page: 202, and the runs finish it', async () => {
+  it('hundreds of other comments on the issue: the list is not asked for, the one named is read', async () => {
     await open([pull(7, SHA_A)]);
-    chatter(150);
-    expect((await tell(posted(accept(7, SHA_A, 3)))).status).toBe(202);
+    chatter(450);
+    const id = posted(written(7, SHA_A, 3));
+    const before = r.standin.requests.length;
+    expect((await tell(id)).status).toBe(200);
+    expect(r.standin.requests.slice(before).filter(path => path.includes('/comments'))).toEqual([`/repos/${REPOSITORY}/issues/comments/501`]);
+  });
+
+  it.each([['a pull request the bounty does not have', 99], ['the poster\'s own pull request', 8]])('an accept naming %s: 409, nothing recorded', async (_name, number) => {
+    await open([pull(7, SHA_A), pull(8, SHA_B, { author: OWNER })]);
+    const answer = await tell(posted(written(number, SHA_B, 3)));
+    expect([answer.status, answer.body.error]).toEqual([409, 'That accept names no solution of this bounty. Nothing changed.']);
     expect(await acceptance()).toBeNull();
-    await untilRead();
-    expect(await acceptance()).toEqual({ pull_number: 7 });
+  });
+
+  it('two calls for two different solutions: the one told first stays', async () => {
+    await open([pull(7, SHA_A), pull(8, SHA_B)]);
+    const first = posted(written(8, SHA_B, 4));
+    const second = posted(written(7, SHA_A, 3), 502);
+    expect((await tell(first)).body.bounty.accepted.pull_request).toBe(8);
+    r.clock.at += 6000;
+    const later = await tell(second);
+    expect([later.status, later.body.bounty.accepted.pull_request]).toEqual([200, 8]);
+    expect(await acceptance()).toEqual({ pull_number: 8 });
+    expect(charged()).toHaveLength(1);
+  });
+
+  it('al1.sql deletes the rows of the two keys no code reads, and nothing else', async () => {
+    const held = async () => (await env.DB.prepare(`SELECT key FROM meta WHERE key LIKE '%/bt-x' ORDER BY key`).all<{ key: string }>()).results.map(row => row.key);
+    for (const key of ['decision_scan/bt-x', 'edited_comment/accept/bt-x', 'merge_payment_off/bt-x']) await env.DB.prepare('INSERT INTO meta (key, value) VALUES (?, ?)').bind(key, '1').run();
+    const file = readFileSync(new URL('../../packages/box-platform/migrations/al1.sql', import.meta.url), 'utf8');
+    for (const sql of file.replace(/^--.*$/gm, '').split(/;\s*$/m).filter(sql => sql.trim())) await env.DB.prepare(sql).run();
+    expect(await held()).toEqual(['merge_payment_off/bt-x']);
+  });
+
+  it('the same call twice at the same moment: one record, one charge', async () => {
+    await open([pull(7, SHA_A)]);
+    const id = posted(written(7, SHA_A, 3));
+    const answers = await Promise.all([tell(id), tell(id)]);
+    expect(answers.map(answer => answer.status)).toContain(200);
+    await look();
+    expect((await env.DB.prepare('SELECT pull_number FROM acceptances').all()).results).toEqual([{ pull_number: 7 }]);
+    expect(charged()).toHaveLength(1);
+  });
+
+  it('after a full refund: the refunded solution\'s own comment does not record it again, another solution takes its place', async () => {
+    await paid();
+    r.clock.at += 6000;
+    const again = posted(written(7, SHA_A, 3));
+    expect((await tell(again)).status).toBe(200);
+    expect(await env.DB.prepare('SELECT accepted_at FROM acceptances').first()).toEqual({ accepted_at: at(3) });
+    r.clock.at += 6000;
+    expect((await tell(posted(written(8, SHA_B, 12), 502))).body.bounty.accepted.pull_request).toBe(8);
+    r.clock.at += 6000;
+    expect((await tell(again)).body.bounty.accepted.pull_request).toBe(8);
+    await look();
+    expect(charged()).toHaveLength(1);
   });
 
   it.each(['a stranger', 'edited', 'on another issue', 'of another bounty', 'not there'])('a comment that is %s: 409, nothing recorded, one GitHub request', async which => {
@@ -742,17 +759,10 @@ describe('FX3: the website\'s reading of a list, and its record', () => {
     expect(await acceptance()).toBeNull();
   });
 
-  it('an earlier accept of another solution, not read yet: the earlier one is recorded', async () => {
-    await open([pull(7, SHA_A), pull(8, SHA_B)]);
-    accept(7, SHA_A, 3);
-    const answer = await tell(posted(accept(8, SHA_B, 4)));
-    expect([answer.status, answer.body.bounty.accepted.pull_request]).toEqual([200, 7]);
-  });
-
-  it('another solution merged earlier, not read yet: the accept stands, as by the module', async () => {
+  it('another solution merged earlier: the accept stands, as by the module', async () => {
     await open([pull(7, SHA_A), pull(8, SHA_B)]);
     Object.assign(pullOf(7), merge(pullOf(7), 3));
-    const answer = await tell(posted(accept(8, SHA_B, 5)));
+    const answer = await tell(posted(written(8, SHA_B, 5)));
     expect([answer.status, answer.body.bounty.accepted.pull_request]).toEqual([200, 8]);
     expect(await acceptance()).toEqual({ pull_number: 8 });
   });
@@ -760,13 +770,13 @@ describe('FX3: the website\'s reading of a list, and its record', () => {
   it('a pull request the website had not seen is read by the call', async () => {
     await open([pull(7, SHA_A)]);
     board().pulls!.push(pull(8, SHA_B));
-    const answer = await tell(posted(accept(8, SHA_B, 3)));
+    const answer = await tell(posted(written(8, SHA_B, 3)));
     expect([answer.status, answer.body.bounty.accepted.pull_request]).toEqual([200, 8]);
   });
 
-  it('the call and the run at the same moment: one record', async () => {
+  it('the call beside a run: one record', async () => {
     await open([pull(7, SHA_A)]);
-    const comment = posted(accept(7, SHA_A, 3));
+    const comment = posted(written(7, SHA_A, 3));
     r.clock.at += 16 * MINUTE;
     await Promise.all([tell(comment), refresh(env)]);
     expect((await env.DB.prepare('SELECT pull_number FROM acceptances').all()).results).toEqual([{ pull_number: 7 }]);
@@ -774,7 +784,7 @@ describe('FX3: the website\'s reading of a list, and its record', () => {
 
   it('one reading of a bounty in 5 seconds, and 20 readings a minute for the whole site: over that 202 with no GitHub request', async () => {
     await open([pull(7, SHA_A)]);
-    const comment = posted(accept(7, SHA_A, 3, OTHER));
+    const comment = posted(written(7, SHA_A, 3, OTHER));
     expect((await tell(comment)).status).toBe(409);
     let before = reads();
     expect((await tell(comment)).status).toBe(202);
@@ -792,7 +802,7 @@ describe('FX3: the website\'s reading of a list, and its record', () => {
 
   it('above the owner\'s maximum, and an unknown bounty: 404 as the read-one call says it, nothing read or stored', async () => {
     await open([pull(7, SHA_A)], 10);
-    const comment = posted(accept(7, SHA_A, 3));
+    const comment = posted(written(7, SHA_A, 3));
     const before = reads();
     for (const id of [ID, 'bt-0000000000ff']) {
       const answer = await tell(comment, id);
@@ -804,69 +814,24 @@ describe('FX3: the website\'s reading of a list, and its record', () => {
     expect(await acceptance()).toBeNull();
   });
 
-  /** GitHub's comment list without this comment, which a read by its id already answers. */
-  function notListedYet(id: number): void {
-    const native = globalThis.fetch;
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-      const answer = await native(input, init);
-      if (!String(input).includes('/comments?')) return answer;
-      return new Response(JSON.stringify((await answer.json() as { id: number }[]).filter(one => one.id !== id)), { status: 200 });
-    });
-  }
-
-  it('refunded, and the list does not show the new comment: the call records the new solution', async () => {
-    await paid();
-    const id = posted(accept(8, SHA_B, 12));
-    notListedYet(id);
-    const answer = await tell(id);
-    expect([answer.status, answer.body.bounty.accepted.pull_request]).toEqual([200, 8]);
-  });
-
-  it('the list does not show a first accept: the call records it', async () => {
-    await open([pull(7, SHA_A)]);
-    const id = posted(accept(7, SHA_A, 3));
-    notListedYet(id);
-    const answer = await tell(id);
-    expect([answer.status, answer.body.bounty.accepted.pull_request]).toEqual([200, 7]);
-  });
-
-  it('the list does not show the comment and an earlier accept stands in it: the earlier one is recorded', async () => {
-    await open([pull(7, SHA_A), pull(8, SHA_B)]);
-    accept(7, SHA_A, 3);
-    const id = posted(accept(8, SHA_B, 4));
-    notListedYet(id);
-    await tell(id);
-    expect(await acceptance()).toEqual({ pull_number: 7 });
-  });
-
-  it('another solution already recorded and not refunded stays, whatever the list shows', async () => {
+  it('another solution already recorded and not refunded stays', async () => {
     await open([pull(7, SHA_A), pull(8, SHA_B)]);
     accept(7, SHA_A, 3);
     await refreshNow();
-    const id = posted(accept(8, SHA_B, 4));
-    notListedYet(id);
-    const answer = await tell(id);
+    const answer = await tell(posted(written(8, SHA_B, 4)));
     expect([answer.status, answer.body.bounty.accepted.pull_request]).toEqual([200, 7]);
   });
 
-  it('a list not read to its end: the comment read by its id records nothing', async () => {
+  it('one call: one acceptance, naming the comment it was told of', async () => {
     await open([pull(7, SHA_A)]);
-    const id = posted(accept(7, SHA_A, 3));
-    failing(url => url.pathname.endsWith('/comments'), 500);
-    expect((await tell(id)).status).toBe(202);
-    expect(await acceptance()).toBeNull();
-  });
-
-  it('the comment in the list too: one acceptance', async () => {
-    await open([pull(7, SHA_A)]);
-    const comment = accept(7, SHA_A, 3);
+    const comment = written(7, SHA_A, 3);
     expect((await tell(posted(comment))).status).toBe(200);
     expect((await env.DB.prepare('SELECT pull_number, comment_id FROM acceptances').all()).results).toEqual([{ pull_number: 7, comment_id: 501 }]);
   });
 
   it('refunded: another accepted after the refund takes its place through the call', async () => {
     await paid();
-    const answer = await tell(posted(accept(8, SHA_B, 12)));
+    const answer = await tell(posted(written(8, SHA_B, 12)));
     expect([answer.status, answer.body.bounty.accepted.pull_request]).toEqual([200, 8]);
     expect(charged()).toHaveLength(1);
   });

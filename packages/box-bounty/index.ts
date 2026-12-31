@@ -37,7 +37,7 @@ export const editBounty = command((root: string, id: string, taskPath: string) =
 export { editLine } from './edit.js';
 export type { EditResult } from './edit.js';
 export const acceptBounty = command(holding(acceptBountyCommand));
-export { mergeMeaningLine, standingAccept } from './accept.js';
+export { mergeMeaningLine } from './accept.js';
 export const renderStatus = command(renderStatusCommand);
 export const lookBounty = command(lookBountyCommand);
 // `take` reads who is signed in, so it too forgets what an earlier command of the process read.

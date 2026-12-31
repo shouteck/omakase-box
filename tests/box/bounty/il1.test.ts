@@ -15,6 +15,7 @@ import { mergeByHand } from './finish.js';
 import { fixture, headOfPull, refused, unpostedFixture, type GhState, type GithubFixture } from './github-fixture.js';
 import { CLI_DIST, runRoot, write } from './support.js';
 import { setBoardAddress } from './test-env.js';
+import { acceptRoutes, websiteHolds } from './website-record.js';
 
 const ID = 'bt-3f9a1c07d2e4';
 const format: BountyFormat = { schemaVersion: 4, kind: 'box-bounty', id: ID, repository: 'owner/project', branch: `box-bounty/${ID}`, workCommit: 'a'.repeat(40), createdAt: '2026-12-30T10:00:00.000Z', reward: { amount: 25, currency: 'USD' } };
@@ -190,8 +191,9 @@ describe('IL1: the issue\'s whole text replaced', { timeout: 180000 }, () => {
   });
   afterAll(() => { server.kill(); });
   const replace = (context: GithubFixture): void => change(context, () => ({ body: 'My own words now.' }));
-  const lists = (context: GithubFixture): void => writeFileSync(join(folder, 'routes.json'), JSON.stringify({ [`/bounties/${context.id}.json`]: { status: 200, body: { bounty: {
-    id: context.id, repository: { name: 'owner/project' }, reward: { amount: 1 }, links: { issue: issueOf(context).html_url }, solutions: { open: 1, total: 1 }, solution_list: [] } } } }));
+  const listing = (context: GithubFixture) => ({
+    id: context.id, repository: { name: 'owner/project' }, reward: { amount: 1 }, links: { issue: issueOf(context).html_url }, solutions: { open: 1, total: 1 }, solution_list: [] });
+  const serve = (routes: unknown): void => writeFileSync(join(folder, 'routes.json'), JSON.stringify(routes));
   const solved = (context: GithubFixture): string => {
     context.pr('solver');
     const commit = headOfPull(context, 1)!;
@@ -220,9 +222,11 @@ describe('IL1: the issue\'s whole text replaced', { timeout: 180000 }, () => {
     closeStores();
     refused(() => acceptBounty(context.repo, context.id, 1, commit), 'github-bounty-mismatch');
     setBoardAddress(board);
-    lists(context);
+    const held = websiteHolds(1, commit, 'solver');
+    serve(acceptRoutes(context.id, listing(context), held));
     closeStores();
     expect(acceptBounty(context.repo, context.id, 1, commit).lines[0]).toBe('Accepted: #1 by @solver.');
+    serve({ [`/bounties/${context.id}.json`]: { status: 200, body: { bounty: { ...listing(context), ...held } } } });
     closeStores();
     expect(closeBounty(context.repo, context.id).outcome).toBe('accepted');
   }));

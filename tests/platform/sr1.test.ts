@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
 import { refresh } from '../../packages/box-platform/src/refresh.js';
 import type { StandinIssue, StandinPull } from '../../packages/box-platform/standin/standin.js';
-import { MINUTE, NOW, recordByHand, refreshUntilDone, rig, type Rig } from './support.js';
+import { byCommand, MINUTE, NOW, recordByHand, refreshUntilDone, rig, type Rig } from './support.js';
 
 const A = 'bt-aaaaaaaaaaaa';
 const B = 'bt-bbbbbbbbbbbb';
@@ -169,7 +169,7 @@ describe('the pace', () => {
       const { results } = await r.env.DB.prepare('SELECT id FROM bounties WHERE details_read_at > ?').bind(from).all<{ id: string }>();
       for (const row of results) read.add(row.id);
     }
-    expect(runs).toBe(15);
+    expect(runs).toBe(8);
     // A run with no bounty due: the two searches.
     await r.env.DB.prepare("UPDATE to_do SET due_at = ? WHERE what = 'read'").bind(r.clock.at + DAY).run();
     await r.env.DB.prepare('UPDATE repositories SET read_at = ?').bind(r.clock.at).run();
@@ -177,13 +177,15 @@ describe('the pace', () => {
   });
 });
 
-describe('an accept comment posted while the website was down', () => {
-  it.each([3, 9, 12, 14, 20])('is recorded by the first run, %s minutes later, the regular read not due', async minutes => {
+describe('an accept comment the website was never told of', () => {
+  it.each([3, 20])('is recorded by no run, %s minutes later, though the issue changed', async minutes => {
     await listed(issue({ pulls: [solution(45)] }));
     await r.env.DB.prepare("UPDATE to_do SET due_at = ? WHERE what = 'read'").bind(NOW + DAY).run();
     r.standin.issues[0]!.comments = [acceptOf(A, 45, NOW + 10000)];
     await tick(minutes);
-    expect(await rows('acceptances')).toEqual([expect.objectContaining({ pull_number: 45 })]);
+    for (let run = 0; run < 3; run++) await tick(61);
+    expect(await rows('acceptances')).toEqual([]);
+    expect(r.standin.requests.filter(path => path.includes('/comments'))).toEqual([]);
   });
 });
 
@@ -235,7 +237,7 @@ describe('POST /api/bounties/<id>/changed', () => {
     at.pulls!.push(solution(45));
     await told();
     expect(await held()).toEqual([expect.objectContaining({ number: 45, state: 'open' })]);
-    expect(asked(`/repos/${REPOSITORY}/issues/44/comments`)).toBe(1); // the listing's own read, none since
+    expect(asked(`/repos/${REPOSITORY}/issues/44/comments`)).toBe(0); // No list of comments is read.
   });
 
   it('after 10 readings in a minute answers 202 and makes the read due, asking GitHub nothing', async () => {
@@ -279,7 +281,7 @@ describe('POST /api/bounties/<id>/changed', () => {
   });
 
   it('an accepted and a paid bounty keep their deal', async () => {
-    await listed(issue({ pulls: [solution(45)], comments: [acceptOf(A, 45, NOW - MINUTE)] }), issue({ id: B, number: 46, pulls: [solution(47)] }));
+    await listed(issue({ pulls: [solution(45)], comments: [byCommand(acceptOf(A, 45, NOW - MINUTE))] }), issue({ id: B, number: 46, pulls: [solution(47)] }));
     await recordByHand(r.env.DB, B, 'example-fern', iso(NOW));
     const deal = async () => [await rows('acceptances'), await rows('charges'), await rows('paid_clicks'), await r.env.DB.prepare('SELECT id, amount FROM bounties ORDER BY id').all()];
     const before = await deal();

@@ -2,6 +2,7 @@
 // bounty's own pull request, a service that cannot be reached, and a repeated post. Against the stand-in GitHub and website;
 // setup installs into a real global prefix in a scratch folder.
 import { setBoardAddress } from './test-env.js';
+import { websiteHolds, websiteNames } from './website-record.js';
 import childProcess, { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -35,9 +36,9 @@ afterAll(() => { server.kill(); });
 
 const routes = (next: Record<string, { status: number; body: unknown }>) => writeFileSync(join(folder, 'routes.json'), JSON.stringify(next));
 /** The website lists the posted bounty as it stands on the bare remote. */
-function listed(bare: string, id: string): void {
+function listed(bare: string, id: string, more: Record<string, unknown> = {}): void {
   const bounty = { id, poster_says: { title: 'Fix the parser' }, state: 'open', reward: { amount: 45 }, automatic_payment: true, poster: 'owner', repository: { name: 'owner/project' },
-    issue_number: 1, answer: { branch: `box-bounty/${id}`, base_commit: git(bare, ['rev-parse', `refs/heads/box-bounty/${id}`]) } };
+    issue_number: 1, answer: { branch: `box-bounty/${id}`, base_commit: git(bare, ['rev-parse', `refs/heads/box-bounty/${id}`]) }, ...more };
   routes({ [`/bounties/${id}.json`]: { status: 200, body: { bounty } } });
   setBoardAddress(board);
 }
@@ -298,7 +299,7 @@ describe('posting an open task again with another reward', { timeout: 240000 }, 
     expect(writes(state)).toHaveLength(before);
     // A solver with nothing submitted reads who was accepted, not that the work is in progress.
     update({ account: 'other' });
-    listed(bare, id);
+    listed(bare, id, { ...websiteNames(repo, id), ...websiteHolds(1, waitingPr, 'solver') });
     takeBounty(id);
     expect(attemptStatus(id)).toBe(`${id}: #1 was accepted`);
   }, { reward: 1, prAuthor: 'solver' }));
@@ -312,10 +313,11 @@ describe('posting an open task again with another reward', { timeout: 240000 }, 
 
 describe('the payment line once paid', { timeout: 180000 }, () => {
   it('status says it for an open bounty, a closed one asked for by id, and one only listed', () => postedFixture(({ bare, repo, id, waitingPr, state, update, scratch }) => {
-    listed(bare, id);
+    const named = websiteNames(repo, id);
     acceptBounty(repo, id, 1, waitingPr);
+    listed(bare, id);
     const line = 'Payment: $5 to @solver, paid.';
-    const paid = { id, state: 'closed', reward: { amount: 5 }, automatic_payment: true, poster: 'owner', repository: { name: 'owner/project' },
+    const paid = { ...named, ...websiteHolds(1, waitingPr, 'solver'), state: 'closed', reward: { amount: 5 }, automatic_payment: true, poster: 'owner',
       solutions: { total: 1 }, payment: { state: 'recorded', owed: { to: 'solver', amount: 5 } } };
     routes({ [`/bounties/${id}.json`]: { status: 200, body: { bounty: paid } } });
     metaSet(repo, `board_read:${id}`, null);

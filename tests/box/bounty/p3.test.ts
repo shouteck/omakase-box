@@ -13,6 +13,7 @@ import { postBounty } from '../../../packages/box-bounty/post.js';
 import { requireRepository } from '../../../packages/box-bounty/repository.js';
 import { loadTaken, takeBounty, workFolder } from '../../../packages/box-bounty/take.js';
 import { setBoardAddress } from './test-env.js';
+import { acceptRoutes, websiteHolds, websiteNames } from './website-record.js';
 import { postedFixture, unpostedFixture, type GhState } from './github-fixture.js';
 import { pullRow, postedRow, websiteAnswer } from './website-answer.js';
 import { CLI_DIST, git, makeRepo, runRoot } from './support.js';
@@ -50,9 +51,10 @@ function serve(id: string, body: unknown): void {
 }
 /** The website lists the bounty as open, at the commit its branch holds. */
 function listed(bare: string, id: string): void {
-  serve(id, { bounty: { id, poster_says: { title: 'Fix the parser' }, state: 'open', reward: { amount: 45 }, automatic_payment: true, poster: 'owner',
-    repository: { name: 'owner/project' }, issue_number: 1, answer: { branch: `box-bounty/${id}`, base_commit: git(bare, ['rev-parse', `refs/heads/box-bounty/${id}`]) } } });
+  serve(id, { bounty: openBounty(bare, id) });
 }
+const openBounty = (bare: string, id: string) => ({ id, poster_says: { title: 'Fix the parser' }, state: 'open', reward: { amount: 45 }, automatic_payment: true, poster: 'owner',
+  repository: { name: 'owner/project' }, issue_number: 1, answer: { branch: `box-bounty/${id}`, base_commit: git(bare, ['rev-parse', `refs/heads/box-bounty/${id}`]) } });
 function take(id: string): string {
   const result = takeBounty(id);
   if (result.kind !== 'taken') throw new Error('not taken');
@@ -124,6 +126,8 @@ async function journey(after: (context: { id: string; workspace: string }) => vo
     const submitted = submitTakenResult(id);
     world.update({ account: 'owner' });
     const head = git(workspace, ['rev-parse', 'HEAD']);
+    // The website records the accept it is told of.
+    writeFileSync(join(folder, 'routes.json'), JSON.stringify(acceptRoutes(id, { ...openBounty(world.bare, id), ...websiteNames(world.repo, id) }, websiteHolds(submitted.pullRequest, head, 'solver'))));
     acceptBounty(world.repo, id, submitted.pullRequest, head);
     world.update({ account: 'solver' });
     serve(id, JSON.parse(JSON.stringify(answer).replaceAll(standInId, id)) as unknown);

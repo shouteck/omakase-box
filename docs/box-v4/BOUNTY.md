@@ -338,8 +338,13 @@ first, since your own filters, merge drivers and hooks run on that merge.
 
 1. Every refusal comes first, before anything changes: the poster's account, a readable block, this bounty's pull
    request at that commit, no other solution accepted.
-2. The accept comment is posted unless one stands, and the website is told. It prints who was accepted and the
-   payment line.
+2. With a website set, the website records the acceptance before the command ends, or the command fails. If it cannot
+   be reached (`board-unread`) or does not list the bounty (`not-listed`), nothing is posted. Else the accept comment is
+   posted, or the poster's own unedited one for this solution and commit that is already there is used, and the website
+   is told. An answer that does not hold this solution is `accept-not-recorded` (`Not accepted: Omakase Box did not
+   record it; try again`); one that holds another is `already-accepted`. With no website, the comment is posted unless
+   one stands, and it is the acceptance.
+3. It prints who was accepted and the payment line.
 
 Running it again on the same solution posts no second comment and prints the same. The issue stays open until
 `close`, which ends the bounty and removes its branch (below). An accepted bounty takes no further solution, whether
@@ -394,9 +399,8 @@ open-bounties line.
 **Getting paid (reward above $0 only).** The tool reads nothing about payment from a pull request. When the
 bounty has an accepted solution, `accept` and the `close` that follows it print one payment line, and
 `status` prints the same line while money is owed and once it is paid. The line says
-whether the board charges the owner's saved method or the owner pays. `accept` and `close` read the website
-once: a page that shows this acceptance says who pays; one that shows none yet is believed only when it says automatic
-or the owner; one that shows another solution, or cannot be read, gives the `See <page>` line.
+whether the board charges the owner's saved method or the owner pays. `accept` and `close` take it from the website's
+answer that shows this acceptance; an answer that cannot be read gives the `See <page>` line.
 
 - `Payment: $N to @solver, automatic.`
 - `Payment: $N to @solver. Pay: <page>`
@@ -469,31 +473,32 @@ The tool needs no account or credential for any of this:
   whether the website answered (null when it was not asked).
 - **With no usable answer, the deal is not worked out from GitHub.** No connection, a
   timeout, a server error or an answer that does not read (a 404 is an answer: the
-  website does not list the bounty, and the issue's amount and the accept comment are
-  shown). `status` then shows the title, issue, branch and solutions, leaves out
+  website does not list the bounty: the issue's amount is shown, and nothing is
+  accepted). `status` then shows the title, issue, branch and solutions, leaves out
   reward, accepted solution, what is owed and payment, says once `Omakase Box could
   not be reached.`. `--json` holds null
   for `reward`, `accepted`, `payment`, `owed_now` and `notAccepted`. A solver's
   `status <id>` is one line saying how the pull request stands on GitHub. `post` of a
   task already open shows it with no amount and refuses no other reward. `look <id>
-  <n>` offers the accept with no amount. `accept` and `close` are the same as ever.
+  <n>` offers the accept with no amount. `accept` and `close` refuse, with nothing
+  written.
 - **The payment line reads the board once.** When a rewarded bounty has an
   accepted solution, the tool reads the bounty (`/bounties/<id>.json`) to tell whether the
   board charges the owner's saved method. It reads nothing of the solver.
-- **The tool tells the website about an accept; the website checks it on GitHub.** `accept`, and `close` when it accepts,
-  calls `POST /api/bounties/<id>/accepted` once, after the comment is posted or
-  found standing and, for `close`, before the issue is closed, with a 10 second
-  deadline and no retry. It sends the bounty id and the comment id. The answer replaces the
-  read above for the payment line. Whatever the website answers, the command
-  goes on and ends as accepted: where it has not recorded it, the lines say
-  `The website has not recorded it yet; it will follow by itself.`; where it
-  records another solution, `The website has #<n> as accepted.`; `--json` says
-  `recorded`: true, false, or null when the bounty is not listed or no website
-  is set. Running `accept` again on a standing accept posts nothing and calls
-  again. The website reads the comment, the pull requests and the comments by
-  the rules above, starts the payment due on an acceptance it records, after it
-  has answered, and takes one such reading of a bounty in
-  5 seconds and 20 a minute for the whole site.
+- **The website's record alone says what is accepted, and `accept` alone makes it.**
+  With a website set, `accept`, `status`, `look`, `close`, `submit` and `post` take
+  an acceptance from that record and from nothing else. `accept` calls
+  `POST /api/bounties/<id>/accepted` once, after the comment is posted or found,
+  with a 10 second deadline and no retry, sending the bounty id and the comment id.
+  `--json` says `recorded`: true, or null when no website is set. `close` tells the
+  website of no accept and posts nothing. The website reads that one comment by its
+  id and the pull requests from GitHub; the accept told first counts. It answers 200
+  with the bounty once an acceptance is recorded, now or before (a later call
+  changes nothing), 409 for a comment that is no accept or names no solution, and
+  202 when it cannot finish, leaving nothing to be finished later. It starts the
+  payment due on an acceptance it records, after it has answered, and takes one
+  such reading of a bounty in 5 seconds and 20 a minute for the whole site. No
+  minute run reads a comment, so an accept comment written by hand records nothing.
 
 Each call is one child process with an empty environment, a 2.5 second
 deadline per batch (10 seconds for the post and the accept), no redirects and answers cut at 64 KB. A read sends
@@ -580,27 +585,30 @@ call.
 A pull request into the bounty branch, not the poster's own, is a solution, open or merged. Merging, on GitHub or with
 Git, is the poster's own work with the code and decides nothing: `status` lists a merged solution that is not accepted
 like any other that waits for the choice, and says it is merged. One closed without a
-merge cannot be accepted. The poster's accept comments are read in order, unedited ones only: the first accept that is
-not ignored stands. Accepting is final. The poster's comment asks for the acceptance; the website's record of it is
-final. One case changes the record: after the payment for it is refunded in full, and before any other payment or a
-solver's "I got paid", a later accept naming another solution takes its place. An accept is ignored when it names no
-solution (a pull request into the bounty branch, not the poster's own). The commit it names is kept and decides nothing.
-The tool and the website decide this with one module (`box-bounty/decisions.ts`). If GitHub cannot be read, `accept` and
-`close` write nothing and refuse by the reason.
+merge cannot be accepted. Accepting is final, and happens through `accept`: with a website set, the website's record is
+the acceptance, and the accept told first counts. One case changes the record: after the payment for it is refunded in
+full, and before any other payment or a solver's "I got paid", an accept made after the refund that names another
+solution takes its place. With no website, the poster's accept comments are read in order, unedited ones only: the first
+that is not ignored stands. An accept is ignored when it names no solution (a pull request into the bounty branch, not
+the poster's own). The commit it names is kept and decides nothing. The tool and the website decide what an accept
+comment says with one module (`box-bounty/decisions.ts`). If GitHub cannot be read, `accept` and `close` write nothing
+and refuse by the reason.
 
-A bounty is open while its issue is open and nothing is accepted, accepted when the accept comment stands,
+A bounty is open while its issue is open and nothing is accepted, accepted when the website records an acceptance (with
+no website, when the accept comment stands),
 and closed when its issue is closed. An accepted bounty whose issue is still open stays in
 the `status` list with its accepted and payment lines. A bounty closed with nothing
 accepted can still be accepted, so a solution merged
 before the bounty was closed can still be accepted and paid. Every copy of the project reads the same
-record: the website's accepted solution where it has one, and else the issue,
+record: the website's accepted solution, or with no website the issue,
 its pull requests and the poster's comments.
 
 ### Finishing the branch
 
 `close` ends the bounty: the poster is finished. It closes the issue and removes the bounty branch. It works after an
 accept or with nothing accepted, when nothing is owed. It never waits for a payment and never
-changes what is owed. With a solution accepted it records the acceptance as `accept` does if that is still needed, closes
+changes what is owed. It makes no acceptance: with a website set it goes by the website's record, and refuses
+`board-unread` with nothing written when the website gives no usable answer. It closes
 the issue, then handles the branch; a stop in between is finished by running `close` again. Its first line is
 `Closed: <id>.`, or `Closed already: <id>.` when the issue was already closed. When the pull request is open and not marked merged, the accepted commit is in `HEAD` or the main
 branch, and the branch's tip is an ancestor of it, the commit is pushed to the branch without force, so GitHub marks the

@@ -5,8 +5,8 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { acceptText } from '../../../packages/box-bounty/accept.js';
-import { acceptBounty, closeBounty, loadRecord, lookBounty, postBounty, standingAccept } from '../../../packages/box-bounty/index.js';
+import { acceptanceFor, acceptText } from '../../../packages/box-bounty/accept.js';
+import { acceptBounty, closeBounty, loadRecord, lookBounty, postBounty } from '../../../packages/box-bounty/index.js';
 import { acceptOnly, mergeAndAccept } from './finish.js';
 import { fixture, refused, type GithubFixture } from './github-fixture.js';
 import { git, runRoot } from './support.js';
@@ -72,7 +72,7 @@ describe('BT107 — accept on a posted bounty names the pull request and commit'
     expect(acceptCommentsOf(g)).toHaveLength(1);
   }));
 
-  it('a second computer that never made the bounty reads the accept from GitHub: the standing accept names the pull request and commit', () => fixture(g => {
+  it('a second computer that never made the bounty reads the accept from GitHub: the acceptance names the pull request and commit', () => fixture(g => {
     const { repo, id, bare } = g;
     const sha = g.pr('solver');
     acceptBounty(repo, id, 1, sha);
@@ -80,7 +80,7 @@ describe('BT107 — accept on a posted bounty names the pull request and commit'
     const cloned = spawnSync('git', ['clone', '-q', bare, second], { encoding: 'utf8' });
     expect(cloned.status).toBe(0);
     spawnSync('git', ['-C', second, 'remote', 'set-url', 'origin', 'git@github.com:owner/project.git'], { encoding: 'utf8' });
-    expect(standingAccept(second, loadRecord(second, id))).toMatchObject({ n: 1, commit: sha });
+    expect(acceptanceFor(second, loadRecord(second, id))).toMatchObject({ n: 1, commit: sha });
   }), 60000);
 
   it('look ends with the line that says what merging means: accept, with the reward then earned; the accepted one is named once accepted; another is told which is accepted', () => fixture(g => {

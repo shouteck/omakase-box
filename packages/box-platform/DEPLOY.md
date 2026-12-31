@@ -145,7 +145,9 @@ A migration is a file in `migrations/` that changes the database's shape. A file
 4. Build and deploy as in step 4.
 5. Run each line of the second group, in order.
 
-After the deploy go `pf75.sql`, `pf76.sql`, `pf77.sql` and `pf79.sql`; the newer code works with and without them. `pf74.sql` goes before the deploy and once more right after it, so it is printed in both groups.
+After the deploy go `al1.sql`, `pf75.sql`, `pf76.sql`, `pf77.sql` and `pf79.sql`; the newer code works with and without them. `pf74.sql` goes before the deploy and once more right after it, so it is printed in both groups.
+
+**`migrations/al1.sql`** deletes the rows of the comment list's saved place and of the edited-comment note.
 
 **`migrations/pf75.sql`** drops tables and columns the older code still reads. Right before that release, `checks/pf75.sql` (read only) must return no rows, which prints as `"results": []`:
 
