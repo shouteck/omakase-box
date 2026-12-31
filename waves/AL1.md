@@ -65,3 +65,26 @@ Base: `8e3e9fdd` (`origin/master`) · Branch: `wave/AL1`
 - td1.test.ts::an acceptance is never saved without its line — the accept call writes the acceptance, so it is the call that fails
 - pf37.test.ts — `al1.sql` sorts before the `pf` files: it is listed with the files run after the deploy, and the older rows are picked by their `pf` name
 - pf74.test.ts — the kept pages of a finished list are dropped at the bounty's next turn, so the clock moves to it
+- pf5.test.ts::reads the bounty once and nothing of the solver; the line names the page — the stand-in website records the accept, which succeeds only on that record; the expected line and the one read are the same
+- pf5.test.ts::%s reads as not read — with no usable answer from the website, `accept` refuses and posts nothing
+- pf5.test.ts::a redirect is not followed, even to an address that would answer — the same refusal; the redirect is still not followed
+- pf5.test.ts::board unreachable: the payment line names only the page, and the close still happens — retitled "board unreachable: accept is refused and nothing is posted"
+- pf64.test.ts::the owner: the close reads the bounty's answer, keeps it, and status says the same line until it is paid — the accept's answer holds the record, so the payment line is read from it
+- sr1.test.ts::close: the same whatever the website answers — retitled: with no website at the address, `close` cannot know what is accepted and refuses
+- wp1.test.ts::404 is an answer: the issue's amount and the accept comment are still shown — retitled: an accept comment alone is not an acceptance with a website set
+
+### Test changes the check does not flag
+
+- pf64.test.ts, the table of payment lines: the three answers that hold no record of the accept now read "See <page>",
+  as `accept` no longer prints a line for an acceptance the website has not recorded.
+- rw1.test.ts: the stand-in website records the accept; where it does not list the bounty, `accept` is refused and the
+  issue's reward is still the one shown.
+- bt102, bt112-merged, fx1, il1, pc1, pf15: the stand-in website lists the bounty and holds the record
+  (`tests/box/bounty/website-record.ts`), in place of the comment alone.
+- refresh.test.ts: 60 issues in place of 40, so that a run still has more to read than its budget.
+- support.ts and the three page tests: the stand-in's own seeded accept comments are told to the board too.
+
+## Stand-ins
+
+`standin/replay.ts` answers one comment by its id; the seeded accept comments carry ids; `local.mjs` tells the sample
+board of them.
