@@ -97,7 +97,7 @@ describe('the repository of a checkout with several GitHub remotes: origin', () 
     const root = makeRepo({ 'app.txt': 'broken\n', 'TASK.md': 'repair it\n' });
     git(root, ['remote', 'add', 'upstream', 'https://github.com/owner/project.git']);
     git(root, ['remote', 'add', 'backup', 'https://github.com/me/project.git']);
-    expect(() => postBounty(asked(root))).toThrow('several GitHub repositories, and none is origin; next: name the right remote origin (git remote rename <name> origin)');
+    expect(() => postBounty(asked(root))).toThrow('several GitHub repositories, and none is origin');
     refused(() => postBounty(asked(root)), 'repository-choice-needed');
     expect(unfinishedId(root)).toBeUndefined();
   });

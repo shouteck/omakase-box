@@ -83,7 +83,7 @@ describe('P4: the GitHub CLI is required', { timeout: 120000 }, () => {
     });
     expect(said).toHaveLength(2);
     expect(said[1]).toBe(said[0]);
-    expect(said[0]).toMatch(/^github-cli-missing: .*gh auth login/);
+    expect(said[0]).toMatch(/^github-cli-missing: GitHub CLI gh 2\.0 or later, signed in, is required/);
     expect(said[0]).not.toContain('GH_TOKEN');
     expect(state().calls.length).toBe(calls);
     expect(state().issues).toEqual([]);

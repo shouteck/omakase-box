@@ -51,11 +51,11 @@ describe('the bounty record', () => {
     const repo = makeRepo({ 'src/app.py': 'x\n' });
     const status = statusGitHub(resolveRepoRoot(repo));
     expect(status).toContain('no open bounties');
-    expect(status).toContain('omakase-box post --task <file> --reward <dollars>');
+    expect(status).not.toContain('omakase-box post');
     expect(status).toContain('ended: none');
   });
 
-  it('status lists every open bounty with id, stage and next step; ended are a compact line', () => {
+  it('status lists every open bounty with id and stage; ended are a compact line', () => {
     const repo = makeRepo({ 'src/app.py': 'x\n' });
     const open = created(repo);
     const second = created(repo);
@@ -100,7 +100,7 @@ describe('omakase-box lifecycle (built cli)', () => {
     const run = cli(repo, ['bounty', 'status']);
     expect(run.status).toBe(0);
     expect(run.stdout).toContain('no open bounties');
-    expect(run.stdout).toContain('omakase-box post --task <file> --reward <dollars>');
+    expect(run.stdout).not.toContain('omakase-box post');
   });
 });
 

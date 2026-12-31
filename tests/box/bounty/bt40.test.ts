@@ -1,9 +1,7 @@
-// BT40 — every refusal the tool can print carries a true `next:` step, and a
-// parser-based guard fails on any new refusal without one. The walker mirrors
-// the CTO's master scan: `new BountyRefused(a, b)` and `invalid(a, b)` calls
-// in packages/box-bounty and packages/box-cli/src, excluding `invalid`'s own
-// forwarding definition (gh.ts). getText() proves the message text contains
-// `next:`; it does not prove the step is true — the review reads sites for that.
+// BT40, as NX1 changed it: no refusal the tool can print names a next step. The walker mirrors the CTO's master scan:
+// `new BountyRefused(a, b)` and `invalid(a, b)` calls in packages/box-bounty and packages/box-cli/src, excluding
+// `invalid`'s own forwarding definition (gh.ts). getText() proves the message text carries no `next:`; the source-wide
+// guard is nx1.test.ts.
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -18,22 +16,14 @@ scratchHomePerTest('bt40');
 const cli = (cwd: string, args: readonly string[]) =>
   spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd, encoding: 'utf8', env: process.env, timeout: 60000 });
 
-// The dispatcher's real branches in packages/box-cli/src/bounty.ts — a `next:`
-// that names a `omakase-box <word>` outside this list sends the reader to a
-// command that does not exist.
-const COMMANDS = new Set(['accept', 'close', 'discover', 'take', 'submit', 'help', 'look', 'post', 'status']); // BT105: accept
-
-
-describe('BT40 every refusal names its next step', () => {
-  it('guard: every BountyRefused/invalid message argument contains literal `next: `', () => {
+describe('BT40 no refusal names a next step', () => {
+  it('guard: no BountyRefused/invalid message argument contains `next:`', () => {
     const sites = collectSites();
     const guarded = sites.filter(site => !site.excepted);
-    // FX3: accepting is final, so these state what is accepted and name no next step (the owner's words).
-    const final = /is accepted; nothing was sent|has an accepted solution \(#\$\{accepted\.n\}\); nothing was closed/;
-    const missing = guarded.filter(site => !site.message.includes('next: ') && !final.test(site.message));
+    const withNext = guarded.filter(site => site.message.includes('next:'));
     expect(
-      missing.map(site => `${site.file}:${site.line} ${site.reason}`).join('\n'),
-      'refusal sites without `next: `').toBe('');
+      withNext.map(site => `${site.file}:${site.line} ${site.reason}`).join('\n'),
+      'refusal sites that still carry `next:`').toBe('');
     // The count is asserted so a walker that finds nothing cannot pass.
     expect(sites.length, 'the scan found far fewer refusal sites than the CTO count — the walker is broken').toBeGreaterThanOrEqual(144);
     expect(sites.filter(site => site.excepted).length, 'expected exactly the forwarding definition').toBe(1);
@@ -63,23 +53,7 @@ describe('BT40 every refusal names its next step', () => {
     expect(bad.join('\n'), 'refusal messages with unexpanded ${…} placeholders').toBe('');
   });
 
-  it('every `omakase-box <word>` written after `next:` is a real command', () => {
-    const bad: string[] = [];
-    for (const site of collectSites()) {
-      if (site.excepted) continue;
-      let from = site.message.indexOf('next: ');
-      while (from !== -1) {
-        const tail = site.message.slice(from).split('\n')[0]!;
-        for (const match of tail.matchAll(/omakase-box ([a-z][a-z-]*)/g)) {
-          if (!COMMANDS.has(match[1]!)) bad.push(`${site.file}:${site.line} ${site.reason} names 'omakase-box ${match[1]}'`);
-        }
-        from = site.message.indexOf('next: ', from + 1);
-      }
-    }
-    expect(bad.join('\n'), 'a next step names a command that does not exist').toBe('');
-  });
-
-  it('one refusal per family runs through the built CLI and prints its reason and next step', { timeout: 180000 }, () => {
+  it('one refusal per family runs through the built CLI and prints its reason and nothing after it', { timeout: 180000 }, () => {
     const repo = makeRepo({ 'TASK.md': 'Fix the sum.\n', 'secrets/TASK2.md': 'hidden\n' });
     const notARepo = runRoot('bt40-norepo');
     // Family: two GitHub remotes and none is origin, so the checkout cannot choose (BT104).
@@ -96,7 +70,7 @@ describe('BT40 every refusal names its next step', () => {
       const out = `${result.stdout}\n${result.stderr}`;
       expect(result.status, `${entry.family}: omakase-box ${entry.args.join(' ')} exited ${result.status} —\n${out}`).toBe(3);
       expect(out, `${entry.family}: expected ${entry.reason} —\n${out}`).toContain(`(${entry.reason})`);
-      expect(out, `${entry.family}: refusal names no next step —\n${out}`).toContain('next: ');
+      expect(out, `${entry.family}: a refusal names no next step —\n${out}`).not.toContain('next:');
     }
     // Family: GitHub or Git answered badly — the posted world names a pull
     // request that does not exist on the fake remote.
@@ -106,9 +80,9 @@ describe('BT40 every refusal names its next step', () => {
       const out = `${result.stdout}\n${result.stderr}`;
       expect(result.status, `github family: ${out}`).toBe(3);
       expect(out).toContain('(github-pr-missing)');
-      expect(out).toContain('next: ');
+      expect(out).not.toContain('next:');
     });
-    // A post from the posted world succeeds and names its next step.
+    // A post from the posted world succeeds and prints no next step.
     world.run(() => {
       const second = join(runRoot('bt40-task'), 'TASK.md');
       writeFileSync(second, 'Second task\n');
@@ -116,7 +90,7 @@ describe('BT40 every refusal names its next step', () => {
       const out = `${result.stdout}\n${result.stderr}`;
       expect(result.status, `post exited ${result.status} —\n${out}`).toBe(0);
       expect(out).toContain('— posted —');
-      expect(out, `post names no next step —\n${out}`).toContain('next: ');
+      expect(out, `post names a next step —\n${out}`).not.toContain('next:');
     });
   });
 });

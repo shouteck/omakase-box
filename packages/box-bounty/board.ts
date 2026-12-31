@@ -122,7 +122,7 @@ function readDetails(ids: readonly string[]): readonly Reply[] {
 export const BOUNTY_FEED_PATH = '/bounties.json';
 const FEED_PAGE_BYTES_MAX = 100_000;
 /** The website did not answer, or answered with a server error: nothing is said about the bounty or its id. */
-export const boardUnreachable = (): BountyRefused => new BountyRefused('board-unread', 'Omakase Box could not be reached; nothing changed; next: run the same command again later');
+export const boardUnreachable = (): BountyRefused => new BountyRefused('board-unread', 'Omakase Box could not be reached; nothing changed');
 const isDown = (reply: Reply): boolean => 'failed' in reply || reply.status >= 500;
 
 /** One page of the board's feed (PF24's discover): its answer, or why it was not read. A page is at most 100 KB, the board's own stated bound. */
@@ -226,15 +226,15 @@ export function tellChanged(id: string): void {
 
 /**
  * Before `post` creates anything: asks whether this poster may post this reward, and refuses on anything but a clear yes.
- * With no website set nothing is asked. `again`: the refusal's next step.
+ * With no website set nothing is asked.
  */
-export function refuseUnlessAllowed(posterId: () => number, reward: number, again: string): void {
+export function refuseUnlessAllowed(posterId: () => number, reward: number): void {
   if (boardAddress() === '') return;
   const answer = jsonOf(boardCalls([{ path: `/api/posting-allowed?poster=${posterId()}&reward=${reward}` }], ANSWER_BYTES_MAX, TELL_DEADLINE_MS)[0]!);
   const allowed = answer !== null && Object.keys(answer).length === 1 ? answer['allowed'] : undefined;
   if (allowed === true) return;
-  if (allowed === false) throw new BountyRefused('above-maximum', `Not posted: above your maximum per bounty. Change it: omakasebox.dev/me; next: ${again}`);
-  throw new BountyRefused('board-unread', `Not posted: Omakase Box could not be reached; next: ${again} later`);
+  if (allowed === false) throw new BountyRefused('above-maximum', 'Not posted: above your maximum per bounty (omakasebox.dev/me)');
+  throw new BountyRefused('board-unread', 'Not posted: Omakase Box could not be reached');
 }
 
 /** Whether the website is set and gives no usable answer about this id: no answer, an error, or one that is not this

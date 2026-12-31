@@ -1,7 +1,7 @@
 // BT38 — direct tests for four CONTRACTS.md guarantees that were only ever
 // proven as side effects: T1 (unasked text stays constant per state), T4
 // (reads change nothing shared), and PL3
-// (every outcome is a named state with a next step). Each of T1, T4 and PL3
+// (every outcome is a named state). Each of T1, T4 and PL3
 // was broken once in a scratch build and the failure recorded in waves/BT38.md.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
@@ -42,7 +42,7 @@ describe('BT38 contract guarantees proven directly', () => {
     });
   });
 
-  it('PL3: a refusal from every CONTRACTS.md section names a state and a next step', { timeout: 120000 }, () => {
+  it('PL3: a refusal from every CONTRACTS.md section names a state and no next step', { timeout: 120000 }, () => {
     const repo = makeRepo({ 'TASK.md': 'Fix the sum.\n' });
     const notARepo = runRoot('bt38-norepo');
     // One representative refusal per CONTRACTS.md section, driven through the
@@ -63,22 +63,22 @@ describe('BT38 contract guarantees proven directly', () => {
       const out = `${result.stdout}\n${result.stderr}`;
       expect(result.status, `${entry.section}: omakase-box ${entry.args.join(' ')} exited 0 —\n${out}`).not.toBe(0);
       expect(out, `${entry.section}: expected ${entry.reason} —\n${out}`).toContain(`(${entry.reason})`);
-      expect(out, `${entry.section}: refusal names no next step —\n${out}`).toMatch(/next: /);
+      expect(out, `${entry.section}: refusal names a next step —\n${out}`).not.toMatch(/next: /);
     }
   });
 
-  it('PL3 (review and decide): their refusals name a next step', { timeout: 120000 }, () => {
+  it('PL3 (review and decide): their refusals name a state and no next step', { timeout: 120000 }, () => {
     const world = sharedPostedFixture();
     world.run(() => {
       const result = cli(world.repo, ['accept', world.id, '1', 'abc']);
       const out = `${result.stdout}\n${result.stderr}`;
       expect(result.status, `accept that names no commit exited 0 —\n${out}`).not.toBe(0);
       expect(out).toContain('(commit-missing)');
-      expect(out).toMatch(/next: /);
+      expect(out).not.toMatch(/next: /);
       const review = cli(world.repo, ['look', world.id, '999']);
       expect(review.status).not.toBe(0);
       expect(review.stderr).toContain('(github-pr-missing)');
-      expect(review.stderr).toMatch(/next: /);
+      expect(review.stderr).not.toMatch(/next: /);
     });
   });
 });

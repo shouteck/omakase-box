@@ -153,7 +153,7 @@ if (squash) {
   await post('accept', id, String(submitted.pullRequest.number), pr.head.sha);
   const status = await post('status', id);
   assert.match(status, /accepted: #\d+ by @solver, merged on GitHub/);
-  assert.match(status, new RegExp(`next: omakase-box close ${id}`));
+  assert.doesNotMatch(status, /next:/);
   assert.match(await post('close', id), /^Closed: bt-[a-f\d]{12}\.\r?\nAccepted: #\d+ by @solver\./);
   assert.equal(JSON.parse(readFileSync(state, 'utf8')).issues[0].state, 'closed');
 } else {
@@ -173,7 +173,7 @@ assert(merged.solution_list.some(pr => pr.number === submitted.pullRequest.numbe
 assert.equal(merged.payment.state, 'owed');
 assert.equal(merged.payment.owed.to, 'solver');
 const solverStatus = await solve('status', id);
-assert.equal(solverStatus, `${id} accepted, @owner owes you $10`);
+assert.equal(solverStatus, `${id} accepted, you earned $10 from @owner`);
 assert.doesNotMatch(solverStatus, /file\(s\) changed/);
 
 // BT110: marking a bounty as paid is removed; the rehearsal stops at the owed state.

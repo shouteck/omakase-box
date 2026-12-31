@@ -34,18 +34,17 @@ it('an answer names look and accept; hidden characters are escaped in look outpu
   collected(context, { 'README.rst': 'Title\n=======\n', 'notes.txt': `${hidden}\n` });
   // An answer's report names look and accept.
   const report = lookBounty(context.repo, context.id, 1).solution.report.join('\n');
-  expect(report).toContain(`omakase-box look ${context.id} 1`);
-  expect(report).toContain(`omakase-box accept ${context.id} 1`);
+  expect(report).not.toContain('omakase-box');
   lookBounty(context.repo, context.id, 1);
   ownerCommits(context, 'app.txt', 'owner version\n');
-  // One next step per bounty; one read from GitHub has no saved job context.
+  // No next line; one read from GitHub has no saved job context.
   const open = renderStatus(context.repo);
-  expect(nexts(open)).toBe(1);
+  expect(nexts(open)).toBe(0);
   expect(open).not.toContain('Saved job context');
 
   const look = cli(context.repo, 'look', '1');
   expect(look.status).toBe(0);
-  expect(look.stdout).toContain(`omakase-box accept ${context.id} 1`);
+  expect(look.stdout).toMatch(/#1 is at [0-9a-f]{7}\.|If you accept #1 at /);
   for (const raw of ['‮', '\u009b', '​', '\u007f']) expect(look.stdout).not.toContain(raw);
   expect(look.stdout).toContain('written by the solver');
   expect(look.stdout).not.toContain('unlook');

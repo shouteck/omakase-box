@@ -20,7 +20,7 @@ const BOARD = 'https://board.example';
 const ID = 'bt-0123456789ab';
 const PAGE = `${BOARD}/b/${ID}/`;
 const AUTOMATIC = 'Payment: $5 to @solver1, automatic.';
-const OWNER = `Payment: you owe @solver1 $5. Pay: ${PAGE}`;
+const OWNER = `Payment: $5 to @solver1. Pay: ${PAGE}`;
 const SEE = `Payment: $5 to @solver1. See ${PAGE}`;
 const PAID = 'Payment: $5 to @solver1, paid.';
 
@@ -92,7 +92,7 @@ describe('against a board', { timeout: 180000 }, () => {
     const states: [Record<string, unknown>, boolean, string[]][] = [
       [{ state: 'nothing-owed' }, true, [automatic]],
       [{ state: 'owed', owed: { to: 'solver1', amount: 5 } }, true, [automatic]],
-      [{ state: 'owed', owed: { to: 'solver1', amount: 5 } }, false, [`Payment: you owe @solver1 $5. Pay: ${page}`]],
+      [{ state: 'owed', owed: { to: 'solver1', amount: 5 } }, false, [`Payment: $5 to @solver1. Pay: ${page}`]],
       [{ state: 'recorded', owed: { to: 'solver1', amount: 5 }, recorded_paid: { source: 'paypal' }, charge: { state: 'paid' } }, true, ['Payment: $5 to @solver1, paid.']]
     ];
     for (const [payment, on, lines] of states) {
@@ -107,7 +107,7 @@ describe('against a board', { timeout: 180000 }, () => {
     const sha = pr('solver1');
     const page = `${board}/b/${id}/`;
     const automatic = 'Payment: $5 to @solver1, automatic.';
-    const owner = `Payment: you owe @solver1 $5. Pay: ${page}`;
+    const owner = `Payment: $5 to @solver1. Pay: ${page}`;
     const see = `Payment: $5 to @solver1. See ${page}`;
     const answer = (accepted: unknown, on: boolean, more: { listed?: boolean; read?: boolean; state?: string; to?: string } = {}) =>
       ({ bounty: { ...detail(on, { ...more, id }).bounty, ...(accepted === undefined ? {} : { accepted }) } });
@@ -116,13 +116,13 @@ describe('against a board', { timeout: 180000 }, () => {
 
     // The real command once, then status: no `next:` to accept, in text or in --json; the payment line carries what is left.
     website(answer(null, true, { listed: true }));
-    expect(acceptBounty(repo, id, 1, sha).lines).toEqual(['Accepted: #1 by @solver1.', automatic, `next: omakase-box close ${id}`]);
+    expect(acceptBounty(repo, id, 1, sha).lines).toEqual(['Accepted: #1 by @solver1.', automatic]);
     const status = renderStatus(repo, { id });
     expect(status).toContain('accepted: #1 by @solver1');
     expect(status).not.toContain('next: omakase-box accept');
-    expect((statusDocument(repo, { id }, () => {})['bounties'] as { next: unknown }[])[0]!.next).toBe(`omakase-box close ${id}`);
+    expect((statusDocument(repo, { id }, () => {})['bounties'] as Record<string, unknown>[])[0]).not.toHaveProperty('next');
     // Another commit than the present one: both are named.
-    expect(() => acceptBounty(repo, id, 1, '0000000')).toThrow(`#1 is at ${sha.slice(0, 7)}, not 0000000; nothing was sent; next: omakase-box look ${id} 1`);
+    expect(() => acceptBounty(repo, id, 1, '0000000')).toThrow(`#1 is at ${sha.slice(0, 7)}, not 0000000; nothing was sent`);
 
     const record = loadRecord(repo, id);
     const cases: [string, unknown, string][] = [

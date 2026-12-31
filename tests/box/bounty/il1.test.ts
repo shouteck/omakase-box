@@ -48,7 +48,7 @@ describe('IL1: the issue text', () => {
   it('states no amount, and neither does the pull request', () => {
     expect(made('Fix it.').body.slice(0, made('Fix it.').body.indexOf('<!-- box-bounty-format'))).not.toMatch(/\$|reward\*\*|25/);
     const facts = { repository: 'owner/project', bountyBranch: `box-bounty/${ID}`, baseCommit: 'a'.repeat(40), reward: 45, paysOnMerge: true, owner: 'owner', open: true, title: 'T', issueNumber: 12, closesIssue: null };
-    expect(pullRequestText(ID, facts, 'sam', 'https://omakasebox.dev').body).toBe(`For the bounty in #12.\n\nIf this is accepted, @sam is owed the reward.\n\n[See the bounty on Omakase Box](https://omakasebox.dev/b/${ID}/)`);
+    expect(pullRequestText(ID, facts, 'sam', 'https://omakasebox.dev').body).toBe(`For the bounty in #12.\n\nIf this is accepted, @sam earns the reward.\n\n[See the bounty on Omakase Box](https://omakasebox.dev/b/${ID}/)`);
   });
 
   it('writes only "<!--" otherwise, so a task keeps its code and cannot hold our marks', () => {
@@ -155,13 +155,13 @@ describe('IL1: edit', { timeout: 180000 }, () => {
 
   it('refuses another account, an unknown id, a removed mark and a text too long, writing nothing', () => fixture(context => {
     context.update({ account: 'stranger' });
-    expect(() => edit(context, 'x')).toThrow(`stranger did not post ${context.id} (issue ${issueOf(context).number}); only the account that posted a bounty can change its task; nothing changed; next: gh auth login as that account`);
+    expect(() => edit(context, 'x')).toThrow(`stranger did not post ${context.id} (issue ${issueOf(context).number}); only the account that posted a bounty can change its task; nothing changed`);
     context.update({ account: 'owner' });
     closeStores();
     refused(() => editBounty(context.repo, 'bt-000000000000', taskFile('x')), 'unknown-bounty');
     refused(() => edit(context, 'y'.repeat(ISSUE_BODY_MAX)), 'issue-too-large');
     change(context, issue => ({ body: issue.body.replace(END_MARK, '') }));
-    expect(() => edit(context, 'x')).toThrow(`the mark below the task is gone from the issue; nothing changed; next: edit the task on GitHub: ${issueOf(context).html_url}`);
+    expect(() => edit(context, 'x')).toThrow(`the mark below the task is gone from the issue (${issueOf(context).html_url}); nothing changed`);
     expect(writes(context)).toBe(0);
   }));
 

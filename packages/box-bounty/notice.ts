@@ -5,8 +5,8 @@
 // for (merged.ts and github.ts emit through here). The CLI registers a
 // printer; library callers see the same truth in the record's events.
 let mergeNoticeListener: ((line: string) => void) | null = null;
-export function setMergeNoticeListener(next: ((line: string) => void) | null): void {
-  mergeNoticeListener = next;
+export function setMergeNoticeListener(listener: ((line: string) => void) | null): void {
+  mergeNoticeListener = listener;
 }
 export const emitMergeNotice = (line: string): void => { mergeNoticeListener?.(line); };
 

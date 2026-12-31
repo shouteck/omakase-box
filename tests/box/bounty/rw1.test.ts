@@ -93,7 +93,7 @@ describe.each([
       if (when === 'before') edit(state, update, edited);
 
       const look = lookBounty(repo, id, 1);
-      expect(mergeMeaningLine(repo, loadRecord(repo, id), look.solution)).toBe(`next: omakase-box accept ${id} 1 ${waitingPr.slice(0, 7)} (you then owe @solver1 $45)`);
+      expect(mergeMeaningLine(repo, loadRecord(repo, id), look.solution)).toBe(`If you accept #1 at ${waitingPr.slice(0, 7)}, @solver1 earns $45.`);
       const again = (reward: string) => postBounty({ root: repo, taskPath: join(repo, 'TASK.md'), reward });
       expect(() => again(String(edited))).toThrow(`${id} is already open for $45`);
       expect(again('45')).toMatchObject({ outcome: 'already-open', found: { reward: 45 } });
@@ -109,7 +109,7 @@ describe.each([
         serve(id, answers[paid]);
         // Each command is a process of its own in real use: nothing the last one read is kept.
         metaSet(repo, `board_read:${id}`, null);
-        const line = paid === 'owed' ? `Payment: you owe @solver1 $45. Pay: ${board}/b/${id}/` : 'Payment: $45 to @solver1, paid.';
+        const line = paid === 'owed' ? `Payment: $45 to @solver1. Pay: ${board}/b/${id}/` : 'Payment: $45 to @solver1, paid.';
         expect(paymentLines(renderStatus(repo, { id })), paid).toEqual([line]);
         const entry = (statusDocument(repo, { id }, () => {}) as any).bounties[0];
         expect(entry.reward, paid).toBe(45);

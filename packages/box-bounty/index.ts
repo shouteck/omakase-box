@@ -46,7 +46,7 @@ export const takeBounty = command(takeBountyCommand);
 // pin-window treatment. `lookDocument` is a pure map of the LookResult —
 // no reads — and rides unwrapped.
 export const statusDocument = command(statusDocumentCommand);
-export { acceptDocument, closeDocument, editDocument, lookDocument, lookTaskDocument, postDocument, refusalDocument, splitNext, submitDocument, takeDocument, textDocument } from './json.js';
+export { acceptDocument, closeDocument, editDocument, lookDocument, lookTaskDocument, postDocument, refusalDocument, submitDocument, takeDocument, textDocument } from './json.js';
 export type { StatusDocumentOptions } from './json.js';
 export type { LookResult } from './look.js';
 export { LOOK_BYTES_MAX, LOOK_DIFF_LIMIT } from './look.js';

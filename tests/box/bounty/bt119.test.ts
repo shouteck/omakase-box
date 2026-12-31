@@ -70,7 +70,7 @@ describe('BT119 — accept refuses before it writes, and finishes the branch', {
     g.update({ markDelay: 1000 });
     mergeAndAccept(g.repo, g.id, 1, { commit: sha });
     const result = closeBounty(g.repo, g.id);
-    expect(result.branchKept).toBe(`Branch kept: ${bountyBranch(g)} (its pull request is not marked merged); next: omakase-box close ${g.id}`);
+    expect(result.branchKept).toBe(`Branch kept: ${bountyBranch(g)} (its pull request is not marked merged)`);
     expect(tipOf(g)).toBe(sha);
     g.update({ markDelay: 0 });
     const closed = closeBounty(g.repo, g.id);
@@ -96,7 +96,7 @@ describe('BT119 — a post stopped by the earlier version still finishes', { tim
     const record = {
       schemaVersion: 1, kind: 'box-bounty-record', id, title: 'Repair app', createdAt, reward: { amount: 5 }, stage: 'posting',
       content: { task: { file: 'TASK.md', text }, tool: 'omakase-box@0.0.0' }, events: [{ stage: 'posting', at: createdAt }],
-      github: { repository: 'owner/project', account: 'owner', kind: 'history', branch, title: made.title, body, commit: work, base: work, pushed: [], state, issue: null, pending: `post-incomplete: ${state}; issue not recorded; next: run the same omakase-box post again, or omakase-box close ${id}` }
+      github: { repository: 'owner/project', account: 'owner', kind: 'history', branch, title: made.title, body, commit: work, base: work, pushed: [], state, issue: null, pending: `post-incomplete: ${state}; issue not recorded` }
     };
     git(g.repo, ['update-ref', `refs/box-bounty/${id}`, work]);
     if (state === 'branch-pushed') git(g.repo, ['push', '-q', g.bare, `${work}:refs/heads/${branch}`]);
@@ -118,10 +118,9 @@ describe('BT119 — how a bounty stands is read from GitHub', { timeout: 120000 
     const sha = g.pr('solver');
     mergeOnGitHub(g, 1, sha, how);
     expect(statusOf(g)).not.toContain('accepted: #1');
-    expect(statusOf(g)).toContain(`next: omakase-box accept ${g.id} 1`);
+    expect(statusOf(g)).toContain(`; commit ${String(sha).slice(0, 7)}`);
     acceptBounty(g.repo, g.id, 1, sha);
     expect(statusOf(g)).toContain('accepted: #1 by');
-    expect(statusOf(g)).toContain(`next: omakase-box close ${g.id}`);
     const result = closeBounty(g.repo, g.id);
     expect(result.outcome).toBe('accepted');
     // main does not have the merge yet, so the branch is its only holder and stays.
@@ -138,7 +137,7 @@ describe('BT119 — how a bounty stands is read from GitHub', { timeout: 120000 
   it('a hand push is not accepted by itself and does not block close; it can be accepted after closing', () => fixture(g => {
     const sha = g.pr('solver');
     pushByHand(g, sha);
-    expect(statusOf(g)).toContain(`omakase-box accept ${g.id} 1`);
+    expect(statusOf(g)).toContain(`; commit ${String(sha).slice(0, 7)}`);
     expect(statusOf(g)).not.toContain('accepted: #1');
     const closed = closeBounty(g.repo, g.id);
     expect(closed.outcome).toBe('closed');
@@ -187,7 +186,7 @@ describe('BT119 — how a bounty stands is read from GitHub', { timeout: 120000 
     expect(closed).not.toContain('nothing accepted');
     expect(closed).not.toContain('accepted:');
     expect(view()).toMatch(/"unavailable":\{/);
-    expect(view()).toContain('"next":null');
+    expect(view()).not.toContain('"next"');
   }));
 
   it('the poster\'s own merged pull request never counts', () => fixture(g => {

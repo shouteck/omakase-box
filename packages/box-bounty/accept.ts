@@ -63,7 +63,7 @@ const recordedFor = (place: Place): WebsiteRecord | null => websiteRecord(place.
 function solverOf(root: string, { repository, branch }: Place, n: number): string {
   const entry = bountyPulls(root, repository, branch).find(pull => isObject(pull) && pull['number'] === n);
   const user = isObject(entry) && isObject(entry['user']) ? entry['user']['login'] : null;
-  if (typeof user !== 'string') throw new BountyRefused('github-response-invalid', 'GitHub returned unreadable pull request facts; nothing was written; next: check gh and run the same command again');
+  if (typeof user !== 'string') throw new BountyRefused('github-response-invalid', 'GitHub returned unreadable pull request facts; nothing was written');
   return login(user);
 }
 
@@ -102,13 +102,13 @@ export function notAccepted(record: BountyRecord): NotAccepted[] {
 function postedRecord(root: string, id: string): { record: BountyRecord; repository: string; number: number; poster: string; branch: string } {
   const record = loadRecord(root, id);
   const publication = record.github;
-  if (record.stage === 'posting' || publication.issue === null) throw new BountyRefused('not-github-posted', `${id} is not posted to GitHub; nothing was sent; next: omakase-box status ${id}`);
+  if (record.stage === 'posting' || publication.issue === null) throw new BountyRefused('not-github-posted', `${id} is not posted to GitHub; nothing was sent`);
   return { record, repository: publication.repository, number: publication.issue.number, poster: publication.account, branch: publication.branch };
 }
 
 const issueOf = (root: string, repository: string, number: number): Record<string, unknown> => {
   const issue = api(root, `repos/${repository}/issues/${number}`);
-  if (!isObject(issue) || (issue['state'] !== 'open' && issue['state'] !== 'closed')) throw new BountyRefused('github-response-invalid', 'GitHub returned an unreadable issue; nothing was sent; next: check gh and run the same command again');
+  if (!isObject(issue) || (issue['state'] !== 'open' && issue['state'] !== 'closed')) throw new BountyRefused('github-response-invalid', 'GitHub returned an unreadable issue; nothing was sent');
   return issue;
 };
 
@@ -117,19 +117,19 @@ export function issueStateOf(root: string, repository: string, number: number): 
   const issue = readOnlyApi(root, `repos/${repository}/issues/${number}`);
   const state = isObject(issue) ? issue['state'] : undefined;
   if (state === 'open' || state === 'closed') return state;
-  return invalid('github-response-invalid', `GitHub did not say issue #${number} on ${repository} is open or closed; nothing changed; next: check gh auth status, then run the same command again`);
+  return invalid('github-response-invalid', `GitHub did not say issue #${number} on ${repository} is open or closed; nothing changed`);
 }
 
 export function setIssueState(root: string, repository: string, number: number, state: 'open' | 'closed'): void {
   if (issueOf(root, repository, number)['state'] === state) return;
   const changed = api(root, `repos/${repository}/issues/${number}`, { state }, 'PATCH');
-  if (!isObject(changed) || changed['state'] !== state) throw new BountyRefused('github-response-invalid', `GitHub did not confirm the issue is ${state}; next: run the same command again`);
+  if (!isObject(changed) || changed['state'] !== state) throw new BountyRefused('github-response-invalid', `GitHub did not confirm the issue is ${state}`);
 }
 
 /** Posts the comment and returns its id. */
 function postComment(root: string, repository: string, number: number, body: string): number | undefined {
   const response = api(root, `repos/${repository}/issues/${number}/comments`, { body });
-  if (!isObject(response) || response['body'] !== body) throw new BountyRefused('github-response-invalid', 'GitHub did not confirm the comment; next: run the same command again, which posts nothing twice');
+  if (!isObject(response) || response['body'] !== body) throw new BountyRefused('github-response-invalid', 'GitHub did not confirm the comment');
   return typeof response['id'] === 'number' ? response['id'] : undefined;
 }
 
@@ -180,19 +180,19 @@ function payingAfterAccept(id: string, n: number, solver: string, board: string)
  * its present head (by prefix), and the pull request is open or merged into this bounty's branch.
  */
 export function readSolution(root: string, id: string, record: BountyRecord, repository: string, n: number, commit: string): { head: string; solver: string } {
-  if (!Number.isSafeInteger(n) || n < 1) throw new BountyRefused('github-pr-missing', 'next: name an existing pull request number');
+  if (!Number.isSafeInteger(n) || n < 1) throw new BountyRefused('github-pr-missing', 'that is not a pull request number');
   let pull: unknown;
   try { pull = api(root, `repos/${repository}/pulls/${n}`); }
-  catch { throw new BountyRefused('github-pr-missing', `#${n} cannot be read in ${repository}; nothing was sent; next: omakase-box status ${id}`); }
-  if (!isObject(pull) || !isObject(pull['head']) || typeof pull['head']['sha'] !== 'string' || !isObject(pull['user'])) throw new BountyRefused('github-response-invalid', 'GitHub returned unreadable pull request facts; nothing was sent; next: check gh and run the same command again');
-  if (!/^[a-f\d]{7,40}$/i.test(commit)) throw new BountyRefused('commit-missing', `name the commit ${id} #${n} shows in look, seven or more characters; nothing was sent; next: omakase-box look ${id} ${n}`);
+  catch { throw new BountyRefused('github-pr-missing', `#${n} cannot be read in ${repository}; nothing was sent`); }
+  if (!isObject(pull) || !isObject(pull['head']) || typeof pull['head']['sha'] !== 'string' || !isObject(pull['user'])) throw new BountyRefused('github-response-invalid', 'GitHub returned unreadable pull request facts; nothing was sent');
+  if (!/^[a-f\d]{7,40}$/i.test(commit)) throw new BountyRefused('commit-missing', 'that is not a commit: seven or more characters are needed; nothing was sent');
   const head = pull['head']['sha'].toLowerCase();
-  if (!head.startsWith(commit.toLowerCase())) throw new BountyRefused('pull-request-moved', `#${n} is at ${head.slice(0, 7)}, not ${commit.slice(0, 12)}; nothing was sent; next: omakase-box look ${id} ${n}`);
+  if (!head.startsWith(commit.toLowerCase())) throw new BountyRefused('pull-request-moved', `#${n} is at ${head.slice(0, 7)}, not ${commit.slice(0, 12)}; nothing was sent`);
   const base = isObject(pull['base']) ? pull['base'] : {};
   const author = { login: String(pull['user']['login']), id: typeof pull['user']['id'] === 'number' ? pull['user']['id'] : null };
-  if (base['ref'] !== record.github.branch || !isObject(base['repo']) || base['repo']['full_name'] !== repository || samePerson(author, posterOf(record.github))) throw new BountyRefused('pull-request-not-on-bounty', `#${n} is not a solution to ${id}; nothing was sent; next: omakase-box status ${id}`);
+  if (base['ref'] !== record.github.branch || !isObject(base['repo']) || base['repo']['full_name'] !== repository || samePerson(author, posterOf(record.github))) throw new BountyRefused('pull-request-not-on-bounty', `#${n} is not a solution to ${id}; nothing was sent`);
   const merged = pull['merged_at'] !== null && pull['merged_at'] !== undefined;
-  if (!merged && pull['state'] !== 'open') throw new BountyRefused('pull-request-not-open', `#${n} is closed without a merge; nothing was sent; next: omakase-box status ${id}`);
+  if (!merged && pull['state'] !== 'open') throw new BountyRefused('pull-request-not-open', `#${n} is closed without a merge; nothing was sent`);
   return { head, solver: login(pull['user']['login']) };
 }
 
@@ -251,7 +251,7 @@ export function checkAccept(root: string, id: string, n: number, commit: string)
   const { record, repository, number, poster } = postedRecord(root, id);
   // Without a block, the bounty's terms are the website's where it lists this very issue.
   if (record.github.noBlock === true && listedReward(id, repository, number) === null) requireBlock(id, record.github);
-  if (signedAccount(root) !== poster) throw new BountyRefused('accept-not-yours', `${id} was posted by ${poster}; nothing was sent; next: sign in as ${poster}`);
+  if (signedAccount(root) !== poster) throw new BountyRefused('accept-not-yours', `${id} was posted by ${poster}; nothing was sent`);
   const { head, solver } = readSolution(root, id, record, repository, n, commit);
   const place = placeOf(record);
   const recorded = recordedFor(place);
@@ -265,25 +265,24 @@ export function checkAccept(root: string, id: string, n: number, commit: string)
 }
 
 /**
- * BT107: the last line of `look` on a posted bounty: what accepting means, before anyone does. Nothing accepted: accept,
- * and the owed amount rides only with a reward; empty, no line, when the issue is closed and so is the pull request, without
- * a merge. Otherwise the accepted solution is named, followed by `close` while the
- * issue is open (AC1).
+ * BT107: the last line of `look` on a posted bounty: what accepting means, before anyone does. Nothing accepted, with a
+ * reward: what accepting owes. Nothing accepted otherwise, or with the website unreachable: the solution's number and
+ * commit. Empty, no line, when the issue is closed and so is the pull request, without a merge. Accepted: the number.
  */
 export function mergeMeaningLine(root: string, record: BountyRecord, attempt: { readonly n: number; readonly commit: string; readonly author?: string }): string {
-  const offer = `next: omakase-box accept ${record.id} ${attempt.n} ${attempt.commit.slice(0, 7)}`;
+  const short = attempt.commit.slice(0, 7);
+  const isAt = `#${attempt.n} is at ${short}.`;
   const nothingToAccept = (): boolean => record.github.issue !== null && closedUnmerged(root, record.github.repository, record.github.branch, attempt.n)
     && issueStateOf(root, record.github.repository, record.github.issue.number) === 'closed';
   // With no usable answer from the website: no amount, and nothing about what is accepted.
-  if (record.github.issue !== null && websiteDown(record.id)) return nothingToAccept() ? '' : `${UNREACHABLE_LINE}\n${offer}`;
+  if (record.github.issue !== null && websiteDown(record.id)) return nothingToAccept() ? '' : `${UNREACHABLE_LINE}\n${isAt}`;
   const accepted = record.github.issue === null ? null : acceptanceFor(root, record);
-  if (accepted !== null) {
-    return record.github.issueState === 'closed' ? `next: #${accepted.n} is accepted` : `#${accepted.n} is accepted\nnext: omakase-box close ${record.id}`;
-  }
+  if (accepted !== null) return `#${accepted.n} is accepted`;
   if (nothingToAccept()) return '';
   const amount = rewardOf(record);
-  const owed = amount !== null && amount > 0 ? ` (you then owe ${solverPayee(attempt.author ?? null)} $${amount})` : '';
-  return `${offer}${owed}`;
+  return amount !== null && amount > 0
+    ? `If you accept #${attempt.n} at ${short}, ${solverPayee(attempt.author ?? null)} earns $${amount}.`
+    : isAt;
 }
 
 function closedUnmerged(root: string, repository: string, branch: string, n: number): boolean {

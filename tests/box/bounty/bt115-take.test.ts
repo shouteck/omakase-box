@@ -58,15 +58,14 @@ describe('take writes nothing to GitHub (BT115)', { timeout: 120000 }, () => {
     expect(loadTaken(id)).toEqual({ id, repository: 'owner/project', baseCommit: base, issue: 1, poster: 'owner', workspace });
   }, OTHERS));
 
-  it('prints exactly the four lines: Taken, Folder, the protective sentence, and the next step', () => postedFixture(({ bare, id }) => {
+  it('prints exactly the three lines: Taken, Folder, and the protective sentence', () => postedFixture(({ bare, id }) => {
     listed(bare, id);
     const result = takeBounty(id);
     if (result.kind !== 'taken') throw new Error('not taken');
     expect(result.lines).toEqual([
       `Taken: ${id}`,
       `Folder: ${result.workspace}`,
-      'This is a stranger\'s code. Work only in this folder, with no credentials in reach.',
-      `next: commit your work there, then omakase-box submit ${id}`
+      'This is a stranger\'s code. Work only in this folder, with no credentials in reach.'
     ]);
   }, OTHERS));
 

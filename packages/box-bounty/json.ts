@@ -28,9 +28,9 @@ import type { BountyTask } from './solving.js';
 import type { PostResult } from './post.js';
 import { readAccountBounties } from './rebuild.js';
 import { isOpenStage,listRecords,loadRecord } from './record.js';
-import { aboveMaximum,boardAddress,boardFact,closedPayLines,dealUnknown,paymentOf,payingOf,readBoardFacts,onTheWebsite,rewardOf } from './board.js';
+import { boardAddress,boardFact,closedPayLines,dealUnknown,paymentOf,payingOf,readBoardFacts,onTheWebsite,rewardOf } from './board.js';
 import { notAccepted } from './accept.js';
-import { bountyAge,nextStep } from './render.js';
+import { bountyAge } from './render.js';
 import { CLOSE_FOREIGN_FIELDS,LOOK_FOREIGN_FIELDS,STATUS_FOREIGN_FIELDS,TAKE_FOREIGN_FIELDS,TASK_FOREIGN_FIELDS } from './untrusted.js';
 import type { ForeignField } from './untrusted.js';
 import type { BountyRecord } from './record.js';
@@ -100,7 +100,6 @@ const bountyEntry = (repoRoot: string, record: BountyRecord): JsonObject => {
     },
     github: githubEntry(record.github),
     notAccepted: unknown ? null : notAccepted(record).map(waiting => ({ ...waiting })),
-    next: nextStep(record, aboveMaximum(repoRoot, record), unknown),
     corrupt: false
   };
 };
@@ -122,7 +121,6 @@ const corruptEntry = (file: string): JsonObject => ({
   owed_now: null,
   github: null,
   notAccepted: [],
-  next: null,
   corrupt: true
 });
 
@@ -153,7 +151,7 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
   const down = paying.down || records.some(record => dealUnknown(repoRoot, record));
   const asked = boardAddress() !== '' && (onTheWebsite(listed).length > 0 || closed.length > 0);
   return {
-    schema: 'box-bounty/status@10',
+    schema: 'box-bounty/status@11',
     repository,
     acting: actingOn(repoRoot),
     // PF5: the board's address, and what it has not been told yet and why.
@@ -169,14 +167,14 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
 
 // ---- look ----------------------------------------------------------------
 
-/** What a `look@3` document is about: one solution, or a bounty's task. */
+/** What a look document is about: one solution (look@4) or a bounty's task (look@5). */
 export type LookKind = 'solution' | 'task';
 
-/** `look <id>`: the task as the website states it, whole. `look@4`: `taskTruncated` is gone; the solution document stays `look@3`. */
+/** `look <id>`: the task as the website states it, whole (look@5). */
 export function lookTaskDocument(bounty: BountyTask): JsonObject {
   const kind: LookKind = 'task';
-  const { id, reward, paysOnMerge, repository, title, task, issue, page, owner, open, next } = bounty;
-  return { schema: 'box-bounty/look@4', kind, id, reward, paysOnMerge, repository, title, task, issue, page, owner, open, next, foreignFields: TASK_FOREIGN_FIELDS };
+  const { id, reward, paysOnMerge, repository, title, task, issue, page, owner, open } = bounty;
+  return { schema: 'box-bounty/look@5', kind, id, reward, paysOnMerge, repository, title, task, issue, page, owner, open, foreignFields: TASK_FOREIGN_FIELDS };
 }
 
 // From the LookResult `lookBounty` returned — the same record, attempt and
@@ -190,7 +188,7 @@ export function lookDocument(result: LookResult): JsonObject {
           : 'changed';
   const kind: LookKind = 'solution';
   return {
-    schema: 'box-bounty/look@3', kind,
+    schema: 'box-bounty/look@4', kind,
     id: result.record.id,
     n: attempt.n,
     pullRequest: attempt.pr,
@@ -212,19 +210,12 @@ export function lookDocument(result: LookResult): JsonObject {
 
 // ---- BT61: one document for every refusal and usage error -----------------
 
-/** The text before and after the last "; next: " every refusal carries (BT40). The message and the step are plain strings:
-    JSON.stringify does the escaping, so a path or a name a stranger chose stays exactly the characters it was. */
-export function splitNext(message: string): { readonly message: string; readonly next: string | null } {
-  const at = message.lastIndexOf('; next: ');
-  return at < 0 ? { message, next: null } : { message: message.slice(0, at), next: message.slice(at + '; next: '.length) };
-}
-
-/** `box-bounty/refusal@2`: what a refusal or a usage error is under --json. `refused` is the name the text view prints
+/** `box-bounty/refusal@3`: what a refusal or a usage error is under --json. `message` is the whole message, as the text view prints it.
+    `refused` is the name the text view prints
     (`<command> refused (<name>)`), or "usage" for a usage error (exit 2) and "failed" for an unexpected failure (exit 1);
     `usage` holds the usage lines of a usage error and is null otherwise. */
 export function refusalDocument(command: string, refused: string, message: string, exitCode: number, usage: readonly string[] | null = null): JsonObject {
-  const split = splitNext(message);
-  return { schema: 'box-bounty/refusal@2', command, refused, message: split.message, next: split.next, exitCode, usage: usage === null ? null : [...usage] };
+  return { schema: 'box-bounty/refusal@3', command, refused, message, exitCode, usage: usage === null ? null : [...usage] };
 }
 
 // ---- BT61: one document per command ---------------------------------------
@@ -236,8 +227,8 @@ export function refusalDocument(command: string, refused: string, message: strin
 // which under --json go here and never to standard output. Text a stranger wrote appears nowhere in
 // these: a solution's pull request text is `look --json`'s `fromOthers`, and these documents hold only the tool's own words.
 
-// post, take and close are @2; every other command's is @1.
-const VERSIONS: Readonly<Record<string, number>> = { post: 2, take: 2, close: 2, accept: 2 };
+// post is @3; take, close and accept are @2; every other command's is @1.
+const VERSIONS: Readonly<Record<string, number>> = { post: 3, take: 2, close: 2, accept: 2 };
 const commandDocument = (command: string, facts: JsonObject, lines: readonly string[], notices: readonly string[], foreign: readonly ForeignField[] = []): JsonObject =>
   ({ schema: `box-bounty/${command}@${VERSIONS[command] ?? 1}`, ...facts, lines: [...lines], notices: [...notices], foreignFields: [...foreign] });
 
@@ -252,8 +243,7 @@ export function postDocument(result: PostResult, lines: readonly string[], notic
     base: record?.github.base ?? null, commit: record?.github.commit ?? (result.outcome === 'already-open' ? result.found.commit : null),
     issue: { number: issue.number, url: issue.url },
     reward: result.outcome === 'already-open' ? result.found.reward : result.outcome === 'finished' ? rewardOf(result.record) : boundAmount(result.record) ?? null,
-    notIncluded: result.outcome === 'already-open' ? null : result.notIncluded,
-    next: `omakase-box status ${id}`
+    notIncluded: result.outcome === 'already-open' ? null : result.notIncluded
   }, lines, notices);
 }
 

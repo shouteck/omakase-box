@@ -29,27 +29,26 @@ field box-bounty/close@2 notices array
 field box-bounty/close@2 outcome string
 field box-bounty/close@2 recorded null
 field box-bounty/close@2 schema string
-field box-bounty/discover@4 board string
-field box-bounty/discover@4 bounties array
-field box-bounty/discover@4 bounties[] object
-field box-bounty/discover@4 bounties[].ageDays null|number
-field box-bounty/discover@4 bounties[].branch null|string
-field box-bounty/discover@4 bounties[].id string
-field box-bounty/discover@4 bounties[].language null|string
-field box-bounty/discover@4 bounties[].owner null|string
-field box-bounty/discover@4 bounties[].page null|string
-field box-bounty/discover@4 bounties[].paysOnMerge boolean|null
-field box-bounty/discover@4 bounties[].repository string
-field box-bounty/discover@4 bounties[].reward number
-field box-bounty/discover@4 bounties[].solutionsOpen null|number
-field box-bounty/discover@4 bounties[].title string
-field box-bounty/discover@4 foreignFields array
-field box-bounty/discover@4 foreignFields[] object
-field box-bounty/discover@4 foreignFields[].field string
-field box-bounty/discover@4 foreignFields[].source string
-field box-bounty/discover@4 next string
-field box-bounty/discover@4 schema string
-field box-bounty/discover@4 unreadable number
+field box-bounty/discover@5 board string
+field box-bounty/discover@5 bounties array
+field box-bounty/discover@5 bounties[] object
+field box-bounty/discover@5 bounties[].ageDays null|number
+field box-bounty/discover@5 bounties[].branch null|string
+field box-bounty/discover@5 bounties[].id string
+field box-bounty/discover@5 bounties[].language null|string
+field box-bounty/discover@5 bounties[].owner null|string
+field box-bounty/discover@5 bounties[].page null|string
+field box-bounty/discover@5 bounties[].paysOnMerge boolean|null
+field box-bounty/discover@5 bounties[].repository string
+field box-bounty/discover@5 bounties[].reward number
+field box-bounty/discover@5 bounties[].solutionsOpen null|number
+field box-bounty/discover@5 bounties[].title string
+field box-bounty/discover@5 foreignFields array
+field box-bounty/discover@5 foreignFields[] object
+field box-bounty/discover@5 foreignFields[].field string
+field box-bounty/discover@5 foreignFields[].source string
+field box-bounty/discover@5 schema string
+field box-bounty/discover@5 unreadable number
 field box-bounty/edit@1 foreignFields array
 field box-bounty/edit@1 id string
 field box-bounty/edit@1 lines array
@@ -63,131 +62,127 @@ field box-bounty/help@1 lines array
 field box-bounty/help@1 lines[] string
 field box-bounty/help@1 notices array
 field box-bounty/help@1 schema string
-field box-bounty/look@3 author string
-field box-bounty/look@3 commit string
-field box-bounty/look@3 diff string
-field box-bounty/look@3 files array
-field box-bounty/look@3 files[] object
-field box-bounty/look@3 files[].change string
-field box-bounty/look@3 files[].path string
-field box-bounty/look@3 foreignFields array
-field box-bounty/look@3 foreignFields[] object
-field box-bounty/look@3 foreignFields[].field string
-field box-bounty/look@3 foreignFields[].source string
-field box-bounty/look@3 fromOthers object
-field box-bounty/look@3 fromOthers.from string
-field box-bounty/look@3 fromOthers.text string
-field box-bounty/look@3 id string
-field box-bounty/look@3 kind string
-field box-bounty/look@3 large boolean
-field box-bounty/look@3 n number
-field box-bounty/look@3 pullRequest number
-field box-bounty/look@3 report array
-field box-bounty/look@3 report[] string
-field box-bounty/look@3 schema string
-field box-bounty/look@3 tooLarge null
+field box-bounty/look@4 author string
+field box-bounty/look@4 commit string
+field box-bounty/look@4 diff string
+field box-bounty/look@4 files array
+field box-bounty/look@4 files[] object
+field box-bounty/look@4 files[].change string
+field box-bounty/look@4 files[].path string
 field box-bounty/look@4 foreignFields array
 field box-bounty/look@4 foreignFields[] object
 field box-bounty/look@4 foreignFields[].field string
 field box-bounty/look@4 foreignFields[].source string
+field box-bounty/look@4 fromOthers object
+field box-bounty/look@4 fromOthers.from string
+field box-bounty/look@4 fromOthers.text string
 field box-bounty/look@4 id string
-field box-bounty/look@4 issue string
 field box-bounty/look@4 kind string
-field box-bounty/look@4 next string
-field box-bounty/look@4 open boolean
-field box-bounty/look@4 owner string
-field box-bounty/look@4 page string
-field box-bounty/look@4 paysOnMerge boolean
-field box-bounty/look@4 repository string
-field box-bounty/look@4 reward number
+field box-bounty/look@4 large boolean
+field box-bounty/look@4 n number
+field box-bounty/look@4 pullRequest number
+field box-bounty/look@4 report array
+field box-bounty/look@4 report[] string
 field box-bounty/look@4 schema string
-field box-bounty/look@4 task string
-field box-bounty/look@4 title string
-field box-bounty/post@2 base string
-field box-bounty/post@2 branch string
-field box-bounty/post@2 commit string
-field box-bounty/post@2 destination string
-field box-bounty/post@2 foreignFields array
-field box-bounty/post@2 id string
-field box-bounty/post@2 issue object
-field box-bounty/post@2 issue.number number
-field box-bounty/post@2 issue.url string
-field box-bounty/post@2 lines array
-field box-bounty/post@2 lines[] string
-field box-bounty/post@2 next string
-field box-bounty/post@2 notIncluded number
-field box-bounty/post@2 notices array
-field box-bounty/post@2 outcome string
-field box-bounty/post@2 repository string
-field box-bounty/post@2 reward number
-field box-bounty/post@2 schema string
-field box-bounty/refusal@2 command string
-field box-bounty/refusal@2 exitCode number
-field box-bounty/refusal@2 message string
-field box-bounty/refusal@2 next null|string
-field box-bounty/refusal@2 refused string
-field box-bounty/refusal@2 schema string
-field box-bounty/refusal@2 usage array|null
-field box-bounty/refusal@2 usage[] string
+field box-bounty/look@4 tooLarge null
+field box-bounty/look@5 foreignFields array
+field box-bounty/look@5 foreignFields[] object
+field box-bounty/look@5 foreignFields[].field string
+field box-bounty/look@5 foreignFields[].source string
+field box-bounty/look@5 id string
+field box-bounty/look@5 issue string
+field box-bounty/look@5 kind string
+field box-bounty/look@5 open boolean
+field box-bounty/look@5 owner string
+field box-bounty/look@5 page string
+field box-bounty/look@5 paysOnMerge boolean
+field box-bounty/look@5 repository string
+field box-bounty/look@5 reward number
+field box-bounty/look@5 schema string
+field box-bounty/look@5 task string
+field box-bounty/look@5 title string
+field box-bounty/post@3 base string
+field box-bounty/post@3 branch string
+field box-bounty/post@3 commit string
+field box-bounty/post@3 destination string
+field box-bounty/post@3 foreignFields array
+field box-bounty/post@3 id string
+field box-bounty/post@3 issue object
+field box-bounty/post@3 issue.number number
+field box-bounty/post@3 issue.url string
+field box-bounty/post@3 lines array
+field box-bounty/post@3 lines[] string
+field box-bounty/post@3 notIncluded number
+field box-bounty/post@3 notices array
+field box-bounty/post@3 outcome string
+field box-bounty/post@3 repository string
+field box-bounty/post@3 reward number
+field box-bounty/post@3 schema string
+field box-bounty/refusal@3 command string
+field box-bounty/refusal@3 exitCode number
+field box-bounty/refusal@3 message string
+field box-bounty/refusal@3 refused string
+field box-bounty/refusal@3 schema string
+field box-bounty/refusal@3 usage array|null
+field box-bounty/refusal@3 usage[] string
 field box-bounty/setup@1 action string
 field box-bounty/setup@1 lines array
 field box-bounty/setup@1 lines[] string
 field box-bounty/setup@1 notices array
 field box-bounty/setup@1 schema string
-field box-bounty/status@10 acting null
-field box-bounty/status@10 board object
-field box-bounty/status@10 board.address null
-field box-bounty/status@10 board.answered null
-field box-bounty/status@10 bounties array
-field box-bounty/status@10 bounties[] object
-field box-bounty/status@10 bounties[].accepted null|object
-field box-bounty/status@10 bounties[].accepted.commit string
-field box-bounty/status@10 bounties[].accepted.n number
-field box-bounty/status@10 bounties[].accepted.solver string
-field box-bounty/status@10 bounties[].baseCommit string
-field box-bounty/status@10 bounties[].board null
-field box-bounty/status@10 bounties[].corrupt boolean
-field box-bounty/status@10 bounties[].createdAt string
-field box-bounty/status@10 bounties[].github object
-field box-bounty/status@10 bounties[].github.account string
-field box-bounty/status@10 bounties[].github.branch string
-field box-bounty/status@10 bounties[].github.commit string
-field box-bounty/status@10 bounties[].github.issue object
-field box-bounty/status@10 bounties[].github.issue.number number
-field box-bounty/status@10 bounties[].github.issue.url string
-field box-bounty/status@10 bounties[].github.lifecycle string
-field box-bounty/status@10 bounties[].github.pending null
-field box-bounty/status@10 bounties[].github.pullRequests array
-field box-bounty/status@10 bounties[].github.pullRequests[] object
-field box-bounty/status@10 bounties[].github.pullRequests[].author string
-field box-bounty/status@10 bounties[].github.pullRequests[].commit string
-field box-bounty/status@10 bounties[].github.pullRequests[].n number
-field box-bounty/status@10 bounties[].github.repository string
-field box-bounty/status@10 bounties[].github.state string
-field box-bounty/status@10 bounties[].github.unavailable null
-field box-bounty/status@10 bounties[].id string
-field box-bounty/status@10 bounties[].lastActivityAt string
-field box-bounty/status@10 bounties[].next null|string
-field box-bounty/status@10 bounties[].notAccepted array
-field box-bounty/status@10 bounties[].openedAt string
-field box-bounty/status@10 bounties[].owed_now null|object
-field box-bounty/status@10 bounties[].owed_now.amount number
-field box-bounty/status@10 bounties[].owed_now.currency string
-field box-bounty/status@10 bounties[].owed_now.note string
-field box-bounty/status@10 bounties[].owed_now.record_payment null
-field box-bounty/status@10 bounties[].owed_now.solver string
-field box-bounty/status@10 bounties[].owed_now.way string
-field box-bounty/status@10 bounties[].payment null
-field box-bounty/status@10 bounties[].reward number
-field box-bounty/status@10 bounties[].stage string
-field box-bounty/status@10 bounties[].title string
-field box-bounty/status@10 closed array
-field box-bounty/status@10 foreignFields array
-field box-bounty/status@10 foreignFields[] object
-field box-bounty/status@10 foreignFields[].field string
-field box-bounty/status@10 foreignFields[].source string
-field box-bounty/status@10 repository string
-field box-bounty/status@10 schema string
+field box-bounty/status@11 acting null
+field box-bounty/status@11 board object
+field box-bounty/status@11 board.address null
+field box-bounty/status@11 board.answered null
+field box-bounty/status@11 bounties array
+field box-bounty/status@11 bounties[] object
+field box-bounty/status@11 bounties[].accepted null|object
+field box-bounty/status@11 bounties[].accepted.commit string
+field box-bounty/status@11 bounties[].accepted.n number
+field box-bounty/status@11 bounties[].accepted.solver string
+field box-bounty/status@11 bounties[].baseCommit string
+field box-bounty/status@11 bounties[].board null
+field box-bounty/status@11 bounties[].corrupt boolean
+field box-bounty/status@11 bounties[].createdAt string
+field box-bounty/status@11 bounties[].github object
+field box-bounty/status@11 bounties[].github.account string
+field box-bounty/status@11 bounties[].github.branch string
+field box-bounty/status@11 bounties[].github.commit string
+field box-bounty/status@11 bounties[].github.issue object
+field box-bounty/status@11 bounties[].github.issue.number number
+field box-bounty/status@11 bounties[].github.issue.url string
+field box-bounty/status@11 bounties[].github.lifecycle string
+field box-bounty/status@11 bounties[].github.pending null
+field box-bounty/status@11 bounties[].github.pullRequests array
+field box-bounty/status@11 bounties[].github.pullRequests[] object
+field box-bounty/status@11 bounties[].github.pullRequests[].author string
+field box-bounty/status@11 bounties[].github.pullRequests[].commit string
+field box-bounty/status@11 bounties[].github.pullRequests[].n number
+field box-bounty/status@11 bounties[].github.repository string
+field box-bounty/status@11 bounties[].github.state string
+field box-bounty/status@11 bounties[].github.unavailable null
+field box-bounty/status@11 bounties[].id string
+field box-bounty/status@11 bounties[].lastActivityAt string
+field box-bounty/status@11 bounties[].notAccepted array
+field box-bounty/status@11 bounties[].openedAt string
+field box-bounty/status@11 bounties[].owed_now null|object
+field box-bounty/status@11 bounties[].owed_now.amount number
+field box-bounty/status@11 bounties[].owed_now.currency string
+field box-bounty/status@11 bounties[].owed_now.note string
+field box-bounty/status@11 bounties[].owed_now.record_payment null
+field box-bounty/status@11 bounties[].owed_now.solver string
+field box-bounty/status@11 bounties[].owed_now.way string
+field box-bounty/status@11 bounties[].payment null
+field box-bounty/status@11 bounties[].reward number
+field box-bounty/status@11 bounties[].stage string
+field box-bounty/status@11 bounties[].title string
+field box-bounty/status@11 closed array
+field box-bounty/status@11 foreignFields array
+field box-bounty/status@11 foreignFields[] object
+field box-bounty/status@11 foreignFields[].field string
+field box-bounty/status@11 foreignFields[].source string
+field box-bounty/status@11 repository string
+field box-bounty/status@11 schema string
 field box-bounty/submit@1 branch string
 field box-bounty/submit@1 changedFiles number
 field box-bounty/submit@1 foreignFields array
@@ -358,35 +353,36 @@ refusal unknown-bounty
 refusal usage
 refusal workspace-exists
 schema box-bounty/close@2
-schema box-bounty/discover@4
+schema box-bounty/discover@5
 schema box-bounty/edit@1
 schema box-bounty/help@1
-schema box-bounty/look@3
 schema box-bounty/look@4
-schema box-bounty/post@2
-schema box-bounty/refusal@2
+schema box-bounty/look@5
+schema box-bounty/post@3
+schema box-bounty/refusal@3
 schema box-bounty/setup@1
-schema box-bounty/status@10
+schema box-bounty/status@11
 schema box-bounty/submit@1
 schema box-bounty/take@2
 values box-bounty/close@2 foreignFields[].source closed other%20account|solver
 values box-bounty/close@2 outcome open accepted|already-closed|closed
-values box-bounty/discover@4 foreignFields[].source closed other%20account|solver
-values box-bounty/look@3 files[].change open added|changed|deleted
-values box-bounty/look@3 foreignFields[].source closed other%20account|solver
-values box-bounty/look@3 kind open solution|task
-values box-bounty/look@3 tooLarge.reason open solution-too-large-to-show
+values box-bounty/discover@5 foreignFields[].source closed other%20account|solver
+values box-bounty/look@4 files[].change open added|changed|deleted
+values box-bounty/look@4 foreignFields[].source closed other%20account|solver
 values box-bounty/look@4 kind open solution|task
-values box-bounty/refusal@2 refused open above-maximum|accept-not-yours|already-accepted|already-open|already-taken|answer-empty|answer-unsafe-path|board-off|board-unread|bounty-ambiguous|bounty-busy|bounty-ended|bounty-id-invalid|bounty-not-open|branch-moved|commit-missing|failed|fork-name-taken|git-missing|git-too-old|github-account-changed|github-behind|github-bounty-mismatch|github-bounty-not-yours|github-branch-changed|github-cli-missing|github-cli-too-old|github-cli-unsafe|github-command-failed|github-fork-failed|github-git-failed|github-issue-mismatch|github-no-public-base|github-not-signed-in|github-permission-denied|github-post-incomplete|github-pr-changed|github-pr-missing|github-pr-not-descended|github-pr-unreadable|github-pr-wrong-branch|github-private-repository|github-push-denied|github-push-refused|github-rate-limited|github-rejected|github-remote-mismatch|github-remote-required|github-repository-missing|github-response-invalid|github-unavailable|github-unreachable|github-visibility-unreadable|issue-too-large|missing-task|not-a-repository|not-github-posted|not-taken|nothing-owed|nothing-to-submit|post-unfinished|pull-request-closed|pull-request-head|pull-request-moved|pull-request-not-on-bounty|pull-request-not-open|record-corrupt|record-write-failed|repository-address-required|repository-choice-needed|repository-destination-mismatch|reward-amount-invalid|reward-required|solution-unreadable|taken-record-unreadable|taken-status-options|task-marks-missing|uncommitted-changes|unknown-bounty|usage|workspace-exists
+values box-bounty/look@4 tooLarge.reason open solution-too-large-to-show
+values box-bounty/look@5 foreignFields[].source closed other%20account|solver
+values box-bounty/look@5 kind open solution|task
+values box-bounty/refusal@3 refused open above-maximum|accept-not-yours|already-accepted|already-open|already-taken|answer-empty|answer-unsafe-path|board-off|board-unread|bounty-ambiguous|bounty-busy|bounty-ended|bounty-id-invalid|bounty-not-open|branch-moved|commit-missing|failed|fork-name-taken|git-missing|git-too-old|github-account-changed|github-behind|github-bounty-mismatch|github-bounty-not-yours|github-branch-changed|github-cli-missing|github-cli-too-old|github-cli-unsafe|github-command-failed|github-fork-failed|github-git-failed|github-issue-mismatch|github-no-public-base|github-not-signed-in|github-permission-denied|github-post-incomplete|github-pr-changed|github-pr-missing|github-pr-not-descended|github-pr-unreadable|github-pr-wrong-branch|github-private-repository|github-push-denied|github-push-refused|github-rate-limited|github-rejected|github-remote-mismatch|github-remote-required|github-repository-missing|github-response-invalid|github-unavailable|github-unreachable|github-visibility-unreadable|issue-too-large|missing-task|not-a-repository|not-github-posted|not-taken|nothing-owed|nothing-to-submit|post-unfinished|pull-request-closed|pull-request-head|pull-request-moved|pull-request-not-on-bounty|pull-request-not-open|record-corrupt|record-write-failed|repository-address-required|repository-choice-needed|repository-destination-mismatch|reward-amount-invalid|reward-required|solution-unreadable|taken-record-unreadable|taken-status-options|task-marks-missing|uncommitted-changes|unknown-bounty|usage|workspace-exists
 values box-bounty/setup@1 action open help|remove|setup
-values box-bounty/status@10 bounties[].board.kind open listed|not-listed|unreachable
-values box-bounty/status@10 bounties[].board.payment open confirmed|disputed|no-reward|nothing-owed|owed|recorded
-values box-bounty/status@10 bounties[].github.lifecycle open branch-pushed|posted|preparing
-values box-bounty/status@10 bounties[].github.state open closed|open
-values box-bounty/status@10 bounties[].github.unavailable.reason open above-maximum|accept-not-yours|already-accepted|already-open|already-taken|answer-empty|answer-unsafe-path|board-off|board-unread|bounty-ambiguous|bounty-busy|bounty-ended|bounty-id-invalid|bounty-not-open|branch-moved|commit-missing|failed|fork-name-taken|git-missing|git-too-old|github-account-changed|github-behind|github-bounty-mismatch|github-bounty-not-yours|github-branch-changed|github-cli-missing|github-cli-too-old|github-cli-unsafe|github-command-failed|github-fork-failed|github-git-failed|github-issue-mismatch|github-no-public-base|github-not-signed-in|github-permission-denied|github-post-incomplete|github-pr-changed|github-pr-missing|github-pr-not-descended|github-pr-unreadable|github-pr-wrong-branch|github-private-repository|github-push-denied|github-push-refused|github-rate-limited|github-rejected|github-remote-mismatch|github-remote-required|github-repository-missing|github-response-invalid|github-status-unavailable|github-unavailable|github-unreachable|github-visibility-unreadable|issue-too-large|missing-task|not-a-repository|not-github-posted|not-taken|nothing-owed|nothing-to-submit|post-unfinished|pull-request-closed|pull-request-head|pull-request-moved|pull-request-not-on-bounty|pull-request-not-open|record-corrupt|record-write-failed|repository-address-required|repository-choice-needed|repository-destination-mismatch|reward-amount-invalid|reward-required|solution-unreadable|taken-record-unreadable|taken-status-options|task-marks-missing|uncommitted-changes|unknown-bounty|usage|workspace-exists
-values box-bounty/status@10 bounties[].notAccepted[].state open merged
-values box-bounty/status@10 bounties[].stage open accepted|closed|posted|posting
-values box-bounty/status@10 foreignFields[].source closed other%20account|solver
+values box-bounty/status@11 bounties[].board.kind open listed|not-listed|unreachable
+values box-bounty/status@11 bounties[].board.payment open confirmed|disputed|no-reward|nothing-owed|owed|recorded
+values box-bounty/status@11 bounties[].github.lifecycle open branch-pushed|posted|preparing
+values box-bounty/status@11 bounties[].github.state open closed|open
+values box-bounty/status@11 bounties[].github.unavailable.reason open above-maximum|accept-not-yours|already-accepted|already-open|already-taken|answer-empty|answer-unsafe-path|board-off|board-unread|bounty-ambiguous|bounty-busy|bounty-ended|bounty-id-invalid|bounty-not-open|branch-moved|commit-missing|failed|fork-name-taken|git-missing|git-too-old|github-account-changed|github-behind|github-bounty-mismatch|github-bounty-not-yours|github-branch-changed|github-cli-missing|github-cli-too-old|github-cli-unsafe|github-command-failed|github-fork-failed|github-git-failed|github-issue-mismatch|github-no-public-base|github-not-signed-in|github-permission-denied|github-post-incomplete|github-pr-changed|github-pr-missing|github-pr-not-descended|github-pr-unreadable|github-pr-wrong-branch|github-private-repository|github-push-denied|github-push-refused|github-rate-limited|github-rejected|github-remote-mismatch|github-remote-required|github-repository-missing|github-response-invalid|github-status-unavailable|github-unavailable|github-unreachable|github-visibility-unreadable|issue-too-large|missing-task|not-a-repository|not-github-posted|not-taken|nothing-owed|nothing-to-submit|post-unfinished|pull-request-closed|pull-request-head|pull-request-moved|pull-request-not-on-bounty|pull-request-not-open|record-corrupt|record-write-failed|repository-address-required|repository-choice-needed|repository-destination-mismatch|reward-amount-invalid|reward-required|solution-unreadable|taken-record-unreadable|taken-status-options|task-marks-missing|uncommitted-changes|unknown-bounty|usage|workspace-exists
+values box-bounty/status@11 bounties[].notAccepted[].state open merged
+values box-bounty/status@11 bounties[].stage open accepted|closed|posted|posting
+values box-bounty/status@11 foreignFields[].source closed other%20account|solver
 values box-bounty/submit@1 foreignFields[].source closed other%20account|solver
 values box-bounty/submit@1 outcome open already-submitted|submitted|updated
 values box-bounty/take@2 foreignFields[].source closed other%20account|solver

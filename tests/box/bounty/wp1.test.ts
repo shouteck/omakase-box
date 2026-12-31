@@ -58,7 +58,7 @@ describe('post tells the website', { timeout: 180000 }, () => {
     routes({ [POSTED]: listedAnswer });
     const lines = postLines(repo);
     const id = idIn(lines);
-    expect(lines.slice(-1)).toEqual([`next: omakase-box status ${id}`]);
+    expect(lines.join('\n')).not.toContain('next:');
     expect(lines.join('\n')).not.toMatch(/listed/i);
     expect(tellings().map(request => [request.path, JSON.parse(request.body)])).toEqual([[`/api/bounties/${id}/posted`, { repository: 'owner/project', issue: loadRecord(repo, id).github.issue!.number }]]);
   }));
@@ -67,7 +67,7 @@ describe('post tells the website', { timeout: 180000 }, () => {
     setBoardAddress(board);
     routes({ [POSTED]: { status: 404, body: { error: 'x', not_listed: { reason: 'above-maximum', issues: ['$REPOSITORY#$ISSUE'] } } } });
     const lines = postLines(repo);
-    expect(lines.slice(-2)).toEqual([ABOVE, `next: omakase-box status ${idIn(lines)}`]);
+    expect(lines.slice(-1)).toEqual([ABOVE]);
   }));
 
   it.each([
@@ -79,7 +79,7 @@ describe('post tells the website', { timeout: 180000 }, () => {
     setBoardAddress(board);
     routes({ [POSTED]: route });
     const lines = postLines(repo);
-    expect(lines.slice(-2)).toEqual([NOT_YET, `next: omakase-box status ${idIn(lines)}`]);
+    expect(lines.slice(-1)).toEqual([NOT_YET]);
   }));
 
   it('e. a website that does not answer, or is not there: posted within the time limit', () => unpostedFixture(({ repo }) => {
@@ -114,7 +114,7 @@ const left = (context: { repo: string; bare: string; state(): GhState }) => {
   const { issues, comments, labels } = context.state();
   return { issues, comments, labels, remote: git(context.bare, ['for-each-ref']), refs: git(context.repo, ['for-each-ref']), records: listRecords(context.repo).map(entry => entry.file) };
 };
-const ABOVE_REFUSAL = 'Not posted: above your maximum per bounty. Change it: omakasebox.dev/me';
+const ABOVE_REFUSAL = 'Not posted: above your maximum per bounty (omakasebox.dev/me)';
 const UNREAD_REFUSAL = 'Not posted: Omakase Box could not be reached';
 
 describe('post asks before it creates anything', { timeout: 180000 }, () => {
@@ -156,7 +156,7 @@ describe('post asks before it creates anything', { timeout: 180000 }, () => {
     routes({ [ASKING]: { status: 200, body: { allowed: false } } });
     const before = left(context);
     const id = listRecords(repo)[0]!.record!.id;
-    expect(() => post(repo)).toThrow(`${ABOVE_REFUSAL}; next: run the same omakase-box post again, or omakase-box close ${id}`);
+    expect(() => post(repo)).toThrow(`${ABOVE_REFUSAL}`);
     expect(left(context)).toEqual(before);
     routes({});
     expect(post(repo)).toMatchObject({ outcome: 'finished' });
@@ -206,7 +206,7 @@ describe('g. the website gives no usable answer', { timeout: 180000 }, () => {
       expect(said).toContain(`box-bounty/${id}`);
       expect(said).toContain('/issues/');
       expect(said).toContain('by solver1');
-      expect(said).toContain(`next: omakase-box status ${id}`);
+      expect(said).not.toContain('next:');
       expect(said.split(UNREACHABLE)).toHaveLength(2);
       expect(said).not.toMatch(DEAL);
       expect(said).not.toContain('omakase-box close');
@@ -216,15 +216,15 @@ describe('g. the website gives no usable answer', { timeout: 180000 }, () => {
   it.each(DOWN)('%s: status --json holds null for the deal and says the website did not answer', (_name, down) => accepted(({ repo, id }) => {
     down();
     const document = JSON.parse(cli(repo, 'status', '--json'));
-    expect(document.schema).toBe('box-bounty/status@10');
+    expect(document.schema).toBe('box-bounty/status@11');
     expect(document.board).toMatchObject({ answered: false });
-    expect(document.bounties[0]).toMatchObject({ id, stage: 'posted', reward: null, accepted: null, payment: null, owed_now: null, notAccepted: null, next: `omakase-box status ${id}` });
+    expect(document.bounties[0]).toMatchObject({ id, stage: 'posted', reward: null, accepted: null, payment: null, owed_now: null, notAccepted: null });
   }));
 
-  it.each(DOWN)('%s: look offers the accept with no amount and no accepted line', (_name, down) => accepted(({ repo, id, commit, state }) => {
+  it.each(DOWN)('%s: look states the solution with no amount and no accepted line', (_name, down) => accepted(({ repo, id, commit, state }) => {
     down();
     const lines = cli(repo, 'look', id, String(state().prs[0]!.number)).trimEnd().split('\n');
-    expect(lines.slice(-2)).toEqual([UNREACHABLE, `next: omakase-box accept ${id} ${state().prs[0]!.number} ${commit.slice(0, 7)}`]);
+    expect(lines.slice(-2)).toEqual([UNREACHABLE, `#${state().prs[0]!.number} is at ${commit.slice(0, 7)}.`]);
     expect(lines.join('\n')).not.toMatch(/\$45|is accepted|you then owe/);
   }));
 
@@ -255,7 +255,7 @@ describe('g. the website gives no usable answer', { timeout: 180000 }, () => {
     const taken = takeBounty(id);
     if (taken.kind !== 'taken') throw new Error('not taken');
     setBoardAddress(CLOSED_PORT);
-    expect(attemptStatus(id)).toBe(`${id} no pull request, issue open; next: omakase-box submit ${id}. ${UNREACHABLE}`);
+    expect(attemptStatus(id)).toBe(`${id} no pull request, issue open. ${UNREACHABLE}`);
     setBoardAddress(board);
     writeFileSync(join(taken.workspace, 'app.txt'), 'fixed\n');
     git(taken.workspace, ['commit', '-qam', 'Fix app.txt']);

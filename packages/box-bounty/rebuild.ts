@@ -108,7 +108,7 @@ export function readAccountBounties(root: string): AccountBounties {
     for (const issue of mine) {
       const id = named.get(issue);
       // Labelled as a bounty and naming none: said, so that an edited issue does not just drop out of the list.
-      if (id === undefined && issue['state'] === 'open') lines.push(`issue #${String(issue['number'])} — not read from GitHub (github-issue-mismatch): it carries the box-bounty label and no bounty marker; next: restore its text at ${String(issue['html_url'])}`);
+      if (id === undefined && issue['state'] === 'open') lines.push(`issue #${String(issue['number'])} (${String(issue['html_url'])}) — not read from GitHub (github-issue-mismatch): it carries the box-bounty label and no bounty marker`);
       if (id === undefined || readStored(root, id).state !== 'missing') continue;
       if (issue['state'] !== 'open') {
         const title = typeof issue['title'] === 'string' ? issue['title'] : id;
@@ -129,7 +129,7 @@ export function readAccountBounties(root: string): AccountBounties {
     closed.sort((a, b) => b.closedAt.localeCompare(a.closedAt) || a.id.localeCompare(b.id));
   } catch (error) {
     if (!(error instanceof BountyRefused)) throw error;
-    return { lines: [...lines, `GitHub was not read (${error.reason}); next: omakase-box status asks again`], closed: [], read: false };
+    return { lines: [...lines, `GitHub was not read (${error.reason})`], closed: [], read: false };
   }
   return { lines, closed, read: true };
 }
@@ -139,7 +139,7 @@ export const rebuildOpen = (root: string): string[] => [...readAccountBounties(r
 
 /** A merge or an acceptance needs the terms the block states. */
 export function requireBlock(id: string, publication: GitHubPublication | undefined): void {
-  if (publication?.noBlock === true) invalid('github-bounty-mismatch', `the issue of ${id} carries no readable format block; nothing was merged or accepted; next: read the issue on GitHub, or end the bounty with omakase-box close ${id}`);
+  if (publication?.noBlock === true) invalid('github-bounty-mismatch', `the issue of ${id} carries no readable format block; nothing was merged or accepted`);
 }
 
 setRecordRebuilder(rebuildFromGitHub);

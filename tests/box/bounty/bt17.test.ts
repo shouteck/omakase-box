@@ -1,7 +1,6 @@
 // BT17 — the output-budget guard. Every command's NORMAL output on the
 // standard journey is held to a stated budget in lines and characters: one
-// line saying what happened, only facts needing attention now, one `next:`
-// line. Detail lives behind --full; explanations are said once and kept in
+// line saying what happened, only facts needing attention now, no next line. Detail lives behind --full; explanations are said once and kept in
 // help and describe. Raising a budget is a reviewed change with a reason.
 import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
@@ -59,7 +58,7 @@ describe('every normal output on the journey stays inside its budget', () => {
     const posted = budget('post', box(repo, ['post', '--reward', '1', '--task', 'TASK.md']));
     // The contract: the first line says what happened and names the bounty.
     expect(visible(posted)[0]).toMatch(/^bt-[a-f\d]{12} — posted/);
-    expect(posted).toContain('next: omakase-box status');
+    expect(posted).not.toContain('next:');
     id = /bt-[a-f\d]{12}/.exec(posted)![0];
   }));
 

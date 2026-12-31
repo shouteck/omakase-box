@@ -26,7 +26,7 @@ describe('a pull request that moved after it was collected', { timeout: 120000 }
     git(solver, ['push', '--quiet', 'origin', 'HEAD:refs/pull/1/head']);
     update({ prs: state().prs.map(pr => pr.number === 1 ? { ...pr, head: { sha: second } } : pr) });
     const before = git(repo, ['rev-parse', 'HEAD']);
-    expect(() => acceptOnly(repo, id, 1, { commit: first.solution.commit })).toThrow(expect.objectContaining({ reason: 'pull-request-moved', message: expect.stringContaining(`#1 is at ${second.slice(0, 7)}, not ${first.solution.commit.slice(0, 12)}; nothing was sent; next: omakase-box look ${id} 1`) }));
+    expect(() => acceptOnly(repo, id, 1, { commit: first.solution.commit })).toThrow(expect.objectContaining({ reason: 'pull-request-moved', message: expect.stringContaining(`#1 is at ${second.slice(0, 7)}, not ${first.solution.commit.slice(0, 12)}; nothing was sent`) }));
     expect(git(repo, ['rev-parse', 'HEAD'])).toBe(before);
     // The pull request's number shows the commit it holds now.
     const current = lookBounty(repo, id, 1);

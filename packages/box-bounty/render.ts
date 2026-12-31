@@ -1,6 +1,6 @@
 // The agent-facing text surfaces: the status view (compact and --full),
 // the help screen, the overview line, the OPEN file and the instruction-block
-// sync every record write refreshes, and the small next-step clauses. All of
+// sync every record write refreshes. All of
 // it reads records — none of it is read BY the record store. Moved out of
 // record.ts unchanged (BT25).
 
@@ -10,7 +10,7 @@ import { solverAccount, solverPayee } from './untrusted.js';
 import { GIT_LEAST } from './git.js';
 import { GH_LEAST } from './gh.js';
 import { refreshGitHubStatus } from './collect.js';
-import { aboveMaximum,boardLine,closedPayLines,dealUnknown,payLine,readBoardFacts,onTheWebsite,rewardOf,UNREACHABLE_LINE } from './board.js';
+import { aboveMaximum,boardLine,closedPayLines,dealUnknown,payLine,readBoardFacts,onTheWebsite,UNREACHABLE_LINE } from './board.js';
 import { listRecords,loadRecord } from './record.js';
 import { readAccountBounties,type ClosedBounty } from './rebuild.js';
 import type { BountyRecord,ListedBounty } from './record.js';
@@ -97,43 +97,17 @@ const ageClause = (record: BountyRecord): string => {
 
 
 
-// The one `next:` command a bounty prints, shared by the text status and the status --json document (BT19); null when
-// the bounty is finished.
-export const nextStep = (record: BountyRecord, unlisted = false, unknown = false): string | null => {
-  const id = record.id;
-  // With the deal not known, no command that decides on a solution or ends the bounty is offered.
-  if (unknown && record.stage !== 'posting') return `omakase-box status ${id}`;
-  // A reward nobody states is not printed as 0: the agent names one.
-  if (record.stage === 'posting') return `omakase-box post --task ${record.content?.task.file === 'standard input' ? '-' : '<file>'} --reward ${rewardOf(record) || '<dollars>'}, or omakase-box close ${id}`;
-  const open = record.github.issueState !== 'closed';
-  const accepted = record.accepted;
-  // Once accepted, what is owed is on the payment line; the issue is the poster's to close, merged or not.
-  if (accepted !== undefined) return open ? `omakase-box close ${id}` : null;
-  // A merged solution waits for the choice like an open one, on a closed bounty too.
-  const merged = notAccepted(record);
-  if (merged.length > 0 && (!open || (record.github.availablePullRequests?.length ?? 0) === 0)) {
-    return `omakase-box accept ${id} ${merged.length === 1 ? `${merged[0]!.n} ${merged[0]!.commit.slice(0, 12)}` : '<number> <commit>'}`;
-  }
-  if (!open) return null;
-  return merged.length === 0 && record.github.availablePullRequests?.length === 0
-    ? unlisted ? null : `wait for a submitted solution — omakase-box status ${id} reads GitHub again`
-    : `omakase-box look ${id} <number> shows a pull request's change; omakase-box accept ${id} <number> <commit> accepts it`;
-};
-
-// A failed refresh names its reason (BT14); a retry is offered only where a rerun could read a different answer.
+// A failed refresh names its reason (BT14).
 const unavailableLines = (record: BountyRecord): string[] => {
   const { unavailableAt, unavailableReason, answers } = record.github;
   if (unavailableAt === null || unavailableAt === undefined) return [];
   const reason = unavailableReason ?? 'github-status-unavailable';
-  return [`      the outside state could not be refreshed — ${reason} at ${unavailableAt}; last recorded outside state ${answers?.at ?? 'not yet read'}`,
-    reason === 'github-issue-mismatch'
-      ? `      rerunning omakase-box status reads the same answer — if the recorded issue is not this bounty's, end it with omakase-box close ${record.id}`
-      : '      retry omakase-box status'];
+  return [`      the outside state could not be refreshed — ${reason} at ${unavailableAt}; last recorded outside state ${answers?.at ?? 'not yet read'}`];
 };
 
 // Cold-read surface for a fresh agent: every open bounty with id, stage, its
-// waiting solutions and the next step; closed ones one line; an empty project says
-// so and says what to do. Never prints nothing.
+// waiting solutions and the bounty's outside facts; closed ones one line. Never
+// prints nothing.
 export function renderStatus(repoRoot: string, options: { readonly id?: string; readonly full?: boolean } = {}): string {
   const account = options.id === undefined ? readAccountBounties(repoRoot) : undefined;
   const listed: ListedBounty[] = options.id === undefined ? listRecords(repoRoot) : [{ record: loadRecord(repoRoot, options.id), file: `${options.id}.json` }];
@@ -154,35 +128,29 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
   const endedTotal = ended.length + closed.length;
   if (open.length === 0) {
     lines.push(read ? `omakase-box status — no open bounties in ${repoRoot}` : `omakase-box status — no unfinished bounties on this computer in ${repoRoot}`);
-    if (options.id === undefined && endedTotal === 0 && read) lines.push('next: omakase-box post --task <file> --reward <dollars>');
   } else {
     lines.push(`omakase-box status — ${open.length} open ${open.length === 1 ? 'bounty' : 'bounties'} in ${repoRoot}`);
     for (const record of open) {
       if (record.stage === 'posting') {
-        lines.push(`  ${record.id} — not finished posting — "${record.title}"`, `      next: ${nextStep(record)}`);
+        lines.push(`  ${record.id} — not finished posting — "${record.title}"`);
         continue;
       }
       lines.push(`  ${record.id}  ${record.stage}  "${record.title}"  — ${ageClause(record)}`);
-      // What waits for the agent leads (BT14): each waiting solution with its pay fact and the command beside it.
+      // What waits for the agent leads (BT14): each waiting solution with its pay fact.
       const accepted = record.accepted;
       if (accepted !== undefined) lines.push(`      accepted: #${accepted.n} by ${solverPayee(accepted.solver)}${record.landed === true ? ', merged on GitHub' : ''}`);
       const unlisted = aboveMaximum(repoRoot, record);
       const answers = record.github.answers;
       if (answers !== undefined) {
         if (options.full) lines.push(`      outside state recorded ${answers.at}: issue ${record.github.issueState}`);
-        // The listing embeds a collect/look command per pull request — in the compact view that is this bounty's one
-        // `next:` line below, so the commands are dropped from the listed lines (BT17).
-        const noCommands = (line: string): string => line.replace(/; (?:collect|look): (?:box bounty|omakase-box) [^;]+/g, '');
         for (const line of answers.text.split('\n')) {
           if (!options.full && line.startsWith('GitHub answers for ')) continue;
           // When the website does not list the bounty for the maximum, there is nothing to wait for.
-          if (unlisted && line.trim() === 'none open; wait for one or close the bounty') continue;
-          lines.push(`      ${options.full ? line : noCommands(line)}`);
+          if (unlisted && line.trim() === 'none open') continue;
+          lines.push(`      ${line}`);
         }
       }
       const unknown = dealUnknown(repoRoot, record);
-      const next = nextStep(record, unlisted, unknown);
-      if (next !== null) lines.push(`      next: ${next}`);
       lines.push(...unavailableLines(record));
       const board = boardLine(repoRoot, record);
       if (board !== null) lines.push(`      ${board}`);
@@ -204,7 +172,7 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
   for (const record of options.id === undefined ? [] : ended) {
     if (unread(record)) { lines.push(...unavailableLines(record)); continue; }
     if (dealUnknown(repoRoot, record)) {
-      lines.push(`  next: ${nextStep(record, false, true)}`, `  ${githubLine(record)}`, ...unavailableLines(record));
+      lines.push(`  ${githubLine(record)}`, ...unavailableLines(record));
       continue;
     }
     const accepted = record.accepted;
@@ -212,11 +180,8 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
     if (accepted === undefined) for (const { n, author } of record.merged ?? []) lines.push(`  #${n} by ${solverAccount(author)}, merged, not accepted`);
     const owed = payLine(repoRoot, record);
     if (owed !== null) lines.push(`  ${owed}`);
-    const next = nextStep(record);
-    if (next !== null) lines.push(`  next: ${next}`);
     lines.push(...unavailableLines(record));
   }
-  if (open.length === 0 && ended.length === 0 && endedTotal > 0 && read) lines.push('next: omakase-box post --task <file> --reward <dollars>');
   for (const entry of corrupt) lines.push(`  ! ${entry.file} — not a readable record`);
   if (down || paying.down) lines.push(UNREACHABLE_LINE);
   return lines.join('\n');
@@ -236,7 +201,7 @@ Post a bounty
   edit <id> --task <file>      change the task of a bounty you posted
   status [<id>]                see your bounties and their solutions
   look <id> <n>                read a solution
-  accept <id> <n> <commit>     accept it; final, you then owe the reward
+  accept <id> <n> <commit>     accept it; final, the solver has then earned the reward
   close <id>                   ${CLOSE_WORDS}
 
 Solve a bounty

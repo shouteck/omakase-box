@@ -83,7 +83,7 @@ describe('BT105 — accept', { timeout: 60000 }, () => {
     expect(issueState(g)).toBe('open');
   }));
 
-  it('a second solution is refused while the first stands; the refusal names the accepted one and no next step', () => fixture(g => {
+  it('a second solution is refused while the first stands; the refusal names the accepted one', () => fixture(g => {
     const { repo, id } = g;
     const first = g.pr('solver');
     const second = g.pr('other');
@@ -158,7 +158,7 @@ describe('BT105 — accept', { timeout: 60000 }, () => {
       const second = g.pr('other');
       withBoard(board.url, recordedAt(g, 1, first), () => {
         expect(renderStatus(repo, { id })).toContain('accepted: #1 by @solver');
-        expect(mergeMeaningLine(repo, loadRecord(repo, id), { n: 2, commit: second })).toBe(`#1 is accepted\nnext: omakase-box close ${id}`);
+        expect(mergeMeaningLine(repo, loadRecord(repo, id), { n: 2, commit: second })).toBe('#1 is accepted');
         expect(() => acceptBounty(repo, id, 2, second)).toThrow(/^#1 is accepted; nothing was sent$/);
         refused(() => acceptOnly(repo, id, 2, { commit: second }), 'already-accepted');
         mergeAndAccept(repo, id, 1, { commit: first });
@@ -196,10 +196,9 @@ describe('BT105 — accept', { timeout: 60000 }, () => {
       const accepted = 'Accepted: #1 by @solver.';
       const later = 'The website has not recorded it yet; it will follow by itself.';
       const unknown = expect.stringMatching(/^Payment: \$5 to @solver(, not known whether paid\.|\. See )/);
-      const next = `next: omakase-box close ${id}`;
       expect(lines).toEqual([
-        [accepted, later, unknown, next], [accepted, 'The website has #4 as accepted.', next], [accepted, unknown, next],
-        [accepted, later, unknown, next], [accepted, expect.stringMatching(/^Payment: /), next]
+        [accepted, later, unknown], [accepted, 'The website has #4 as accepted.'], [accepted, unknown],
+        [accepted, later, unknown], [accepted, expect.stringMatching(/^Payment: /)]
       ]);
       expect(recorded).toEqual([false, false, null, false, true]);
       const sent = telling().slice(before);
@@ -229,10 +228,9 @@ describe('BT105 — accept', { timeout: 60000 }, () => {
       }
       const accepted = 'Accepted: #1 by @solver.';
       const payment = expect.stringMatching(/^Payment: /);
-      const next = `next: omakase-box close ${id}`;
       expect(lines).toEqual([
-        [accepted, 'The website has not recorded it yet; it will follow by itself.', payment, next],
-        [accepted, payment, next]
+        [accepted, 'The website has not recorded it yet; it will follow by itself.', payment],
+        [accepted, payment]
       ]);
       expect(recorded).toEqual([false, true]);
     }, 'Repair app', undefined, 5);
@@ -387,7 +385,7 @@ describe('BT105 — accept', { timeout: 60000 }, () => {
   it('with a reward and no website, the payment line says it is not known whether paid', () => fixture(g => {
     const { repo, id } = g;
     const sha = g.pr('solver');
-    expect(acceptBounty(repo, id, 1, sha).lines).toEqual(['Accepted: #1 by @solver.', 'Payment: $5 to @solver, not known whether paid.', `next: omakase-box close ${id}`]);
+    expect(acceptBounty(repo, id, 1, sha).lines).toEqual(['Accepted: #1 by @solver.', 'Payment: $5 to @solver, not known whether paid.']);
   }, 'Repair app', undefined, 5), 60000);
 
   it('accept prints one JSON document with --json, and a refusal is one document too', () => fixture(g => {
@@ -397,7 +395,7 @@ describe('BT105 — accept', { timeout: 60000 }, () => {
     expect(accepted.status).toBe(0);
     const document = JSON.parse(accepted.stdout);
     expect(document).toMatchObject({ id, n: 1, solver: 'solver', posted: true });
-    expect(document.lines).toEqual(['Accepted: #1 by @solver.', `next: omakase-box close ${id}`]);
+    expect(document.lines).toEqual(['Accepted: #1 by @solver.']);
     const again = JSON.parse(box(repo, ['accept', id, '1', sha.slice(0, 7), '--json']).stdout);
     expect(again).toMatchObject({ id, n: 1, posted: false });
     const refusal = box(repo, ['accept', id, '1', '0000000', '--json']);

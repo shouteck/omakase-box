@@ -39,14 +39,14 @@ function markMerged(g: GithubFixture, n: number, mergeCommit: string): void {
 }
 
 describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000 }, () => {
-  it.each(['merge', 'squash', 'rebase'] as const)('one solution merged as a %s, nothing accepted: status says merged and offers accept, writes nothing, and look explains the branch tip', how => fixture(g => {
+  it.each(['merge', 'squash', 'rebase'] as const)('one solution merged as a %s, nothing accepted: status says merged with its commit, writes nothing, and look explains the branch tip', how => fixture(g => {
     const { repo, id } = g;
     const sha = g.pr('solver');
     markMerged(g, 1, landOn(g, sha, how));
     const before = commentsOf(g);
     const out = status(repo, id);
     expect(out.stdout).toContain('#1 by solver, merged');
-    expect(out.stdout).toContain(`next: omakase-box accept ${id} 1 ${sha.slice(0, 12)}`);
+    expect(out.stdout).toContain(`; commit ${String(sha).slice(0, 7)}`);
     expect(out.stdout).not.toContain('accepted: #1');
     expect(out.stdout).not.toContain('no solution yet');
     expect(commentsOf(g)).toEqual(before);
@@ -82,7 +82,7 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
     expect(issueState(g)).toBe('open');
   }));
 
-  it('two merged, none accepted: status names both with the accept command, and accept of one settles it for that one only', () => fixture(g => {
+  it('two merged, none accepted: status names both with their commits, and accept of one settles it for that one only', () => fixture(g => {
     const { repo, id } = g;
     const first = g.pr('solver');
     const second = g.pr('other');
@@ -91,7 +91,7 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
     const out = status(repo, id).stdout;
     expect(out).toContain('#1 by solver, merged');
     expect(out).toContain('#2 by other, merged');
-    expect(out).toContain(`omakase-box accept ${id} 2 ${second}`);
+    expect(out).toContain(`; commit ${String(second).slice(0, 7)}`);
     expect(commentsOf(g)).toEqual([]);
     acceptBounty(repo, id, 2, second);
     expect(acceptCommentsOf(g)).toEqual([acceptText(id, 2, second)]);
@@ -197,7 +197,7 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
     expect(loadRecord(repo, id).github?.pending).toBeNull();
     expect(issueState(g)).toBe('open');
     expect(tipOf(g)).toBe(merge);
-    expect(applied.lines.at(-1)).toBe(`next: omakase-box close ${id}`);
+    expect(applied.lines[0]).toBe('Accepted: #1 by @solver.');
     expect(closeBounty(repo, id).branchKept).toContain('Branch kept:');
     expect(issueState(g)).toBe('closed');
   }));

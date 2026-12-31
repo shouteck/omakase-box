@@ -25,7 +25,7 @@ it.skipIf(process.platform !== 'win32')('uses pinned Git and command interpreter
   expect(result.stderr).not.toContain('MODULE_NOT_FOUND');
   const questions = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'look', context.id, '1'], { cwd: context.repo, encoding: 'utf8' });
   expect(questions.status).toBe(0);
-  expect(questions.stdout).toContain('next:');
+  expect(questions.stdout).toMatch(/#1 is at [0-9a-f]{7}\.|If you accept #1 at /);
 }));
 function program(root: string, name: string, marker: string, exit: number): string {
   const path = join(root, name);

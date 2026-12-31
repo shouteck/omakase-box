@@ -49,7 +49,7 @@ const time = (value: unknown): string | undefined => typeof value === 'string' &
 
 /** Every check on one issue that says it is this bounty's; refuses by name, and never records. */
 export function checkBounty(root: string, id: string, issue: Issue): GitHubBounty {
-  const refuse = (what: string): never => invalid('github-bounty-mismatch', `${id} was not picked up from GitHub: ${what}; nothing was recorded; next: read the issue on GitHub and ask the owner`);
+  const refuse = (what: string): never => invalid('github-bounty-mismatch', `${id} was not picked up from GitHub: ${what}; nothing was recorded`);
   const number = issue['number'];
   // An emptied body reads as null.
   const body = issue['body'] ?? '';
@@ -79,7 +79,7 @@ export function checkBounty(root: string, id: string, issue: Issue): GitHubBount
 }
 
 export const notYours = (id: string, number: number, account: string): never =>
-  invalid('github-bounty-not-yours', `${account} did not post ${id} (issue ${number}); only the account that posted a bounty can finish it; next: gh auth login as that account`);
+  invalid('github-bounty-not-yours', `${account} did not post ${id} (issue ${number}); only the account that posted a bounty can finish it`);
 
 const carries = (id: string) => (entry: Issue): boolean =>
   entry['pull_request'] === undefined && typeof entry['body'] === 'string' && entry['body'].includes(`<!-- box-bounty:${id} -->`);
@@ -108,16 +108,15 @@ export function findBounty(root: string, id: string): GitHubBounty | null {
   try { repository = requireRepository(root); }
   catch (error) {
     if (!(error instanceof BountyRefused)) throw error;
-    throw new BountyRefused('unknown-bounty', `no bounty ${id} — this project has no record for it, and GitHub could not be asked for one (${error.reason}); next: omakase-box status lists the bounties this project knows`);
+    throw new BountyRefused('unknown-bounty', `no bounty ${id} — this project has no record for it, and GitHub could not be asked for one (${error.reason})`);
   }
   let own: Issue[];
   try { own = namedIn(pages(root, `repos/${repository}/issues?state=all&creator=${encodeURIComponent(signedAccount(root))}`).filter(isObject), id); }
   catch (error) {
     if (!(error instanceof BountyRefused)) throw error;
-    const [detail, next] = error.message.split('; next: ');
-    throw new BountyRefused(error.reason, `${id} was not read from GitHub: ${detail}; next: ${next ?? 'run the same command again'}`);
+    throw new BountyRefused(error.reason, `${id} was not read from GitHub: ${error.message}`);
   }
-  if (own.length > 1) return invalid('github-bounty-mismatch', `${id} was not picked up from GitHub: issues ${own.map(entry => String(entry['number'])).join(', ')} all name it; nothing was recorded; next: ask the owner which one is the bounty`);
+  if (own.length > 1) return invalid('github-bounty-mismatch', `${id} was not picked up from GitHub: issues ${own.map(entry => String(entry['number'])).join(', ')} all name it; nothing was recorded`);
   if (own.length === 0) return null;
   return checkBounty(root, id, own[0]!);
 }

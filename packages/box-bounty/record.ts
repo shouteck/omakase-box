@@ -82,7 +82,7 @@ export function loadRecord(repoRoot: string, id: string): BountyRecord {
     if (recordRebuilder === undefined) throw new Error('box-bounty wiring: reading an unknown record asks GitHub — rebuild.js registers it at load; import the package index');
     const rebuilt = recordRebuilder(repoRoot, id);
     if (rebuilt !== null) return rebuilt;
-    throw new BountyRefused('unknown-bounty', `no bounty ${id} — this project has no record for it; next: omakase-box status lists the bounties this project knows`);
+    throw new BountyRefused('unknown-bounty', `no bounty ${id} — this project has no record for it`);
   }
   if (stored.record === null) {
     throw unreadable(stored.path ?? `${id}.json`);

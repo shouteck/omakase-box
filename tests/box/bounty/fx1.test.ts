@@ -98,7 +98,7 @@ describe('setup over an older install', { timeout: 180000 }, () => {
 });
 
 describe('look says when a solution conflicts with the current branch', { timeout: 180000 }, () => {
-  it('one line directly above the last next line, only when there is a conflict', () => postedFixture(({ repo, id }) => {
+  it('one line directly above the last line, only when there is a conflict', () => postedFixture(({ repo, id }) => {
     const clean = cli('look', id, '1', '--repo', repo);
     expect(clean.status, clean.stderr).toBe(0);
     expect(clean.stdout).not.toContain('Conflicts with');
@@ -108,7 +108,7 @@ describe('look says when a solution conflicts with the current branch', { timeou
     expect(run.status, run.stderr).toBe(0);
     const lines = run.stdout.trimEnd().split('\n');
     expect(lines.at(-2)).toBe('Conflicts with your current branch: "app.txt"');
-    expect(lines.at(-1)).toMatch(/^next: /);
+    expect(lines.at(-1)).toMatch(/^(#1 is at [0-9a-f]{7}\.|If you accept #1 at )/);
   }));
 
   it('names at most five files, then how many more; a file name stays quoted', () => {
@@ -120,7 +120,7 @@ describe('look says when a solution conflicts with the current branch', { timeou
 });
 
 describe('a bounty above the poster\'s maximum', { timeout: 180000 }, () => {
-  it('status names the page to change it and tells nobody to wait; --json next is null; a pull request keeps its line', () => unpostedFixture(({ repo, pr }) => {
+  it('status names the page to change it and tells nobody to wait; --json has no next field; a pull request keeps its line', () => unpostedFixture(({ repo, pr }) => {
     setBoardAddress(board);
     const posted = postBounty({ root: repo, taskPath: join(repo, 'TASK.md'), reward: '5' });
     if (posted.outcome !== 'posted') throw new Error(posted.outcome);
@@ -130,11 +130,11 @@ describe('a bounty above the poster\'s maximum', { timeout: 180000 }, () => {
     expect(said).toContain('\n      Not listed: above your maximum per bounty. Change it: omakasebox.dev/me');
     expect(said).not.toContain('next:');
     expect(said).not.toContain('wait for');
-    const document = statusDocument(repo, { id }, () => {}) as { bounties: { next: string | null }[] };
-    expect(document.bounties[0]!.next).toBeNull();
+    const document = statusDocument(repo, { id }, () => {}) as { bounties: Record<string, unknown>[] };
+    expect(document.bounties[0]).not.toHaveProperty('next');
     pr('solver1', {}, `box-bounty/${id}`, `box-bounty/${id}`);
     const answered = renderStatus(repo, { id });
-    expect(answered).toContain(`next: omakase-box look ${id} <number>`);
+    expect(answered).not.toContain('next:');
     expect(answered).toContain('above your maximum per bounty');
   }));
 });
@@ -164,7 +164,7 @@ describe('take continues the account\'s own submission', { timeout: 240000 }, ()
     const before = writes(state).length;
     const again = take(id);
     expect(again.lines).toContain(`Continues your pull request #${submitted.pullRequest}.`);
-    expect(again.lines).toHaveLength(5);
+    expect(again.lines).toHaveLength(4);
     expect(writes(state)).toHaveLength(before);
     expect(git(again.workspace, ['rev-parse', 'HEAD'])).toBe(head);
     expect(git(again.workspace, ['rev-parse', '--abbrev-ref', 'HEAD'])).toBe(`box-solve/${id}`);
@@ -184,7 +184,7 @@ describe('take continues the account\'s own submission', { timeout: 240000 }, ()
     const fresh = (): void => {
       rmSync(first.workspace, { recursive: true, force: true });
       const result = take(id);
-      expect(result.lines).toHaveLength(4);
+      expect(result.lines).toHaveLength(3);
       expect(git(result.workspace, ['rev-parse', 'HEAD'])).toBe(tip);
     };
     const set = (change: { state: string; merged_at?: string }): void => update({ prs: state().prs.map(pr => pr.number === pullRequest ? { ...pr, ...change } : pr) });
@@ -231,17 +231,17 @@ describe('GitHub cannot be reached', { timeout: 180000 }, () => {
     listed(bare, id);
     takeBounty(id);
     update({ ghFailure: { on: '', stderr: 'error connecting to api.github.com', exit: 1 } });
-    expect(attemptStatus(id)).toBe(`${id}: GitHub could not be read; next: omakase-box status ${id}`);
+    expect(attemptStatus(id)).toBe(`${id}: GitHub could not be read`);
     update({ ghFailure: { on: 'issues/1', stderr: 'HTTP 503: Service Unavailable', exit: 1 } });
-    expect(attemptStatus(id)).toBe(`${id}: GitHub could not be read; next: omakase-box status ${id}`);
+    expect(attemptStatus(id)).toBe(`${id}: GitHub could not be read`);
     update({ ghFailure: { on: '', stderr: 'please run:  gh auth login', exit: 4 } });
-    expect(attemptStatus(id)).toBe(`${id}: GitHub could not be read; next: sign in with gh auth login, then rerun the same command`);
+    expect(attemptStatus(id)).toBe(`${id}: GitHub could not be read: gh is not signed in`);
   }, OTHERS));
 });
 
 describe('the website cannot be reached', { timeout: 120000 }, () => {
   const id = 'bt-0123456789ab';
-  const later = expect.objectContaining({ reason: 'board-unread', message: 'Omakase Box could not be reached; nothing changed; next: run the same command again later' });
+  const later = expect.objectContaining({ reason: 'board-unread', message: 'Omakase Box could not be reached; nothing changed' });
   const reads = [() => readTask(id), () => takeBounty(id), () => discover()];
 
   it('no answer, or a 5xx: try again later, and nothing about the id', () => {
@@ -255,7 +255,7 @@ describe('the website cannot be reached', { timeout: 120000 }, () => {
   it('an id the website does not know is still to be checked', () => {
     routes({});
     setBoardAddress(board);
-    expect(() => takeBounty(id)).toThrow(/does not list it; nothing was taken; next: check the id with omakase-box discover/);
+    expect(() => takeBounty(id)).toThrow(/could not be read from Omakase Box: Omakase Box does not list it; nothing was taken$/);
   });
 });
 
@@ -263,7 +263,7 @@ describe('posting an open task again with another reward', { timeout: 240000 }, 
   const again = (repo: string, reward: string) => postBounty({ root: repo, taskPath: join(repo, 'TASK.md'), reward });
   const refusal = (id: string, also: string) => expect.objectContaining({
     reason: 'already-open',
-    message: `${id} is already open for $1${also}; nothing was posted; next: to change the reward, run omakase-box close ${id}, then post again`
+    message: `${id} is already open for $1${also}; nothing was posted; the reward of an open bounty cannot change`
   });
 
   it('refuses, saying how many solutions wait, and writes nothing to GitHub; the same reward shows the bounty', () => postedFixture(({ repo, id, pr, update, state }) => {
@@ -278,19 +278,20 @@ describe('posting an open task again with another reward', { timeout: 240000 }, 
     expect(again(repo, '1')).toMatchObject({ outcome: 'already-open', found: { id, reward: 1 } });
     const run = cli('post', '--task', join(repo, 'TASK.md'), '--reward', '3', '--repo', repo, '--json');
     expect(run.status).toBe(3);
-    expect(JSON.parse(run.stdout)).toMatchObject({ refused: 'already-open', next: `to change the reward, run omakase-box close ${id}, then post again` });
+    expect(JSON.parse(run.stdout)).toMatchObject({ refused: 'already-open' });
+    expect(JSON.parse(run.stdout)).not.toHaveProperty('next');
     const text = cli('post', '--task', join(repo, 'TASK.md'), '--reward', '3', '--repo', repo);
-    expect(text.stderr.trimEnd()).toBe(`post refused (already-open): ${id} is already open for $1 with 2 solutions waiting; nothing was posted; next: to change the reward, run omakase-box close ${id}, then post again`);
+    expect(text.stderr.trimEnd()).toBe(`post refused (already-open): ${id} is already open for $1 with 2 solutions waiting; nothing was posted; the reward of an open bounty cannot change`);
     expect(writes(state)).toHaveLength(before);
   }, { reward: 1 }));
 
-  it('with an accepted solution and the issue open, every reward is refused and the next step is close', () => postedFixture(({ bare, repo, id, waitingPr, update, state }) => {
+  it('with an accepted solution and the issue open, every reward is refused and nothing is offered', () => postedFixture(({ bare, repo, id, waitingPr, update, state }) => {
     acceptBounty(repo, id, 1, waitingPr);
     expect(state().issues[0]!.state).toBe('open');
     const before = writes(state).length;
     const closeFirst = expect.objectContaining({
       reason: 'already-open',
-      message: `${id} has an accepted solution and is not closed yet; nothing was posted; next: omakase-box close ${id}, then post again`
+      message: `${id} has an accepted solution and is not closed yet; nothing was posted`
     });
     expect(() => again(repo, '3')).toThrow(closeFirst);
     expect(() => again(repo, '1')).toThrow(closeFirst);
@@ -330,13 +331,13 @@ describe('the payment line once paid', { timeout: 180000 }, () => {
 });
 
 describe('look on a closed bounty with nothing accepted', { timeout: 180000 }, () => {
-  it('offers no accept for a closed, unmerged pull request; an open one keeps the offer', () => postedFixture(({ repo, id, state, update }) => {
+  it('says nothing about accepting a closed, unmerged pull request; an open one is said to stand at its commit', () => postedFixture(({ repo, id, state, update }) => {
     const look = () => cli('look', id, '1', '--repo', repo).stdout;
     update({ issues: state().issues.map(issue => ({ ...issue, state: 'closed' })) });
-    expect(look()).toContain(`next: omakase-box accept ${id} 1 `);
+    expect(look()).toMatch(/#1 is at [0-9a-f]{7}\./);
     update({ prs: state().prs.map(pr => ({ ...pr, state: 'closed' })) });
     const shown = look();
     expect(shown).toContain(`${id} solution 1`);
-    expect(shown).not.toContain('next:');
+    expect(shown).not.toMatch(/is at [0-9a-f]{7}\.|If you accept/);
   }, { prAuthor: 'solver' }));
 });

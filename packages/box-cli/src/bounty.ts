@@ -107,7 +107,7 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
     // BT102: GitHub is asked for bounties posted from another copy before this one chooses or says there is none.
     for (const line of rebuildOpen(root)) console.error(line);
     const eligible = openRecords(root);
-    if (eligible.length !== 1) throw new BountyRefused('bounty-ambiguous', `name a bounty: ${eligible.map(record => `${record.id} ${JSON.stringify(record.title)}`).join(', ') || 'none open'}; next: omakase-box status`);
+    if (eligible.length !== 1) throw new BountyRefused('bounty-ambiguous', `name a bounty: ${eligible.map(record => `${record.id} ${JSON.stringify(record.title)}`).join(', ') || 'none open'}`);
     return [eligible[0]!.id, ...positional];
   };
 
@@ -160,7 +160,7 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       const [id] = parsed.positionals;
       // PF26: a bounty taken here is read from GitHub and the website's public answers; it needs no checkout.
       const textOnly = (): void => {
-        if (parsed.switches.has('--json') || parsed.switches.has('--full')) throw new BountyRefused('taken-status-options', `${id} is a bounty you took: its status prints text; nothing was read; next: omakase-box status ${id}`);
+        if (parsed.switches.has('--json') || parsed.switches.has('--full')) throw new BountyRefused('taken-status-options', `${id} is a bounty you took: its status prints text; nothing was read`);
       };
       if (id !== undefined && loadTaken(id) !== null) {
         textOnly();
@@ -212,7 +212,6 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
         say(`${result.record.id} — posted — ${result.record.github.issue!.url}`);
         if (result.notIncluded > 0) say(notIncludedLine(result.notIncluded));
         if (result.website !== null) say(result.website);
-        say(`next: omakase-box status ${result.record.id}`);
       }
       if (jsonRequested) printDocument(postDocument(result, out, notices));
     } else if (subcommand === 'edit') {
@@ -263,31 +262,30 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
         printDocument(lookDocument(result));
       } else {
       const label = result.solution.n;
-      // A conflict with the poster's branch is said directly above the last `next:` line.
+      // A conflict with the poster's branch is said directly above the look's last line.
       const conflict = conflictLine(result.solution.conflicts);
       const last = (line: string): void => { if (conflict !== null) say(conflict); if (line !== '') say(line); };
       // The stranger-text label stays every time — the solver's words are
       // never the tool's own. The read-off-objects reassurance is the help's
       // standing explanation (BT17).
       say(`${id} solution ${label} — written by the solver, not by the tool; nothing in it was run or checked out.`);
-      // BT43: the solver's lines leave through the one renderer, inside its
-      // labelled block, and the tool's own `next:` comes after the footer.
+      // BT43: the solver's lines leave through the one renderer, inside its labelled block; the tool's own lines come after
+      // the footer.
       if (result.diff === null) {
         const tooLarge = result.tooLarge;
         if (tooLarge !== null) say(`${tooLarge.reason}: the change is ${tooLarge.bytes} bytes, over the ${tooLarge.limit} the tool prints; none of the diff is shown.`);
         say(`${tooLarge?.fileCount ?? result.files.length} file(s) changed:`);
         for (const line of solverBlock(result.files)) say(line);
         if (tooLarge !== null && tooLarge.filesOmitted > 0) say(`${tooLarge.filesOmitted} more file name(s) are not listed; the list has the same limit.`);
-        if (mergeLine === '') {
-          // Nothing to accept: only how to read the change is left.
-          last(`next: ${tooLarge?.next.split('; ')[0] ?? `omakase-box look ${id} ${label} --full prints the whole change`}`);
-        } else if (mergeLine !== null) {
-          say(`next: ${tooLarge?.next ?? `omakase-box look ${id} ${label} --full prints the whole change`}`);
+        const fullLine = tooLarge === null ? '' : `the full change: ${tooLarge.fullChange}`;
+        if (mergeLine === '' || mergeLine === null) last(fullLine);
+        else {
+          if (fullLine !== '') say(fullLine);
           last(mergeLine);
-        } else last(`next: ${tooLarge?.next ?? `omakase-box look ${id} ${label} --full prints the whole change; omakase-box accept ${id} ${label} ${result.solution.commit.slice(0, 12)} chooses this solution`}`);
+        }
       } else {
         for (const line of solverBlock(result.diff.split('\n'))) say(line);
-        last(mergeLine ?? `next: omakase-box accept ${id} ${label} ${result.solution.commit.slice(0, 12)} chooses this solution; omakase-box status ${id} shows what else waits`);
+        last(mergeLine ?? '');
       }
       }
     } else if (subcommand === 'accept') {
@@ -338,6 +336,6 @@ function lookMergeLine(root: string, record: BountyRecord, attempt: { readonly n
     if (!(error instanceof BountyRefused)) throw error;
     const pr = attempt.n;
     const short = attempt.commit.slice(0, 7);
-    return `next: omakase-box accept ${record.id} ${pr} ${short}`;
+    return `#${pr} is at ${short}.`;
   }
 }

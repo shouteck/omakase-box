@@ -11,7 +11,7 @@ const TOKENS = ['GH_TOKEN', 'GITHUB_TOKEN'] as const;
 
 export const GH_LEAST = '2.0';
 /** The one refusal when there is no gh. */
-export const ghMissing = (): BountyRefused => new BountyRefused('github-cli-missing', `GitHub CLI gh ${GH_LEAST} or later, signed in, is required and none was found on PATH (https://cli.github.com); nothing was sent; next: install gh from https://cli.github.com and sign in with gh auth login, then rerun the same command`);
+export const ghMissing = (): BountyRefused => new BountyRefused('github-cli-missing', `GitHub CLI gh ${GH_LEAST} or later, signed in, is required and none was found on PATH (https://cli.github.com); nothing was sent`);
 
 /** An environment for a child that must not see a token. */
 export function withoutTokens(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {

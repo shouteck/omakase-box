@@ -47,7 +47,7 @@ function remoteCandidates(config: ConfigEntries): RemoteCandidate[] | null {
   const found = new Map<string, { remotes: string[]; urls: string[] }>();
   for (const [name, urls] of byRemote) {
     const addresses = [...new Set(urls.map(url => GITHUB_URL.test(url) ? repositoryAddress(url) : null).filter((address): address is string => address !== null))];
-    if (addresses.length > 1) throw new BountyRefused('github-remote-mismatch', `remote ${name} names different GitHub repositories; a yes for one cannot cover another; next: make its fetch and push addresses name one repository`);
+    if (addresses.length > 1) throw new BountyRefused('github-remote-mismatch', `remote ${name} names different GitHub repositories; a yes for one cannot cover another`);
     const address = addresses[0];
     if (address === undefined) continue;  // not GitHub: no part in identity, never contacted
     const candidate = found.get(address) ?? { remotes: [], urls: [] };
@@ -55,7 +55,7 @@ function remoteCandidates(config: ConfigEntries): RemoteCandidate[] | null {
     candidate.urls.push(...urls.filter(url => repositoryAddress(url) === address));
     found.set(address, candidate);
   }
-  if (found.size === 0) throw new BountyRefused('github-remote-required', 'no remote names a GitHub repository; next: add a GitHub remote');
+  if (found.size === 0) throw new BountyRefused('github-remote-required', 'no remote names a GitHub repository');
   return [...found.entries()].map(([address, candidate]) => ({ address, remotes: candidate.remotes, urls: candidate.urls }));
 }
 
@@ -86,7 +86,7 @@ export function chooseRepository(root: string): RepositoryChoice | null {
       const base = rewrite.key.slice(4, rewrite.key.lastIndexOf('.'));
       const rewritten = base + url.slice(rewrite.value.length);
       if (!GITHUB_URL.test(rewritten) || repositoryAddress(rewritten) !== chosen.address) {
-        throw new BountyRefused('repository-destination-mismatch', 'a Git URL rewrite sends this repository to a different destination; nothing was allowed or posted; next: remove the rewrite or make the addresses agree');
+        throw new BountyRefused('repository-destination-mismatch', 'a Git URL rewrite sends this repository to a different destination; nothing was allowed or posted');
       }
     }
   }
@@ -103,8 +103,8 @@ export function repositoryIdentity(root: string): string | null {
 /** The checkout's repository or the named refusal. */
 export function requireRepository(root: string): string {
   const choice = chooseRepository(root);
-  if (choice === null) throw new BountyRefused('repository-address-required', 'this repository has no GitHub address, so it cannot be listed; next: add a GitHub remote');
-  if (choice.kind === 'unlisted') throw new BountyRefused('repository-choice-needed', 'several GitHub repositories, and none is origin; next: name the right remote origin (git remote rename <name> origin)');
+  if (choice === null) throw new BountyRefused('repository-address-required', 'this repository has no GitHub address, so it cannot be listed');
+  if (choice.kind === 'unlisted') throw new BountyRefused('repository-choice-needed', 'several GitHub repositories, and none is origin');
   return choice.address;
 }
 

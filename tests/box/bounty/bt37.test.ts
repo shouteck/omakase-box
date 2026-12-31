@@ -43,7 +43,7 @@ describe('2. status never says "no solution yet" while a pull request waits', ()
     const submitted = box(repo, ['status', id]);
     expect(submitted.status).toBe(0);
     expect(submitted.stdout).toContain('1 solution(s) waiting');
-    expect(submitted.stdout).toContain(`omakase-box accept ${id}`);
+    expect(submitted.stdout).toMatch(/#1 by .*; commit [0-9a-f]{7}/);
   }));
 
   it('a waiting uncollected pull request shows "1 solution(s) waiting"', () => postedFixture(({ repo, id }) => {

@@ -359,9 +359,9 @@ describe('BT43 the parser walk over the shipped source', () => {
   });
 
   it('fails when a known solver-derived field reaches a template raw', () => {
-    // The walk must have walked: the shipped source has well over eight
+    // The walk must have walked: the shipped source has well over seven
     // hundred template spans.
-    expect(found.spans).toBeGreaterThan(800);
+    expect(found.spans).toBeGreaterThan(700);
     const listed = (finding: Finding) => NOT_FOREIGN.some(entry => entry.file === finding.file && entry.text === finding.text);
     for (const entry of NOT_FOREIGN) {
       expect(found.raw.filter(finding => finding.file === entry.file && finding.text === entry.text).length, `${entry.file} ${entry.text}`).toBe(entry.count);
@@ -462,10 +462,10 @@ describe('BT43 the reading boundary on the built CLI', () => {
     for (const line of lines.slice(start + 1, end)) expect(line.startsWith('solver change | "')).toBe(true);
     const shown = lines.slice(start + 1, end).map(decode);
     for (const hostile of HOSTILE) expect(shown).toContain(`+${hostile}`);
-    // The only `next:` line is the tool's, after the footer, last.
-    expect(lines.filter(line => line.startsWith('next:'))).toEqual([lines.at(-1)]);
+    // No line of the tool's starts with `next:`; the solver's lines are all quoted.
+    expect(lines.filter(line => line.startsWith('next:'))).toEqual([]);
     // BT107: the last line says what merging means on a posted bounty, before anyone merges.
-    expect(lines.at(-1)).toMatch(new RegExp(`^next: omakase-box accept ${id} 1 [0-9a-f]{7}`));
+    expect(lines.at(-1)).toMatch(/^(#1 is at [0-9a-f]{7}\.|If you accept #1 at [0-9a-f]{7}, )/);
     // The text before the block is the tool's own: it names the solver as the author.
     expect(lines.slice(0, start).join('\n')).toContain('written by the solver, not by the tool');
   }));
@@ -475,7 +475,7 @@ describe('BT43 the reading boundary on the built CLI', () => {
     expect(run.status, run.stderr).toBe(0);
     const doc = JSON.parse(run.stdout) as Record<string, unknown>;
     expect(Object.keys(doc)[0]).toBe('schema');
-    expect(doc['schema']).toBe('box-bounty/look@3');
+    expect(doc['schema']).toBe('box-bounty/look@4');
     const diff = doc['diff'] as string;
     for (const hostile of HOSTILE) expect(diff.split('\n')).toContain(`+${hostile}`);
     expect(doc['fromOthers']).toEqual({ from: 'solver-a', text: DESCRIPTION });
@@ -761,7 +761,7 @@ describe('BT43 the output guard at the CLI sink (correction 3)', () => {
     expect(choice.status, choice.stderr).toBe(3);
     expect(choice.stderr).toContain('refused (repository-choice-needed)');
     expect(choice.stderr.split('\n').filter(line => line.trim() !== '')).toHaveLength(1);
-    expect(choice.stderr).toContain('several GitHub repositories, and none is origin; next: name the right remote origin (git remote rename <name> origin)');
+    expect(choice.stderr).toContain('several GitHub repositories, and none is origin');
   });
 
   it('a solver\'s file name prints quoted in the status listing', () => fixture(context => {

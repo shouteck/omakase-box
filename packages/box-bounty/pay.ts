@@ -61,7 +61,7 @@ export function paymentLine(id: string, amount: number, solver: string | null, p
   const page = `${paying.board}/b/${id}/`;
   switch (paying.way) {
     case 'automatic': return `Payment: $${amount} to ${to}, automatic.`;
-    case 'owner': return `Payment: you owe ${to} $${amount}. Pay: ${page}`;
+    case 'owner': return `Payment: $${amount} to ${to}. Pay: ${page}`;
     case 'paid': return `Payment: $${amount} to ${to}, paid.`;
     case 'disputed': return `Payment: $${amount} to ${to}, disputed.`;
     case 'unknown': return `Payment: $${amount} to ${to}. See ${page}`;

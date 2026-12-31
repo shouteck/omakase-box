@@ -75,8 +75,8 @@ describe('collection — every solution is a numbered attempt, and nothing in it
     // Nothing was applied: HEAD and the worktree are untouched.
     expect(git(repo, ['rev-parse', 'HEAD'])).toBe(headBefore);
     expect(readFileSync(join(repo, 'src', 'app.py'), 'utf8')).toBe('x\n');
-    // The report names the next command.
-    expect(result.solution.report.join('\n')).toContain(`omakase-box accept ${id} 1`);
+    // The report names no command.
+    expect(result.solution.report.join('\n')).not.toContain('omakase-box');
     expect(result.solution.report.join('\n')).toContain('nothing in the solution was run and this report says nothing about whether it works');
 
     finishGitHub(repo, id);
@@ -127,10 +127,10 @@ describe('collection — every solution is a numbered attempt, and nothing in it
     expect(fingerprint(repo).files).toEqual(before.files);
     expect(spawnSync('git', ['-C', repo, 'rev-parse', '-q', '--verify', 'MERGE_HEAD'], { encoding: 'utf8' }).status).not.toBe(0);
 
-    // status repeats the conflict paths as the next step.
+    // status repeats the conflict paths, with the waiting solution's commit.
     const status = statusGitHub(resolveRepoRoot(repo));
     expect(status).toContain('src/app.py');
-    expect(status).toContain(`omakase-box accept ${id}`);
+    expect(status).toMatch(/#1 by .*; commit [a-f\d]{7}/);
 
     expect(closeGitHub(repo, id).outcome).toBe('closed');
     expect(refGone(repo, id)).toBe(true);
@@ -157,10 +157,10 @@ describe('collection — every solution is a numbered attempt, and nothing in it
 
     const status = statusGitHub(resolveRepoRoot(repo));
     expect(status).toContain('src/app.py');
-    expect(status).toContain(`omakase-box look ${id}`);
+    expect(status).toMatch(/#1 by .*; commit [a-f\d]{7}/);
     // BT7b: a clash names the manual path — the owner's own merge lands it,
     // never "resolve the paths and run the command again".
-    expect(statusGitHub(repo, { id, full: true })).toContain(`omakase-box look ${id}`);
+    expect(statusGitHub(repo, { id, full: true })).toMatch(/#1 by .*; commit [a-f\d]{7}/);
 
     // The owner merges with Git, resolves the file, and accepts what they used.
     const solution = result.solution.commit;
@@ -184,7 +184,7 @@ describe('collection — an answered bounty waits on a decision', () => {
     expect(readRecord(repo, id).stage).toBe('posted');
     expect(result.solution.added).toEqual(['notes.md']);
     const status = statusGitHub(resolveRepoRoot(repo));
-    expect(status).toContain(`omakase-box accept ${id}`);
+    expect(status).toMatch(/#1 by .*; commit [a-f\d]{7}/);
 
     finishGitHub(repo, id);
     expect(readFileSync(join(repo, 'notes.md'), 'utf8')).toBe('the answer\n');

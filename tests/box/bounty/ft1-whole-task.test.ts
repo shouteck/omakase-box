@@ -60,7 +60,7 @@ describe('look <id>: a bounty\'s whole task', () => {
       const document = box(work, ['look', id, '--json']);
       expect(document.status, document.stdout + document.stderr).toBe(0);
       const look = JSON.parse(document.stdout) as Record<string, unknown>;
-      expect(look['schema']).toBe('box-bounty/look@4');
+      expect(look['schema']).toBe('box-bounty/look@5');
       expect(look['task']).toBe(task);
       expect(look).not.toHaveProperty('taskTruncated');
 
@@ -72,7 +72,7 @@ describe('look <id>: a bounty\'s whole task', () => {
       expect(taskLines.length).toBeGreaterThan(0);
       // The last poster line carries the task's last words, quoted as the tool quotes every stranger's line.
       expect(taskLines.at(-1)!.endsWith(name === '4,001 characters' ? '!"' : 'FT1-LAST-WORDS."')).toBe(true);
-      expect(lines.at(-2)).toBe('[poster text ends]');
+      expect(lines.at(-1)).toBe('[poster text ends]');
     });
   });
 });
