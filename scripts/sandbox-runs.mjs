@@ -199,7 +199,7 @@ async function openAndSubmit(ctx, d, state, title) {
     // Each run has its own task file (prepareTools): the same task twice would be the same bounty.
     const posted = await ctx.tool('owner', 'post', '--task', `TASK-${title.split(' ').at(-1)}.md`, '--reward', '1', '--json');
     state.bounty = posted.id;
-    // The website's search can list a new issue a little late.
+    // `post` told the website of it; this confirms that it is listed.
     await readUntil(ctx, async () => (await ctx.board(undefined, 'GET', `/api/b/${posted.id}`)).status === 200);
   });
   const id = state.bounty;

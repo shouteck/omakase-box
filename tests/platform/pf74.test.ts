@@ -7,7 +7,7 @@ import { handle } from '../../packages/box-platform/src/api.js';
 import { settleCharges } from '../../packages/box-platform/src/charge.js';
 import { refresh } from '../../packages/box-platform/src/refresh.js';
 import { type StandinIssue } from '../../packages/box-platform/standin/standin.js';
-import { accepting, MINUTE, NOW, rig, type Rig, refreshUntilDone, schemaAt } from './support.js';
+import { accepting, MINUTE, NOW, rig, type Rig, refreshUntilDone, schemaAt, tellPosted } from './support.js';
 import { StripeStandin } from './stripe-standin.js';
 
 const ORIGIN = 'https://board.test';
@@ -81,7 +81,7 @@ async function merged(...issues: StandinIssue[]): Promise<void> {
   r.clock.at = NOW + 10 * MINUTE;
   await refreshUntilDone(r);
 }
-/** The next hour's search and reads. */
+/** The next hour's reads. */
 async function nextRead(): Promise<void> {
   r.clock.at += 90 * MINUTE;
   await refreshUntilDone(r);
@@ -297,7 +297,7 @@ describe('what is owed stays', () => {
     await merged();
     return { owner, solver };
   }
-  const deleted = async () => { r.standin.issues = []; await env.DB.prepare(`UPDATE bounties SET issue_state = 'open', details_read_at = 0 WHERE id = ?`).bind(ID).run(); await nextRead(); };
+  const deleted = async () => { r.standin.issues = []; await env.DB.prepare(`UPDATE bounties SET issue_state = 'open', mark = '' WHERE id = ?`).bind(ID).run(); await nextRead(); };
   const goPrivate = async () => { r.standin.repositories.set(REPOSITORY, { language: 'TypeScript', visibility: 'private' }); await nextRead(); r.clock.at += 24 * 60 * MINUTE; await refreshUntilDone(r); };
 
   it.each([['the issue is deleted', deleted], ['the repository is private', goPrivate]] as const)('%s: kept without any text, and on the two people\'s pages only', async (_name, happen) => {
@@ -387,7 +387,7 @@ describe('what is owed stays', () => {
     Object.assign(r.env, { ALLOW_ZERO_FOR_TESTING: '0' });
     r.standin.issues = [issue({ rawBody: 'no block any more' })];
     await env.DB.prepare(`UPDATE bounties SET issue_state = 'open' WHERE id = ?`).bind(ID).run();
-    // Out of the search's sight, the issue is read directly.
+    // The issue is read directly.
     await nextRead();
     expect(await bountyRow()).toMatchObject({ gone_at: null, amount: 45, title: 'Secret title words', task: 'no block any more' });
     await settleCharges(env);
@@ -424,6 +424,7 @@ describe('a read that fails is not an answer', () => {
     r.standin.repositories.set(REPOSITORY, { language: 'TypeScript', visibility: 'public' });
     const pulls = Array.from({ length: 230 }, (_, index) => ({ number: index + 1, author: `solver-${index}`, state: 'closed' as const, created_at: new Date(NOW).toISOString() }));
     r.standin.issues = [stillOpen({ pulls })];
+    await tellPosted(r.env, r.standin);
     const stored = () => env.DB.prepare('SELECT COUNT(*) AS n FROM pull_requests WHERE bounty_id = ?').bind(ID).first<{ n: number }>();
     for (let run = 0; run < 40 && (await stored())!.n !== 230; run += 1) { r.clock.at += MINUTE; await env.DB.prepare("DELETE FROM meta WHERE key LIKE 'budget_%'").run(); await refresh(r.env); }
     expect(await stored()).toEqual({ n: 230 });
@@ -444,7 +445,9 @@ describe('a list of several pages', () => {
     r.standin.failPage = 2;
     r.standin.repositories.set(REPOSITORY, { language: 'TypeScript', visibility: 'public' });
     r.standin.issues = [stillOpen({ pulls: many })];
+    await tellPosted(r.env, r.standin);
     await runs();
+    expect(await bountyRow()).not.toBeNull();
     expect(await held(ID)).toBe(0);
   });
 });
@@ -495,7 +498,7 @@ describe('the owner\'s list with a gone bounty owed', () => {
   const other = () => issue({ id: OTHER, number: 2, title: 'Other words', amount: 20, pulls: [{ number: 8, author: SOLVER, state: 'closed', merged_at: after, created_at: new Date(NOW).toISOString() }] });
   const dueSum = (rows: readonly { stage: string; reward: number }[]) => rows.filter(row => row.stage === 'due').reduce((sum, row) => sum + row.reward, 0);
   /** Only ID's issue is gone: OTHER stays on GitHub. */
-  const goneOnly = async () => { r.standin.issues = [other()]; await env.DB.prepare(`UPDATE bounties SET issue_state = 'open', details_read_at = 0 WHERE id = ?`).bind(ID).run(); await nextRead(); };
+  const goneOnly = async () => { r.standin.issues = [other()]; await env.DB.prepare(`UPDATE bounties SET issue_state = 'open', mark = '' WHERE id = ?`).bind(ID).run(); await nextRead(); };
 
   it('both are listed, each once, as due; the due sum is the sum of what is owed', async () => {
     const owner = await signIn(OWNER_ID, OWNER);

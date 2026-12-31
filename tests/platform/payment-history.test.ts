@@ -7,7 +7,8 @@ import { refresh } from '../../packages/box-platform/src/refresh.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
-import { accepting, MINUTE, NOW, refreshUntilDone, rig, type Rig } from './support.js';
+import { accepting, MINUTE, NOW, refreshUntilDone, rig, tellPosted, type Rig } from './support.js';
+import { changedCall } from '../../packages/box-platform/src/changed-call.js';
 
 const REPO = 'owner/project';
 const POSTED = 'bt-aaaaaaaaaaaa';
@@ -75,7 +76,7 @@ describe.each(['stripe'] as const)('payment history: %s', rail => {
     const before = await charge(); expect(before).toMatchObject({ state: 'paid' }); expect(count()).toBe(1);
     r.clock.at += 7 * 60 * MINUTE; forget(); faults[name].on(); await ticks(20);
     expect(await held()).toBe(faults[name].stays); expect(await charge()).toEqual(before);
-    mend(); await ticks(40);
+    mend(); await tellPosted(r.env, r.standin); await ticks(40);
     expect(await held()).toBe(true); expect(await charge()).toEqual(before); expect(count()).toBe(1);
   });
 
@@ -84,7 +85,7 @@ describe.each(['stripe'] as const)('payment history: %s', rail => {
     await r.env.DB.prepare(`INSERT INTO paid_clicks (bounty_id, by_login, to_login, amount, withdrawn, at) VALUES (?, 'solver', 'solver', 45, 0, ?)`).bind(POSTED, new Date(r.clock.at).toISOString()).run();
     await r.env.DB.prepare(`INSERT INTO receipts (bounty_id, payee, says, record_at, at) VALUES (?, 'solver', 'received', ?, ?)`).bind(POSTED, new Date(r.clock.at).toISOString(), at(30)).run();
     const before = await click(); await save();
-    r.clock.at += 7 * 60 * MINUTE; faults[name].on(); await ticks(20); mend(); await ticks(40);
+    r.clock.at += 7 * 60 * MINUTE; faults[name].on(); await ticks(20); mend(); await tellPosted(r.env, r.standin); await ticks(40);
     expect(await held()).toBe(true); expect(await click()).toEqual(before); expect(count()).toBe(0);
     expect(await r.env.DB.prepare('SELECT COUNT(*) AS n FROM receipts').first()).toEqual({ n: 1 });
   });
@@ -92,8 +93,9 @@ describe.each(['stripe'] as const)('payment history: %s', rail => {
   it('a bounty taken off by its own issue and put back is still paid', async () => {
     await save(); await readOnce(); const before = await charge(); forget();
     const listed = r.standin.issues;
-    r.standin.issues = []; await ticks(70); expect(await held()).toBe(false); expect(await charge()).toEqual(before);
-    r.standin.issues = listed; await ticks(40);
+    // A settled bounty is not in the circle: the tool telling of the change takes it off.
+    r.standin.issues = []; await changedCall(r.env, POSTED, r.clock.at); await ticks(70); expect(await held()).toBe(false); expect(await charge()).toEqual(before);
+    r.standin.issues = listed; await tellPosted(r.env, r.standin); await ticks(40);
     expect(await held()).toBe(true); expect(await charge()).toEqual(before); expect(count()).toBe(1);
   });
 
@@ -105,10 +107,10 @@ describe.each(['stripe'] as const)('payment history: %s', rail => {
     expect(claim).toMatch(/^[a-f\d]{64}$/);
     const copy = { ...issue, repository: 'other/copy', number: 1, poster: 'other' };
     r.standin.repositories.set('other/copy', { visibility: 'public', language: 'Go' }); r.standin.accountIds.set('other', 9001); r.standin.issues.push(copy);
-    await ticks(40);
+    await tellPosted(r.env, r.standin); await ticks(40);
     await ticks(5); expect(await held()).toBe(false); expect(count()).toBe(taken);
     expect(await r.env.DB.prepare(`SELECT COUNT(*) AS n FROM log WHERE reason = 'id-claimed-by-another-issue'`).first()).not.toEqual({ n: 0 });
-    mend(); await ticks(40);
+    mend(); await tellPosted(r.env, r.standin); await ticks(40);
     expect(await r.env.DB.prepare('SELECT repository, issue_number FROM bounties WHERE id = ?').bind(POSTED).first()).toEqual({ repository: REPO, issue_number: 20 });
     if (state === 'paid') { expect(await charge()).toMatchObject({ state: 'paid' }); expect(count()).toBe(taken); }
   });

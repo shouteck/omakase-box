@@ -8,7 +8,7 @@ import { type Db, metaStatement, type Statement } from './store.js';
 export const MINUTE_MS = 60000;
 export const HOUR_MS = 3600000;
 export const DAY_MS = 86400000;
-/** A bounty closed with nothing accepted is read once a day for this long after it closed. */
+/** A bounty closed with nothing accepted stays in the circle for this long after it closed. */
 const CLOSED_WATCH_MS = 30 * DAY_MS;
 /** How long a paid PayPal capture is read again for a refund. Our choice: after this the record stays as it stands. */
 export const WATCH_MS = 180 * DAY_MS;
@@ -97,62 +97,30 @@ export const pictureLinesDone = (db: Db, held: readonly string[], saved: readonl
   ];
 };
 
-// ---- read ---------------------------------------------------------------------
+// ---- the circle ----------------------------------------------------------------
+// Who the minute run asks GitHub about (circle.ts) is `bounties.mark`, not a line of this list.
 
 const UNSETTLED = UNSETTLED_WHERE.join(' AND ');
 const SOLVED = `EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id)`;
-/**
- * A live bounty `b`: open, nothing accepted, not settled. It is read every ten minutes, and sooner when search or one of
- * the tool's calls says something changed.
- */
-export const LIVE = `(b.issue_state = 'open' AND NOT EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id) AND ${UNSETTLED})`;
-/** How long after a read the next one is due: ten minutes while live, an hour once accepted, else a day. */
-const PACE = `CASE WHEN ${LIVE} THEN ${10 * MINUTE_MS} WHEN ${SOLVED} THEN ${HOUR_MS} ELSE ${DAY_MS} END`;
-/** Whether `b` is read at a pace at all. Takes one value: the time 30 days ago, as ISO. A settled bounty is not. */
-const WATCHED = `(${ON_GITHUB} AND ${UNSETTLED} AND (b.issue_state = 'open' OR ${SOLVED} OR b.closed_at IS NULL OR julianday(b.closed_at) >= julianday(?)))`;
-const closedSince = (now: number): string => new Date(now - CLOSED_WATCH_MS).toISOString();
+/** Whether `b` is in the circle. Takes one value: the time 30 days ago, as ISO. A settled bounty is not. */
+export const WATCHED = `(${ON_GITHUB} AND ${UNSETTLED} AND (b.issue_state = 'open' OR ${SOLVED} OR b.closed_at IS NULL OR julianday(b.closed_at) >= julianday(?)))`;
+export const closedSince = (now: number): string => new Date(now - CLOSED_WATCH_MS).toISOString();
 
-/** Read this bounty, due `at`. 0: first in line. */
-export const readLine = (db: Db, id: string, at: number): Statement =>
-  db.prepare(`INSERT INTO to_do (bounty_id, what, due_at) SELECT id, 'read', ? FROM bounties WHERE id = ? AND gone_at IS NULL
-    ON CONFLICT (bounty_id, what) DO UPDATE SET due_at = excluded.due_at`).bind(at, id);
-
-/**
- * Something changed on a bounty of `repository`: its read is due `now`, if it was last read before `readBefore`. A line
- * already due moves by one, so a run that is reading it (it holds the line at its own time) sees the change and leaves it
- * due; and it keeps its place among the others.
- */
-export const readLineNow = (db: Db, id: string, repository: string, readBefore: number, now: number): Statement =>
-  db.prepare(`INSERT INTO to_do (bounty_id, what, due_at) SELECT b.id, 'read', ? FROM bounties b WHERE b.id = ? AND b.repository = ? AND ${ON_GITHUB} AND b.details_read_at < ?
-    ON CONFLICT (bounty_id, what) DO UPDATE SET due_at = CASE WHEN to_do.due_at > excluded.due_at THEN excluded.due_at WHEN to_do.due_at < excluded.due_at THEN to_do.due_at + 1 ELSE to_do.due_at END`)
-    .bind(now, id, repository, readBefore);
-
-/** Before an issue is stored: one not held yet, or whose state is about to change, is read first. */
-export const readLineOnChange = (db: Db, id: string, state: string): Statement =>
-  db.prepare(`INSERT INTO to_do (bounty_id, what, due_at) SELECT ?1, 'read', 0 WHERE NOT EXISTS (SELECT 1 FROM bounties WHERE id = ?1 AND issue_state = ?2)
-    ON CONFLICT (bounty_id, what) DO UPDATE SET due_at = 0`).bind(id, state);
-
-/** A full search did not return these: each gets a read, which finds an issue that is gone. */
-export const readLinesUnseen = (db: Db, completeAt: number): Statement =>
-  db.prepare(`INSERT INTO to_do (bounty_id, what, due_at) SELECT id, 'read', 0 FROM bounties WHERE gone_at IS NULL AND seen_at < ?
-    ON CONFLICT (bounty_id, what) DO NOTHING`).bind(completeAt);
-
-/** After a read that was taken at `taken`: the next one is due at the bounty's pace, or the line goes. A line written meanwhile stays. */
-export const readAgain = (db: Db, id: string, taken: number, now: number): Statement[] => [
-  db.prepare(`UPDATE to_do SET due_at = ? + (SELECT ${PACE} FROM bounties b WHERE b.id = to_do.bounty_id)
-    WHERE bounty_id = ? AND what = 'read' AND due_at = ? AND EXISTS (SELECT 1 FROM bounties b WHERE b.id = to_do.bounty_id AND ${WATCHED})`)
-    .bind(now, id, taken, closedSince(now)),
-  db.prepare(`DELETE FROM to_do WHERE bounty_id = ? AND what = 'read' AND due_at = ?`).bind(id, taken)
-];
+/** The circle reads this bounty when it next comes to it, whatever GitHub says, also one that had left it. */
+export const unmarked = (db: Db, id: string): Statement =>
+  db.prepare(`UPDATE bounties SET mark = '' WHERE id = ? AND gone_at IS NULL`).bind(id);
+/** As `unmarked`, for the pull requests alone: what the circle holds of the issue stays. */
+export const pullsUnmarked = (db: Db, id: string): Statement =>
+  db.prepare(`UPDATE bounties SET mark = substr(mark, 1, instr(mark, '.')) WHERE id = ? AND mark IS NOT NULL`).bind(id);
 
 // ---- the daily pass -------------------------------------------------------------
 
-/** Adds every line that is missing, with the conditions above, and removes none. The one pass that reads whole tables. */
+/** Adds every line that is missing, with the conditions above, puts back in the circle every bounty that belongs there, and
+    removes nothing. The one pass that reads whole tables. */
 export async function fillToDo(db: Db, now: number): Promise<void> {
   await db.batch([
     payLine(db, now, '1', [], true),
-    db.prepare(`INSERT INTO to_do (bounty_id, what, due_at) SELECT b.id, 'read', CASE WHEN b.details_read_at = 0 THEN 0 ELSE b.details_read_at + ${PACE} END
-      FROM bounties b WHERE ${ON_GITHUB} AND (b.details_read_at = 0 OR ${WATCHED}) ON CONFLICT (bounty_id, what) DO NOTHING`).bind(closedSince(now)),
+    db.prepare(`UPDATE bounties AS b SET mark = '' WHERE b.mark IS NULL AND ${WATCHED}`).bind(closedSince(now)),
     db.prepare(`INSERT INTO to_do (bounty_id, what, due_at) SELECT bounty_id, 'refund', at + ${DAY_MS} FROM charges
       WHERE state IN ('paid', 'disputed') AND provider = 'paypal' AND at > ? ON CONFLICT (bounty_id, what) DO NOTHING`).bind(now - WATCH_MS),
     metaStatement(db, PASS_KEY, String(now))

@@ -110,13 +110,15 @@ describe('a posted call lists a bounty', () => {
     expect((await call(`/api/bounties/${ID}/accepted`, { comment: 12345 })).status).toBe(409);
   });
 
-  it('e. GitHub silent: 202, and the next minute run lists it', async () => {
+  it('e. GitHub silent: 202, no run lists it, and the next call does', async () => {
     r.standin.issues = [issue()];
     const answer = await posted(ID, REPOSITORY, 1, { ...r.env, GITHUB_API: 'http://127.0.0.1:9' });
     expect(answer.status).toBe(202);
     expect(await rows()).toEqual([]);
     r.clock.at += MINUTE;
     await refresh(r.env);
+    expect(await rows()).toEqual([]);
+    expect((await posted()).status).toBe(200);
     expect(await rows()).toEqual([{ id: ID, amount: 45, repository: REPOSITORY, issue_number: 1 }]);
   });
 

@@ -439,16 +439,17 @@ The tool needs no account or credential for any of this:
   `Not posted: Omakase Box could not be reached`. A stopped post asks again while its
   issue does not exist, and is finished without asking once it does.
 - **`post` tells the website of the bounty.** Once the issue exists, also when it
-  finishes a stopped post, it calls `POST /api/bounties/<id>/posted` once with
-  `{"repository", "issue"}` and a 10 second deadline. The website believes nothing in
-  the call: it reads the issue from GitHub and lists it by the minute run's own code,
+  finishes a stopped post and when the task is already open, it calls `POST /api/bounties/<id>/posted` once with
+  `{"repository", "issue"}` and a 10 second deadline. This call alone lists a bounty.
+  The website believes nothing in the call: it reads the issue from GitHub and lists it,
   so the amount is the one of that reading and a listed bounty keeps it. A call makes
   at most 3 GitHub reads, one for an issue in 5 seconds and 5 a minute for the whole
   site, counted apart from the accept call's. It answers 200 with the bounty, 404
-  (with `not_listed` above the owner's maximum), or 202 when it cannot finish; the
-  next minute run's search then lists it. `post` prints nothing more when it is
+  (with `not_listed` above the owner's maximum), or 202 when it cannot finish:
+  nothing else lists the bounty, and running `post` again tells the website again.
+  `post` prints nothing more when it is
   listed, else `Not listed: above your maximum per bounty. Change it: omakasebox.dev/me`
-  or `Omakase Box: not listed yet; it checks GitHub every minute`. It never fails
+  or `Omakase Box: not listed yet; run post again`. It never fails
   because of this call.
 - **`edit`, `close` and `submit` tell the website of a change.** As their last step,
   `edit` only when it changed something, they call `POST /api/bounties/<id>/changed`
@@ -457,11 +458,16 @@ The tool needs no account or credential for any of this:
   The website believes nothing in the call: for a bounty it holds it reads the issue and
   the pull requests from GitHub and saves what they say; no reward, acceptance or
   payment changes through it. It reads at most 10 times a minute for the whole site
-  and answers 200, or 202 when it cannot read now and the next minute run is to. A
-  change made outside the tool is found by the run: each minute it searches for issues
-  and for pull requests with the link `submit` writes, changed in the last 10 minutes
-  or since that search last answered,
-  and every live bounty is read every 10 minutes besides.
+  and answers 200, or 202 when it cannot read now and a minute run is to.
+- **The website learns of GitHub from these calls and from the circle.** Once a minute
+  it asks about the next 100 active bounties by name, in one GraphQL question, round and
+  round: open ones, accepted ones and those closed for at most 30 days, until paid. What
+  changed on an issue, its pull requests or its project is saved, so a change made
+  outside the tool shows within a round (one round a minute for up to 100 bounties). An
+  issue or a project that is gone takes its bounties off the site as before. A run lists
+  no bounty, records no acceptance and changes no reward or payment. A project whose
+  bounties are all finished is asked about when it was last read over an hour ago, so
+  one gone private still leaves the site.
 - **`status` says what the board shows.** It reads `/bounties/<id>.json` for every
   posted bounty it names, all in one batch under one deadline, and for the five most
   recent closed ones, and prints one line each: `Omakase Box: listed (…) · <page>`,
@@ -663,8 +669,8 @@ the text with `\r\n` read as `\n`, trimmed, and exactly equal.
   account, is finished with its frozen commit, id, title, body and reward. A
   different `--reward` refuses `post-unfinished`.
 - A task already open on GitHub (an open `box-bounty` issue of the signed-in
-  account, with a bounty marker or our title, holding exactly this text) is shown and nothing
-  is posted, when `--reward` is the one it states (or it states none that reads) and
+  account, with a bounty marker or our title, holding exactly this text) is shown, nothing
+  is posted and the website is told of it again, when `--reward` is the one it states (or it states none that reads) and
   nothing is accepted.
   Another reward refuses `already-open`: `<id> is already open for $<n>`, then
   ` with 2 solutions waiting` for its open pull requests (left out when it cannot

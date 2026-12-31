@@ -36,9 +36,9 @@ const DRAWN_OPEN = [
 /** One posted bounty, its repository, and (when it has one) its state. */
 function insertBounty(db: Db, row: { id: string; repo: string; language: string; title: string; amount: number; created: string }) {
   db.prepare('INSERT INTO repositories (name, language, default_branch, read_at, languages) VALUES (?, ?, ?, ?, NULL) ON CONFLICT (name) DO NOTHING').bind(row.repo, row.language, 'main', NOW).run();
-  db.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, closed_at, amount, created_at, work_commit, seen_at, details_read_at)
-    VALUES (?, ?, 1, ?, ?, 'example-mara', 900, 'open', NULL, ?, ?, ?, ?, ?)`)
-    .bind(row.id, row.repo, row.title, `${row.title}.`, row.amount, row.created, '0'.repeat(40), NOW, NOW).run();
+  db.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, closed_at, amount, created_at, work_commit)
+    VALUES (?, ?, 1, ?, ?, 'example-mara', 900, 'open', NULL, ?, ?, ?)`)
+    .bind(row.id, row.repo, row.title, `${row.title}.`, row.amount, row.created, '0'.repeat(40)).run();
 }
 /** A merged solution by a solver, accepted at its merge: it is the one the reward goes to. */
 const merged = (db: Db, id: string, login: string, at: string) => {

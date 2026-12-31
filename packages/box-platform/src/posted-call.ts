@@ -1,7 +1,7 @@
 // POST /api/bounties/<id>/posted, body {"repository": "owner/name", "issue": <number>}: the tool saying a bounty has just
 // been posted. There is no sign-in and nothing in the call is believed: the website reads that issue from GitHub now and
-// lists it by the code the minute run uses (refresh.ts). The amount is the one of this first reading; a bounty already
-// listed is answered without a read. What this call cannot finish, the next run's search does: it is that run's first step.
+// lists it (refresh.ts). The amount is the one of this first reading; a bounty already listed is answered without a read.
+// Nothing else lists a bounty: what this call cannot finish, the tool's next `post` of the task asks again.
 import { json, mayRead } from './accepted-call.js';
 import { bountyDetail, notOnBoard } from './feed.js';
 import { defaultMaximum } from './automatic.js';
@@ -22,7 +22,7 @@ const REPOSITORY = /^[A-Za-z\d][A-Za-z\d-]{0,38}\/(?!\.{1,2}$)[A-Za-z\d._-]{1,10
 const ISSUE_MAX = 999_999_999;
 
 const malformed = (): Response => json(400, { error: 'Send {"repository":"owner/name","issue":<number>}. Nothing changed.' });
-const later = (): Response => json(202, { error: 'Not listed yet. Omakase Box reads GitHub every minute.' });
+const later = (): Response => json(202, { error: 'Not listed yet. Run post again.' });
 
 export async function postedCall(request: Request, env: Env, id: string, now: number): Promise<Response> {
   let body: { repository?: unknown; issue?: unknown } | null;

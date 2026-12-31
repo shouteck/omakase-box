@@ -13,7 +13,7 @@ import { STRIPE_COUNTRIES } from '../../packages/box-platform/src/stripe-countri
 import { FIXED_HEADERS, inlineScriptHashes, NOT_A_PAGE_POLICY, pagePolicy } from '../../packages/box-platform/src/security-headers.js';
 import { seed120, seedStates, STATE_IDS } from '../../packages/box-platform/standin/standin.js';
 import { CLI, journeyWorld, wordsOf } from './commands.js';
-import { tellAccepts, MINUTE, NOW, SCHEMA } from './support.js';
+import { tellAccepts, MINUTE, NOW, SCHEMA, tellPosted } from './support.js';
 import { BOUNTY_COMMANDS, SETUP_USAGE } from '../../packages/box-bounty/index.js';
 import { pageEvidence } from './page-evidence.js';
 const evidence = pageEvidence();
@@ -572,6 +572,10 @@ describe('an empty board and a board that cannot read GitHub', () => {
       await page.goto(`${board.url}/`);
       await page.waitForLoadState('networkidle');
       expect(await page.locator('main').innerText()).not.toContain('Newest bounties');
+      // One bounty, so the next run has a question for GitHub.
+      board.standin.repositories.set('example-tidepool/ledger', { language: 'Go', visibility: 'public' });
+      board.standin.issues.push({ id: 'bt-00000000e001', repository: 'example-tidepool/ledger', number: 1, title: 't', task: 't', poster: 'example-mara', amount: 45, createdAt: new Date(NOW).toISOString(), pulls: [] });
+      await tellPosted(board.env, board.standin);
       board.standin.rateLimitAfter = 0;
       board.standin.resetAt = Math.floor((clock + 30 * MINUTE) / 1000);
       clock += 15 * MINUTE;

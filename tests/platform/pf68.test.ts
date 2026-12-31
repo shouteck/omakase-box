@@ -1,9 +1,8 @@
 // PF68: a bounty posted with the tool whose reward is above its owner's automatic-payment maximum is not listed. Its address
-// answers 404 with the same error as any unknown id, plus `not_listed` naming the issue. Every case runs through the search
-// (refresh).
+// answers 404 with the same error as any unknown id, plus `not_listed` naming the issue. Every case lists through the `posted` call, then
+// runs.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
-import { refresh } from '../../packages/box-platform/src/refresh.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -169,6 +168,7 @@ describe('PF68 through the search', () => {
     await read();
     expect(await keys()).toHaveLength(1);
     r.standin.repositories.set(REPO, { visibility: 'private', language: 'TypeScript' });
+    r.clock.at += 61 * MINUTE; // A project with no bounty on the board is asked about once an hour.
     await read();
     expect(await keys()).toEqual([]);
   });
@@ -213,22 +213,6 @@ it('11. the 404 lists at most five issues', async () => {
   const answer = await detail(53);
   expect(answer.status).toBe(404);
   expect(answer.body.not_listed.issues).toHaveLength(5);
-});
-
-describe('PF68: the search reads the maximums once a page', () => {
-  it('the search reads maximums in one statement per page, not one per issue', async () => {
-    await maximum(50);
-    for (let n = 60; n < 70; n++) post(n, 60);
-    const reads: string[] = [];
-    const prepare = r.env.DB.prepare.bind(r.env.DB);
-    r.env.DB.prepare = (sql: string) => { if (/FROM automatic_payment .*github_id IN/s.test(sql)) reads.push(sql); return prepare(sql); };
-    try {
-      await refresh(r.env);
-    } finally {
-      r.env.DB.prepare = prepare;
-    }
-    expect(reads).toHaveLength(1);
-  });
 });
 
 // An import and a prepared bounty are held by the time their issue is read, so the rule leaves them alone: each behaves as it did

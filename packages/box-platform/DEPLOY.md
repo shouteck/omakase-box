@@ -34,7 +34,7 @@ cd packages/box-platform
 | 4 | Build and deploy; note the address | terminal | $0 |
 | 5 | Create the GitHub OAuth app | github.com | $0 |
 | 6 | Set the two sign-in secrets, then try signing in | terminal, browser | $0 |
-| 7 | Create and set the GitHub read token (optional, recommended) | github.com, terminal | $0 |
+| 7 | Create and set the GitHub read token (required) | github.com, terminal | $0 |
 
 Once it runs, four things keep it safe, each its own section below: **Applying a migration** (always before the code that needs it), **Keeping a copy** of the database outside Cloudflare, **Restoring the database** to an earlier minute, and **Rolling back the Worker** to an earlier version. **Watching the board** says how a failure reaches you, and **When something has gone wrong** says the order to use them in.
 
@@ -76,7 +76,7 @@ node node_modules/wrangler/bin/wrangler.js deploy
 
 If asked, choose a `workers.dev` subdomain. **It becomes part of the board's public address**, so pick a name you are happy to show. The command prints the address: `https://open-bounty-board.<your-subdomain>.workers.dev`. The steps below call it the board's address. This repository's board is also served at its own domain, **https://omakasebox.dev**, a custom domain on the same Worker set in Cloudflare's dashboard (not in `wrangler.toml`); that is the address users and the launch documents name, and both answer with the same `/version.json`.
 
-Open that address. The board now answers and reads GitHub a little every minute. A new address can refuse secure connections for its first minute. The front page should appear at once; the board's list may stay short or empty until step 7. Sign-in says it is not set up until step 6.
+Open that address. The board now answers. A new address can refuse secure connections for its first minute. The front page should appear at once; the board cannot ask GitHub about its bounties until step 7. Sign-in says it is not set up until step 6.
 
 ## 5. GitHub OAuth app
 
@@ -103,9 +103,9 @@ node node_modules/wrangler/bin/wrangler.js secret put GITHUB_OAUTH_CLIENT_SECRET
 
 To check: open the board's address followed by `/sign-in/` and sign in with GitHub. You come back signed in, and GitHub asks only for your public profile. If it fails, the usual causes are a callback address that differs from the board's, or the ID and secret swapped: correct the app's page, or run the two commands again.
 
-## 7. The GitHub read token (optional, recommended)
+## 7. The GitHub read token (required)
 
-Without a token the board shares GitHub's limit of 60 reads an hour with everything else on Cloudflare's addresses. On its first real run GitHub stopped it after 5 reads, so expect it to lag badly. With a token it has 5,000 an hour.
+Once a minute the board asks GitHub about the next 100 of its bounties in one GraphQL question, and GitHub answers GraphQL only with a token. Without one, `/bounties.json` says GitHub refused the sign-in and nothing on the board changes by itself. A token also has 5,000 reads an hour, where an address without one has 60.
 
 At https://github.com/settings/personal-access-tokens/new, which makes a fine-grained token:
 
@@ -121,7 +121,19 @@ Press "Generate token" and copy it; GitHub shows it only once. Do not use a clas
 node node_modules/wrangler/bin/wrangler.js secret put GITHUB_TOKEN
 ```
 
-Paste the token when asked. No redeploy is needed. To check: within a few minutes the board lists open bounties and `/bounties.json` shows `"stale":null`. **If it has an expiry date, the board stops updating when it passes:** GitHub then answers 401, the board keeps everything it holds, shows what it last read, and `/bounties.json` gives the reason in `"stale"`. (Versions before this one took that answer to mean every repository had gone private, and deleted their bounties and payment records.) Before that date, make a new token and run this command again, or remove the secret to go back to unauthenticated reads: `node node_modules/wrangler/bin/wrangler.js secret delete GITHUB_TOKEN`.
+Paste the token when asked. No redeploy is needed. To check: within a minute or two `/bounties.json` shows `"stale":null` and a `read_at` of the last minute (an empty board shows the same).
+
+**To check a token can answer a GraphQL question**, before a release that needs it, with the token you set (GitHub does not show a set secret again: if you no longer hold it, make a new one and set it). These lines ask for it without showing it, hand it to `curl` on standard input so it is in no command line, history or log, and forget it:
+
+```bash
+read -rs TOKEN
+printf 'Authorization: Bearer %s\n' "$TOKEN" | curl -sS -H @- https://api.github.com/graphql -d '{"query":"query{repository(owner:\"shouteck\",name:\"omakase-box\"){visibility}}"}'
+unset TOKEN
+```
+
+It must answer `{"data":{"repository":{"visibility":"PUBLIC"}}}`. An answer with `"message"` or `"errors"` means the token cannot be used.
+
+**If the token has an expiry date, the board stops updating when it passes:** GitHub then answers 401, the board keeps everything it holds, shows what it last read, and `/bounties.json` gives the reason in `"stale"`. Before that date, make a new token and run `secret put` again.
 
 ## Applying a migration
 
@@ -145,7 +157,11 @@ A migration is a file in `migrations/` that changes the database's shape. A file
 4. Build and deploy as in step 4.
 5. Run each line of the second group, in order.
 
-After the deploy go `al1.sql`, `pf75.sql`, `pf76.sql`, `pf77.sql` and `pf79.sql`; the newer code works with and without them. `pf74.sql` goes before the deploy and once more right after it, so it is printed in both groups.
+After the deploy go `al1.sql`, `cr1-after.sql`, `pf75.sql`, `pf76.sql`, `pf77.sql` and `pf79.sql`; the newer code works with and without them. `pf74.sql` goes before the deploy and once more right after it, so it is printed in both groups.
+
+**`migrations/cr1.sql` goes before the deploy, last of that group.** It adds `bounties.mark`, which says which bounties the board asks GitHub about, marks those that belong (open, accepted or closed for at most 30 days, until paid), and lets a bounty be added without `seen_at`; the older code works with it. A second run stops at its first statement and changes nothing. Before this deploy, check the token (step 7).
+
+**`migrations/cr1-after.sql`** first marks a bounty that belongs and has no mark (one the older code listed after `cr1.sql`), then drops `bounties.seen_at` and `bounties.details_read_at`, the lines of the to-do list that said when to read a bounty, and the keys of the searches. The older code reads them. It runs before or after `pf75.sql` to `pf79.sql`.
 
 **`migrations/al1.sql`** deletes the rows of the comment list's saved place and of the edited-comment note.
 
@@ -320,7 +336,7 @@ Putting the previous code back. Tried for real on a throwaway Worker in PF37. Fr
 
 ## Watching the board
 
-`.github/workflows/watch.yml` runs every 30 minutes (at :17 and :47) and on demand from the repository's Actions tab. It reads the board's front page and `/bounties.json`, and fails when the board does not answer, says its last read of GitHub failed, or has not read GitHub for 60 minutes. A healthy board shows up to about 30, since the board reads GitHub every 15 minutes and the cron can slip. **A failed run is the notice:** GitHub emails the repository's owner. It has no secret and no permission, and it writes nothing.
+`.github/workflows/watch.yml` runs every 30 minutes (at :17 and :47) and on demand from the repository's Actions tab. It reads the board's front page and `/bounties.json`, and fails when the board does not answer, says its last read of GitHub failed, or has not read GitHub for 60 minutes. A healthy board shows a minute or two, since the board asks GitHub every minute; the cron can slip. **A failed run is the notice:** GitHub emails the repository's owner. It has no secret and no permission, and it writes nothing.
 
 - To watch another address, set a repository variable `BOARD_ADDRESS` (Settings, Secrets and variables, Actions, Variables). Unset, the watch reads the `workers.dev` address, the same Worker as https://omakasebox.dev; set it to `https://omakasebox.dev` to watch the public address itself.
 - To run it by hand: `node scripts/watch.mjs https://omakasebox.dev` from the repository's root.

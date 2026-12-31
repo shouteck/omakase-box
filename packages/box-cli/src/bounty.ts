@@ -211,8 +211,8 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       else {
         say(`${result.record.id} — posted — ${result.record.github.issue!.url}`);
         if (result.notIncluded > 0) say(notIncludedLine(result.notIncluded));
-        if (result.website !== null) say(result.website);
       }
+      if (result.website !== null) say(result.website);
       if (jsonRequested) printDocument(postDocument(result, out, notices));
     } else if (subcommand === 'edit') {
       const parsed = parse('edit');

@@ -2,6 +2,7 @@
 // filters, the private rule at render, and what a state or a history line says.
 import { type Env, GitHub, GitHubUnavailable, BudgetSpent } from './github.js';
 import { type BountyPayment, emptyPayment, landedOf, loadPayments, paymentOf } from './payments.js';
+import { CIRCLE_KEY, type Bookmark } from './circle.js';
 import { readRepository, unlisted } from './refresh.js';
 import { type Db, getMeta, MERGED_SOLUTION, ON_GITHUB, SOLUTION, SOLVER_SAID, UNSETTLED_WHERE } from './store.js';
 
@@ -116,7 +117,7 @@ export function filterOf(q: URLSearchParams, wholes: readonly string[]): Filter 
   return { where, values };
 }
 
-export type BountyRow = { id: string; repository: string; issue_number: number; title: string; task: string; poster: string; issue_state: string; languages?: string | null; closed_at: string | null; amount: number; created_at: string; work_commit: string; language: string | null; read_at: number };
+export type BountyRow = { mark?: string | null; id: string; repository: string; issue_number: number; title: string; task: string; poster: string; issue_state: string; languages?: string | null; closed_at: string | null; amount: number; created_at: string; work_commit: string; language: string | null; read_at: number };
 /** `state`: GitHub's. `merged_solution`: merged and not the poster's own. */
 export type PullRow = { number: number; author: string; state: string; opened_at: string; merged_at: string | null; merged_solution?: number };
 
@@ -138,6 +139,12 @@ export async function acceptedFact(db: Db, id: string): Promise<AcceptedRow | nu
     LEFT JOIN pull_requests p ON p.bounty_id = a.bounty_id AND p.number = a.pull_number WHERE a.bounty_id = ?`).bind(id).first<AcceptedRow>() ?? null;
 }
 
+/** When the circle's last completed round started, for a bounty in the circle: its project was asked about since then. */
+async function roundOf(db: Db, mark: string | null | undefined): Promise<number> {
+  const held = mark === null || mark === undefined ? null : await getMeta(db, CIRCLE_KEY);
+  return held === null ? 0 : (JSON.parse(held) as Bookmark).round;
+}
+
 /** One bounty, or null when the board may not say anything about it. */
 export async function readBounty(env: Env, id: string, now: number): Promise<BountyFacts | null> {
   if (!/^bt-[a-f\d]{12}$/.test(id)) return null;
@@ -146,7 +153,7 @@ export async function readBounty(env: Env, id: string, now: number): Promise<Bou
   // PF9b: a repository the board never lists is not shown, even before the next run removes it.
   if (row === null || unlisted(env, row.repository)) return null;
   // The private rule at render: an old read is read again before anything is sent.
-  if (now - row.read_at > RENDER_RECHECK_MS) {
+  if (now - row.read_at > RENDER_RECHECK_MS && now - await roundOf(env.DB, row.mark) > RENDER_RECHECK_MS) {
     try {
       if (!await readRepository(env, new GitHub(env, false), row.repository, now)) return null;
     } catch (error) {

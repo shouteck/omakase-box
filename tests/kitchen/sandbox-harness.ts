@@ -158,6 +158,12 @@ export async function makeHarness(directory: string) {
     const pay = await boardCall('owner', 'POST', '/api/me/pay', { maximum: AMOUNT_MAX, automatic: true });
     if (pay.status !== 200) throw new Error(`pay: ${pay.status} ${JSON.stringify(pay.json)}`);
   };
+  // The website takes five `posted` calls a minute. A real board's runs are minutes apart; here they are not.
+  const tool = ctx.tool as (actor: Actor, ...args: string[]) => Promise<unknown>;
+  ctx.tool = async (actor: Actor, ...args: string[]) => {
+    if (args[0] === 'post') await board.env.DB.prepare("DELETE FROM meta WHERE key = 'post_calls'").run();
+    return tool(actor, ...args);
+  };
   /** The three steps, then the tool's preparation: the same function the script calls before run 1. */
   const setUp = async () => {
     await manualSteps();

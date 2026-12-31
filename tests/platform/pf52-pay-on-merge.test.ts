@@ -5,7 +5,7 @@ import worker from '../../packages/box-platform/src/worker.js';
 import { applyEvent, automaticTo, decidePay, payeeFacts, settleCharges, setStripeReady } from '../../packages/box-platform/src/charge.js';
 import { applyPayPalEvent, settlePayPal } from '../../packages/box-platform/src/paypal-pay.js';
 import { payFromSavedCard } from '../../packages/box-platform/src/saved-card.js';
-import { tellAccepts, accepting, refreshUntilDone, rig, MINUTE, NOW, type Rig, recordByHand } from './support.js';
+import { tellAccepts, accepting, refreshUntilDone, rig, MINUTE, NOW, type Rig, recordByHand, tellPosted } from './support.js';
 import { StripeStandin } from './stripe-standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
@@ -127,7 +127,7 @@ describe('PF52: deployment cutoff and literal merge-time readiness', () => {
     expect(stripe.charged()).toHaveLength(0); expect(paypal.orders).toHaveLength(0);
     const second = 'bt-00000000000b';
     r.standin.issues.push({ ...issue, id: second, number: 13, pulls: [] }); // Its comments are read before it is charged (PF66).
-    await r.env.DB.prepare("INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, amount, created_at, work_commit, seen_at) VALUES (?, ?, 13, 'Next merge', 'Next task', 'owner', 8001, 'closed', 45, ?, ?, ?)").bind(second, REPO, at(0), 'e'.repeat(40), NOW).run();
+    await r.env.DB.prepare("INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, amount, created_at, work_commit) VALUES (?, ?, 13, 'Next merge', 'Next task', 'owner', 8001, 'closed', 45, ?, ?)").bind(second, REPO, at(0), 'e'.repeat(40)).run();
     await r.env.DB.prepare("INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at) VALUES (?, 42, 'solver', 7001, 'merged', ?, ?)").bind(second, at(0), at(15)).run();
     await r.env.DB.prepare('INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at) VALUES (?, 42, ?, 1, ?)').bind(second, 'a'.repeat(40), at(15)).run();
     await fillToDo(r.env.DB, r.clock.at); // Rows written by hand have no line until the daily pass.
@@ -357,6 +357,7 @@ describe('PF52: approved listed pay on merge', () => {
   it.each(['head', 'squash'])('makes progress under the deployed worker’s cron budget: %s', async landing => {
     await card(); await connectedStripe();
     if (landing === 'squash') Object.assign(issue.pulls![0]!, { merge_commit_sha: 'b'.repeat(40) });
+    await tellPosted(r.env, r.standin);
     for (let tick = 0; tick < 120 && stripe.charged().length === 0; tick += 1) {
       r.clock.at += MINUTE;
       await worker.scheduled(undefined, r.env);
@@ -436,8 +437,8 @@ describe('PF52: a settled or claimed charge', () => {
     await r.env.DB.prepare(`INSERT INTO paid_clicks (bounty_id, by_login, to_login, amount, withdrawn, at) VALUES (?, 'solver', 'solver', 45, 0, ?)`).bind(id, at(21)).run();
     const next = 'bt-00000000a003';
     r.standin.issues.push({ ...issue, id: next, number: 13, pulls: [] }); // Its comments are read before it is charged (PF66).
-    await r.env.DB.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, amount, created_at, work_commit, seen_at)
-      SELECT ?, repository, 13, title, task, poster, poster_id, issue_state, amount, created_at, work_commit, seen_at FROM bounties WHERE id = ?`).bind(next, id).run();
+    await r.env.DB.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, amount, created_at, work_commit)
+      SELECT ?, repository, 13, title, task, poster, poster_id, issue_state, amount, created_at, work_commit FROM bounties WHERE id = ?`).bind(next, id).run();
     await r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at)
       VALUES (?, 42, 'solver', 7001, 'merged', ?, ?)`).bind(next, at(2), at(5)).run();
     await r.env.DB.prepare('INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at) VALUES (?, 42, ?, 1, ?)').bind(next, 'a'.repeat(40), at(5)).run();

@@ -9,6 +9,8 @@ export type StandinPull = {
   number: number; author: string; state: 'open' | 'closed'; merged_at?: string; created_at: string;
   /** GitHub's draft flag and last activity (PF22). Absent: not a draft, last active when opened. */
   draft?: boolean; updated_at?: string;
+  /** The author's account is deleted: REST answers the user `ghost`, GraphQL no author. */
+  deleted?: boolean;
   /** GitHub's word for how the author relates to the repository. Absent: NONE. */
   association?: string;
   merged?: boolean;
@@ -32,7 +34,7 @@ export type StandinPull = {
 export type StandinIssue = {
   id: string; repository: string; number: number; title: string; task: string; poster: string;
   amount: number; createdAt: string; state?: 'open' | 'closed'; closedAt?: string;
-  /** The label was taken off: the search no longer names the issue, which can still be read. */
+  /** The label was taken off. */
   unlabelled?: boolean;
   /** Replaces the whole body: for malformed and missing blocks. */
   rawBody?: string;
@@ -48,8 +50,6 @@ export type StandinIssue = {
 export type StandinRepository = { language: string | null; visibility: 'public' | 'private'; default_branch?: string;
   /** PF72: GitHub's byte counts by language; the one language when not given. */
   languages?: Record<string, number>;
-  /** PF72: when set, the languages read answers this status instead (a test of a refused read). */
-  languagesStatus?: number;
   /** PF32: the repository's owner (a user by default, named by the repository) and who can write to it, by account id. */
   owner?: { login: string; type: 'User' | 'Organization' }; writers?: number[] };
 
@@ -57,6 +57,9 @@ export const commitFor = (id: string): string => id.slice(3).padEnd(40, '0');
 const headOf = (pull: StandinPull): string => pull.head ?? pull.number.toString(16).padStart(40, 'a');
 // GitHub names a merge commit on every merged pull request.
 const mergeCommitOf = (pull: StandinPull): string | null => pull.pushed === true ? pull.merged_at === undefined ? null : headOf(pull) : pull.merge_commit_sha ?? (pull.merged_at === undefined ? null : '9'.repeat(40));
+
+/** What GitHub's REST API answers as the author once an account is deleted. */
+const GHOST = { login: 'ghost', id: 10137 };
 
 export function bodyOf(issue: StandinIssue): string {
   const value = { schemaVersion: 4 as const, kind: 'box-bounty' as const, id: issue.id, repository: issue.repository, branch: `box-bounty/${issue.id}`, workCommit: commitFor(issue.id), createdAt: issue.createdAt, reward: { amount: issue.amount, currency: 'USD' as const } };
@@ -79,12 +82,12 @@ export class Standin {
   /** Requests left before GitHub answers 403 with x-ratelimit-remaining: 0. */
   rateLimitAfter: number | null = null;
   resetAt = 0;
-  /** P6: when set, search answers this status instead. */
-  searchStatus: number | null = null;
-  /** When set, the search for pull requests answers this status instead; the one for issues goes on. */
-  pullSearchStatus: number | null = null;
-  /** Items the search for pull requests answers besides the seeded ones, as they are. */
-  pullSearchExtra: unknown[] = [];
+  /** The GraphQL questions asked, as sent. */
+  questions: string[] = [];
+  /** Renamed or moved projects, old name to new: GitHub answers for the old name with the new one's facts. */
+  renamed = new Map<string, string>();
+  /** When set, what a question is answered with instead: it gets the answer the stand-in would give. */
+  question: ((answer: { data: Record<string, any>; errors: { type: string; path: string[] }[] }) => { status?: number; headers?: Record<string, string>; json?: unknown }) | null = null;
   /** PF74: this page of a list of pull requests is answered 404. */
   failPage: number | null = null;
   /** Who the next person signing in at the stand-in is; a test changes it. */
@@ -144,31 +147,12 @@ export class Standin {
   }
 
   private answer(path: string, query: URLSearchParams, token = ''): { status: number; json?: unknown } {
-    if (path === '/search/issues') {
-      if (this.searchStatus !== null) return { status: this.searchStatus };
-      const q = query.get('q') ?? '';
-      if (q.includes('is:pr')) return this.pullSearch(q, query);
-      if (!q.includes('label:box-bounty')) return { status: 422 };
-      const page = Number(query.get('page') ?? 1);
-      const perPage = Number(query.get('per_page') ?? 30);
-      // Real search returns public and, for a token that can see them, private
-      // issues alike; serving private ones here makes the board's own check count.
-      const issues = [...this.issues.filter(issue => issue.unlabelled !== true).map(issue => this.issueJson(issue)), ...(this.replay?.issues() ?? [])];
-      const since = /updated:>=(\S+)/.exec(q)?.[1];
-      const open = issues.filter(issue => (!q.includes('is:open') || issue.state === 'open')
-        && (since === undefined || !('updated_at' in issue) || Date.parse(issue.updated_at as string) >= Date.parse(since)));
-      return { status: 200, json: { total_count: open.length, incomplete_results: false, items: open.slice((page - 1) * perPage, page * perPage) } };
+    for (const [from, to] of this.renamed) {
+      if (path === `/repos/${from}` || path.startsWith(`/repos/${from}/`)) return this.answer(path.replace(from, to), query, token);
     }
     const replay = this.replay?.answer(path, query);
     if (replay !== undefined) return replay;
-    let match = /^\/repos\/([^/]+\/[^/]+)\/languages$/.exec(path);
-    if (match) {
-      const repository = this.repositories.get(match[1]!);
-      if (!repository) return { status: 404 };
-      if (repository.languagesStatus !== undefined) return { status: repository.languagesStatus, json: {} };
-      return { status: 200, json: repository.languages ?? (repository.language ? { [repository.language]: 1 } : {}) };
-    }
-    match = /^\/repos\/([^/]+\/[^/]+)$/.exec(path);
+    let match = /^\/repos\/([^/]+\/[^/]+)$/.exec(path);
     if (match) {
       const repository = this.repositories.get(match[1]!);
       if (!repository) return { status: 404 };
@@ -200,7 +184,7 @@ export class Standin {
     if (match) {
       const issue = this.issues.find(entry => entry.repository === match![1] && `box-bounty/${entry.id}` === query.get('base'));
       if (Number(query.get('page') ?? 1) === this.failPage) return { status: 404 };
-      return { status: 200, json: pageOf(query, (issue?.pulls ?? []).filter(pull => pull.base === undefined || pull.base.ref === query.get('base'))).map(pull => ({ number: pull.number, state: pull.state, merged_at: pull.merged_at ?? null, created_at: pull.created_at, draft: pull.draft ?? false, updated_at: pull.updated_at ?? pull.created_at, user: { login: pull.author, id: this.idOf(pull.author) }, author_association: pull.association ?? 'NONE', head: { sha: headOf(pull) }, merge_commit_sha: mergeCommitOf(pull), title: 'A SOLVER WROTE THIS TITLE', base: pull.base ?? { ref: `box-bounty/${issue!.id}`, repo: { full_name: issue!.repository } } })) };
+      return { status: 200, json: pageOf(query, (issue?.pulls ?? []).filter(pull => pull.base === undefined || pull.base.ref === query.get('base'))).map(pull => ({ number: pull.number, state: pull.state, merged_at: pull.merged_at ?? null, created_at: pull.created_at, draft: pull.draft ?? false, updated_at: pull.updated_at ?? pull.created_at, user: pull.deleted === true ? GHOST : { login: pull.author, id: this.idOf(pull.author) }, author_association: pull.association ?? 'NONE', head: { sha: headOf(pull) }, merge_commit_sha: mergeCommitOf(pull), title: 'A SOLVER WROTE THIS TITLE', base: pull.base ?? { ref: `box-bounty/${issue!.id}`, repo: { full_name: issue!.repository } } })) };
     }
     match = /^\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/commits$/.exec(path);
     if (match) {
@@ -232,18 +216,51 @@ export class Standin {
     return { status: 404 };
   }
 
-  /** Pull requests whose text holds the quoted words, changed since the time asked for, newest first. */
-  private pullSearch(q: string, query: URLSearchParams): { status: number; json?: unknown } {
-    if (this.pullSearchStatus !== null) return { status: this.pullSearchStatus };
-    const words = /"([^"]*)"/.exec(q)?.[1] ?? '';
-    const since = Date.parse(/updated:>=(\S+)/.exec(q)?.[1] ?? '1970-01-01T00:00:00Z');
-    const found = this.issues.flatMap(issue => (issue.pulls ?? []).map(pull => ({ repository_url: `https://api.github.com/repos/${issue.repository}`, number: pull.number,
-      title: 'A SOLVER WROTE THIS TITLE', body: pull.body ?? `For the bounty in #${issue.number}.\n\n[See the bounty on Omakase Box](https://omakasebox.dev/b/${issue.id}/)`,
-      updated_at: pull.updated_at ?? pull.merged_at ?? pull.created_at, pull_request: {} })))
-      .filter(item => item.body.includes(words) && Date.parse(item.updated_at) >= since)
-      .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
-    const items = [...this.pullSearchExtra, ...found].slice(0, Number(query.get('per_page') ?? 30));
-    return { status: 200, json: { total_count: items.length, incomplete_results: false, items } };
+  /** The website's one GraphQL question (circle.ts), answered from what the REST endpoints answer. */
+  private graphql(query: string, token: string): { data: Record<string, any>; errors: { type: string; path: string[] }[] } {
+    const data: Record<string, any> = {};
+    const errors: { type: string; path: string[] }[] = [];
+    const missing = (...path: string[]) => { errors.push({ type: 'NOT_FOUND', path }); return null; };
+    const asked = /([br]\d+):repository\(owner:("(?:[^"\\]|\\.)*"),name:("(?:[^"\\]|\\.)*")\)\{nameWithOwner (?:issue\(number:(\d+)\).*?baseRefName:("(?:[^"\\]|\\.)*"))?/g;
+    for (const [, alias, owner, repository, number, base] of query.matchAll(asked)) {
+      const name = `${JSON.parse(owner!) as string}/${JSON.parse(repository!) as string}`;
+      const found = this.answer(`/repos/${name}`, new URLSearchParams(), token);
+      if (found.status !== 200) { data[alias!] = missing(alias!); continue; }
+      const project = found.json as { full_name: string; private: boolean; visibility: string; language: string | null; default_branch: string };
+      const current = this.renamed.get(name) ?? project.full_name;
+      if (number === undefined) {
+        const held = this.repositories.get(current)?.languages ?? (project.language ? { [project.language]: 1 } : {});
+        const ranked = Object.entries(held).filter(([, bytes]) => bytes > 0).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, 3);
+        data[alias!] = { nameWithOwner: current, isPrivate: project.private, visibility: project.visibility.toUpperCase(), primaryLanguage: project.language === null ? null : { name: project.language },
+          languages: { nodes: ranked.map(([language]) => ({ name: language })) }, defaultBranchRef: { name: project.default_branch } };
+        continue;
+      }
+      const issue = this.answer(`/repos/${name}/issues/${number}`, new URLSearchParams(), token);
+      const facts = issue.json as { state: string; title: string; body: string | null; closed_at?: string | null; user: { login: string } } | undefined;
+      const pulls: any[] = [];
+      for (let page = 1; ; page++) {
+        const answered = this.answer(`/repos/${name}/pulls`, new URLSearchParams({ state: 'all', base: JSON.parse(base!) as string, per_page: '100', page: String(page) }), token);
+        const some = answered.status === 200 ? answered.json as any[] : [];
+        pulls.push(...some);
+        if (some.length < 100) break;
+      }
+      const newest = [...pulls].sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at) || b.number - a.number).slice(0, 20);
+      data[alias!] = {
+        nameWithOwner: current,
+        issue: issue.status !== 200 || facts === undefined ? missing(alias!, 'issue') : {
+          state: facts.state.toUpperCase(), closedAt: facts.closed_at ?? null, title: facts.title,
+          // A change of the text moves GitHub's time of the last edit; the stand-in answers a mark of the text for it.
+          lastEditedAt: createHash('sha256').update(facts.body ?? '').digest('hex').slice(0, 20), author: { login: facts.user.login }
+        },
+        pullRequests: { totalCount: pulls.length, nodes: newest.map(pull => ({
+          number: pull.number, state: pull.merged_at ? 'MERGED' : String(pull.state).toUpperCase(), isDraft: pull.draft === true, createdAt: pull.created_at, mergedAt: pull.merged_at ?? null,
+          headRefOid: pull.head.sha, author: pull.user.id === GHOST.id ? null : pull.user.login.endsWith('[bot]')
+            ? { __typename: 'Bot', login: pull.user.login.slice(0, -'[bot]'.length), databaseId: pull.user.id }
+            : { __typename: 'User', login: pull.user.login, databaseId: pull.user.id }
+        })) }
+      };
+    }
+    return { data, errors };
   }
 
   /** A comment keeps its id for as long as it is there, whatever is deleted before it. Given in the order first served. */
@@ -282,7 +299,8 @@ export class Standin {
       const url = new URL(request.url ?? '/', 'http://localhost');
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(chunk as Buffer);
-      const signIn = this.oauth(request, url, Buffer.concat(chunks).toString());
+      const sent = Buffer.concat(chunks).toString();
+      const signIn = this.oauth(request, url, sent);
       if (signIn !== null) {
         response.writeHead(signIn.status, signIn.location ? { location: signIn.location } : { 'content-type': 'application/json' }).end(signIn.location ? undefined : JSON.stringify(signIn.json ?? { message: 'Not Found' }));
         return;
@@ -295,7 +313,16 @@ export class Standin {
         }
         this.rateLimitAfter -= 1;
       }
-      const { status, json } = this.answer(url.pathname, url.searchParams, (request.headers.authorization ?? '').replace(/^Bearer /, ''));
+      const token = (request.headers.authorization ?? '').replace(/^Bearer /, '');
+      if (url.pathname === '/graphql' && request.method === 'POST') {
+        const { query } = JSON.parse(sent) as { query: string };
+        this.questions.push(query);
+        const answer = this.graphql(query, token);
+        const said = this.question?.(answer) ?? { json: answer.errors.length === 0 ? { data: answer.data } : answer };
+        response.writeHead(said.status ?? 200, { 'content-type': 'application/json', ...said.headers }).end(JSON.stringify(said.json ?? {}));
+        return;
+      }
+      const { status, json } = this.answer(url.pathname, url.searchParams, token);
       response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(json ?? { message: 'Not Found' }));
     });
     await new Promise<void>(resolve => this.server!.listen(0, '127.0.0.1', resolve));

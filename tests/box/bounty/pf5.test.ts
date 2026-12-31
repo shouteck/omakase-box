@@ -241,7 +241,7 @@ describe('status', { timeout: 180000 }, () => {
   it('not listed yet, then not reachable: each names its next step, and the status still prints', () => fixture(({ repo, id, scratch }) => {
     rewarded(scratch, board);
     readBoardFacts(repo);
-    expect(renderStatus(repo)).toContain('Omakase Box: not listed yet; it checks GitHub every minute');
+    expect(renderStatus(repo)).toContain('Omakase Box: not listed yet; run post again');
     rewarded(scratch, CLOSED_PORT);
     readBoardFacts(repo);
     expect(renderStatus(repo)).toContain('Omakase Box could not be reached.');

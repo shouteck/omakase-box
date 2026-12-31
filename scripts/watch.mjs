@@ -3,8 +3,8 @@
 // notice (GitHub emails the repository's owner). It reads public addresses only and sends nothing anywhere.
 //   node scripts/watch.mjs <board address> [--max-age-minutes 60]
 // Exit 0: the front page answers 200 and /bounties.json says the board read GitHub within the allowed age, with no error.
-// Exit 1, with one sentence: what is wrong. The board reads GitHub at most every 15 minutes and the cron can slip: a healthy
-// board shows up to about 30 minutes, so the default of 60 says "it stopped", not "it was slow".
+// Exit 1, with one sentence: what is wrong. The board asks GitHub every minute, the cron can slip and a rate limit
+// pauses the reading for part of an hour, so the default of 60 says "it stopped", not "it was slow".
 // /bounties.json carries read_at and stale from freshness(), the same facts the feed states on every page (PF69).
 const [address, ...rest] = process.argv.slice(2);
 if (address === undefined || !/^https?:\/\/[^/]+$/.test(address.replace(/\/$/, ''))) {

@@ -55,5 +55,5 @@ export const formatFor = (record: BountyRecord): BountyFormat => ({
   workCommit: record.github.commit, createdAt: record.createdAt, reward: { amount: record.reward?.amount ?? 0, currency: 'USD' }
 });
 
-/** The text of the link to the bounty that `submit` writes into every pull request; the website searches GitHub for it. */
+/** The text of the link to the bounty that `submit` writes into every pull request. */
 export const BOUNTY_LINK_TEXT = 'See the bounty on Omakase Box';

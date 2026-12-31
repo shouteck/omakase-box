@@ -1,5 +1,6 @@
 // Accepting (PF71), on the real routes, the real comment reader and the real settle, against the Stripe stand-in.
 // The owner accepts one solution by comment; accepting starts the payment. Merging counts as accepting. One reward per bounty.
+import { fillToDo } from '../../packages/box-platform/src/to-do.js';
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
@@ -676,7 +677,7 @@ describe('AL1: the one comment the website is told of, and its record', () => {
     const comment = posted(written(7, SHA_A, 3));
     board().state = 'closed'; board().closedAt = at(3);
     failing(() => true, 500);
-    const due = async () => await env.DB.prepare(`SELECT b.details_read_at, t.due_at FROM bounties b JOIN to_do t ON t.bounty_id = b.id AND t.what = 'read' WHERE b.id = ?`).bind(ID).first();
+    const due = async () => await env.DB.prepare('SELECT mark FROM bounties WHERE id = ?').bind(ID).first();
     const before = await due();
     const answer = await tell(comment);
     expect([answer.status, answer.body.bounty.accepted]).toEqual([202, null]);
@@ -891,6 +892,8 @@ describe('PF73: an accepted bounty reads as accepted everywhere', () => {
     const owed = (await read('/api/me', solverToken)).body.owed_to_you;
     expect(owed).toMatchObject([{ id: ID, amount: 45, to: SOLVER }]);
     await env.DB.prepare('UPDATE automatic_payment SET on_at = ?, maximum = 45 WHERE github_id = ?').bind(NOW, OWNER_ID).run();
+    // A row written by hand has no pay line until the daily pass; Your page writes its own.
+    await fillToDo(env.DB, r.clock.at);
     await refreshNow(); await settleCharges(env);
     expect(charged()).toHaveLength(1);
     const after = (await read('/api/me', posterToken)).body.bounties.list.find((row: { id: string }) => row.id === ID);

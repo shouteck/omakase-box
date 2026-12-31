@@ -4,13 +4,13 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, resolve, sep } from 'node:path';
 import { handle } from './api.js';
-import type { Env } from './github.js';
+import { type Env, GitHub } from './github.js';
 import { localDb } from './local-db.js';
 import { settleCharges } from './charge.js';
 import { freePages } from './free-page.js';
 import { settlePayPal } from './paypal-pay.js';
 import { makePictures } from './picture.js';
-import { refresh } from './refresh.js';
+import { listNamedIssue, refresh } from './refresh.js';
 import { seedDemo, Standin } from '../standin/standin.js';
 import { replayReads } from '../standin/replay.js';
 import { StandinBucket } from '../standin/bucket.js';
@@ -75,6 +75,18 @@ export async function startLocal(options: { schema: string; out: string; port?: 
     ...(options.providers?.paypal === undefined ? {} : { PAYPAL_API: options.providers.paypal.api, ...(options.providers.paypal.web === undefined ? {} : { PAYPAL_WEB: options.providers.paypal.web }), PAYPAL_CLIENT_ID: options.providers.paypal.clientId, PAYPAL_SECRET: options.providers.paypal.secret }),
     ...(options.now ? { now: options.now } : {}),
     ...(options.env ?? {}) };
+  // Nothing lists a bounty but `post` telling of it, so the first read names each of the stand-in's invented issues.
+  let toName = options.github === undefined;
+  const nameIssues = async (): Promise<void> => {
+    if (!toName) return;
+    toName = false;
+    const spare = async (): Promise<unknown> => db.prepare("DELETE FROM meta WHERE key LIKE 'budget_%'").run();
+    for (const issue of standin.issues.filter(issue => issue.unlabelled !== true)) {
+      await spare();
+      await listNamedIssue(env, new GitHub(env, false), issue.id, issue.repository, issue.number, env.now?.() ?? Date.now());
+    }
+    await spare();
+  };
   // eslint-disable-next-line @typescript-eslint/no-misused-promises -- Node ignores the listener return; this handler sends the response and catches request failures.
   const server = createServer(async (request, response) => {
     const started = performance.now();
@@ -104,7 +116,7 @@ export async function startLocal(options: { schema: string; out: string; port?: 
   if (address === null || typeof address === 'string') throw new Error('Omakase Box has no port');
   return {
     url: `http://localhost:${address.port}`, standin, env,
-    refresh: () => refresh(env),
+    refresh: async () => { await nameIssues(); return refresh(env); },
     // What the Worker's run does after its read.
     settle: async () => { await settleCharges(env); await settlePayPal(env); await freePages(env); await makePictures(env); },
     stop: async () => {

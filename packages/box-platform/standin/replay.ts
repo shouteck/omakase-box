@@ -85,5 +85,5 @@ export function replayReads(directory: string) {
     }
     return missing;
   };
-  return { answer, issues };
+  return { answer };
 }

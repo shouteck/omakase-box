@@ -20,7 +20,7 @@ import { chipFactsOf, COMPLETED_AT, COMPLETED_WHERE, DAY, filterOf, freshness, F
 const PAGE_SIZE = 20;
 const SOLUTIONS_MAX = 50;
 
-const NOT_ON_BOARD = 'This bounty is not on Omakase Box. The address may be mistyped, on a private repository (those are never listed), or posted in the last few minutes. Next: search Omakase Box.';
+const NOT_ON_BOARD = 'This bounty is not on Omakase Box. The address may be mistyped, on a private repository (those are never listed), or not listed yet. Next: search Omakase Box.';
 
 const json = (status: number, body: unknown): Response => new Response(JSON.stringify(body), {
   status,

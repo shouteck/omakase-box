@@ -63,7 +63,7 @@ const single = (over: Partial<Seed> = {}): Seed => ({ number: 1, who: SOLVER, ..
 
 async function seed(id: string, issueNumber: number, pulls: Seed[], accepted: number | null = null, charging = false) {
   await run('INSERT OR IGNORE INTO repositories (name, default_branch, read_at) VALUES (?, ?, ?)', REPO, 'main', NOW);
-  await run(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, amount, created_at, work_commit, seen_at) VALUES (?, ?, ?, 't', 't', 'owner', 8001, 'closed', 45, ?, ?, ?)`, id, REPO, issueNumber, at(-10), 'e'.repeat(40), NOW);
+  await run(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, amount, created_at, work_commit) VALUES (?, ?, ?, 't', 't', 'owner', 8001, 'closed', 45, ?, ?)`, id, REPO, issueNumber, at(-10), 'e'.repeat(40));
   if (charging) await run("INSERT INTO charges (bounty_id, state, at) VALUES (?, 'charging', 0)", id);
   for (const one of pulls) {
     await run(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, head_sha) VALUES (?, ?, ?, ?, 'merged', ?, ?, ?)`,
@@ -215,6 +215,7 @@ describe('read from GitHub', () => {
     await r.env.DB.batch(readFileSync(new URL('../../packages/box-platform/migrations/pf78.sql', import.meta.url), 'utf8').replace(/^--.*$/gm, '').split(';').filter(sql => sql.trim()).map(sql => r.env.DB.prepare(sql)));
     await r.env.DB.batch(readFileSync(new URL('../../packages/box-platform/migrations/pf80.sql', import.meta.url), 'utf8').replace(/^--.*$/gm, '').split(';').filter(sql => sql.trim()).map(sql => r.env.DB.prepare(sql)));
     await r.env.DB.batch(readFileSync(new URL('../../packages/box-platform/migrations/pf81.sql', import.meta.url), 'utf8').replace(/^--.*$/gm, '').split(';').filter(sql => sql.trim()).map(sql => r.env.DB.prepare(sql)));
+    await r.env.DB.batch(readFileSync(new URL('../../packages/box-platform/migrations/cr1.sql', import.meta.url), 'utf8').replace(/^--.*$/gm, '').split(';').filter(sql => sql.trim()).map(sql => r.env.DB.prepare(sql)));
     Object.assign(r.env, { STRIPE_SECRET_KEY: 'standin', STRIPE_API: await stripe.start() });
     r.standin.repositories.set(REPO, { visibility: 'public', language: 'TypeScript' });
     for (const who of [OWNER, SOLVER, OTHER]) r.standin.accountIds.set(who.login, who.github_id);
@@ -261,7 +262,7 @@ describe('pf73 on a filled database', () => {
       const id = idOf(index);
       const pulls = entry.pulls.map((over, position) => pull({ number: (index + 1) * 100 + position, author: SOLVER.login, ...over, ...(over.number === 42 ? { number: (index + 1) * 100 + 1 } : {}) }));
       r.standin.issues.push(posted(pulls, { id, number: 200 + index }));
-      await run(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, amount, created_at, work_commit, seen_at) VALUES (?, ?, ?, 't', 't', 'owner', 8001, 'closed', 45, ?, ?, ?)`, id, REPO, 200 + index, at(-10), commitFor(id), NOW);
+      await run(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, amount, created_at, work_commit) VALUES (?, ?, ?, 't', 't', 'owner', 8001, 'closed', 45, ?, ?)`, id, REPO, 200 + index, at(-10), commitFor(id));
       for (const one of pulls) {
         await run(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, on_default, head_on_default_at_sight, head_sha) VALUES (?, ?, ?, ?, 'merged', ?, ?, ?, 0, ?)`,
           id, one.number, one.author, r.standin.idOf(one.author), one.created_at, one.merged_at!, entry.name === 'bounty branch only' ? 0 : 1, one.number.toString(16).padStart(40, 'a'));
@@ -292,7 +293,9 @@ describe('checks/pf76.sql', () => {
     const db = new DatabaseSync(':memory:');
     db.exec(schema());
     const check = () => db.prepare(read('checks/pf76.sql').replace(/^--.*$/gm, '')).all();
-    db.exec(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, amount, created_at, work_commit, seen_at) VALUES ('bt-1', 'a/b', 1, 't', 't', 'owner', 8001, 'closed', 45, '2026-01-01', 'c', 1);
+    // The older table needs seen_at; the schema no longer has it.
+    const seen = db.prepare("SELECT 1 FROM pragma_table_info('bounties') WHERE name = 'seen_at'").get() === undefined ? ['', ''] : [', seen_at', ', 1'];
+    db.exec(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, amount, created_at, work_commit${seen[0]}) VALUES ('bt-1', 'a/b', 1, 't', 't', 'owner', 8001, 'closed', 45, '2026-01-01', 'c'${seen[1]});
       INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at) VALUES ('bt-1', 1, 'owner', 8001, 'merged', '2026-01-01', '2026-01-02')`);
     expect(check()).toEqual([]);
     db.exec(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at) VALUES ('bt-1', 2, 'solver', 7001, 'merged', '2026-01-01', '2026-01-02')`);

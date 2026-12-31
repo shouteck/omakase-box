@@ -9,6 +9,7 @@ import type { StandinIssue } from '../../packages/box-platform/standin/standin.j
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
 import { accepting, MINUTE, NOW, refreshUntilDone, rig, type Rig } from './support.js';
+import { changedCall } from '../../packages/box-platform/src/changed-call.js';
 
 const ORIGIN = 'https://board.test';
 const REPO = 'example-org/ledger';
@@ -42,7 +43,8 @@ async function read(): Promise<void> { r.clock.at += 20 * MINUTE; await refreshU
 async function settle(): Promise<void> { for (let turn = 0; turn < 3; turn++) { await settleCharges(r.env); await settlePayPal(r.env); r.clock.at += 10 * MINUTE; } }
 async function edit(amount: number): Promise<void> { issue.amount = amount; await read(); }
 /** The issue is deleted on GitHub, and the board reads until it has noticed. */
-async function disappear(): Promise<void> { r.standin.issues.length = 0; await read(); await read(); }
+// A settled bounty is not in the circle: the tool telling of the change is what takes its deleted issue off.
+async function disappear(): Promise<void> { r.standin.issues.length = 0; await changedCall(r.env, ID, r.clock.at); await read(); await read(); }
 const merge = () => { issue.pulls![0] = { ...issue.pulls![0]!, state: 'closed', merged_at: new Date(r.clock.at).toISOString() }; accepting(issue); };
 
 /** One saved method, the maximum set at `approved`, and a solver who can be paid by that provider. */
@@ -188,6 +190,8 @@ describe('PF63: what is said and kept', () => {
     expect((await r.env.DB.prepare(`SELECT key FROM meta WHERE key LIKE 'reward_%'`).all()).results).toHaveLength(kept);
     expect((await r.env.DB.prepare('SELECT state FROM charges').all()).results).toHaveLength(1);
     r.standin.repositories.get(REPO)!.visibility = 'private';
+    // A project with no bounty in the circle is asked about once it was last read over an hour ago.
+    r.clock.at += 60 * MINUTE;
     await read();
     expect((await r.env.DB.prepare(`SELECT key FROM meta WHERE key LIKE 'reward_%'`).all()).results).toEqual([]);
     expect((await r.env.DB.prepare('SELECT bounty_id, state, amount FROM charges').all()).results).toEqual([{ bounty_id: ID, state: 'paid', amount: PROMISED }]);

@@ -45,6 +45,7 @@ beforeEach(async () => {
   await r.env.DB.batch(readFileSync(new URL('../../packages/box-platform/migrations/pf78.sql', import.meta.url), 'utf8').replace(/^--.*$/gm, '').split(';').filter(sql => sql.trim()).map(sql => r.env.DB.prepare(sql)));
   await r.env.DB.batch(readFileSync(new URL('../../packages/box-platform/migrations/pf80.sql', import.meta.url), 'utf8').replace(/^--.*$/gm, '').split(';').filter(sql => sql.trim()).map(sql => r.env.DB.prepare(sql)));
   await r.env.DB.batch(readFileSync(new URL('../../packages/box-platform/migrations/pf81.sql', import.meta.url), 'utf8').replace(/^--.*$/gm, '').split(';').filter(sql => sql.trim()).map(sql => r.env.DB.prepare(sql)));
+  await r.env.DB.batch(readFileSync(new URL('../../packages/box-platform/migrations/cr1.sql', import.meta.url), 'utf8').replace(/^--.*$/gm, '').split(';').filter(sql => sql.trim()).map(sql => r.env.DB.prepare(sql)));
   const columns = (await r.env.DB.prepare('PRAGMA table_info(bounties)').all<{ name: string }>()).results.map(row => row.name);
   expect(columns.filter(name => ['approval_at', 'approved_amount', 'merge_consent', 'merge_rail'].includes(name))).toEqual([]);
   expect((await r.env.DB.prepare('PRAGMA table_info(charges)').all<{ name: string }>()).results.map(row => row.name)).not.toContain('origin');

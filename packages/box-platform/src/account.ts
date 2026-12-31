@@ -15,7 +15,7 @@ import { freePage } from './free-page.js';
 import { dueNeeds } from './needs.js';
 import { FROM_LISTED, readBounty, stateOf } from './query.js';
 import { LOGIN } from './refresh.js';
-import { payLine, readLine, pictureLine } from './to-do.js';
+import { payLine, pictureLine, unmarked } from './to-do.js';
 import { GONE_TITLE, isGone, MERGED_SOLUTION, SOLUTION } from './store.js';
 import { ownerOnlyAllowed, payeeOf, payeePull, roleOf, same } from './visibility.js';
 
@@ -537,7 +537,7 @@ async function answerReceipt(request: Request, env: Env, id: string, viewer: Vie
   const mine = await env.DB.prepare('SELECT 1 AS yes FROM paid_clicks WHERE bounty_id = ? AND by_login = ? AND withdrawn = 0').bind(id, viewer.login).first();
   if (says === null && mine !== null && !byProvider(facts.record)) {
     // Taking it back makes the bounty owed again: it is read, and paid if it can be.
-    await env.DB.batch([env.DB.prepare('UPDATE paid_clicks SET withdrawn = 1, at = ? WHERE bounty_id = ?').bind(at, id), readLine(env.DB, id, now), payLine(env.DB, now, 'b.id = ?', [id]), pictureLine(env.DB, now, 'b.id = ?', [id])]);
+    await env.DB.batch([env.DB.prepare('UPDATE paid_clicks SET withdrawn = 1, at = ? WHERE bounty_id = ?').bind(at, id), unmarked(env.DB, id), payLine(env.DB, now, 'b.id = ?', [id]), pictureLine(env.DB, now, 'b.id = ?', [id])]);
     await env.DB.prepare('DELETE FROM receipts WHERE bounty_id = ?').bind(id).run();
     return paymentView(env, id, viewer, now);
   }

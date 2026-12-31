@@ -30,8 +30,8 @@ export async function websiteAnswer(id: string, seed: (run: Run) => Promise<void
 export async function postedRow(run: Run, id: string, workCommit: string, title = 'Fix the parser'): Promise<void> {
   // The repository the website has read (its default branch and when): the bounty's join needs it.
   await run(`INSERT OR IGNORE INTO repositories (name, language, default_branch, read_at) VALUES ('owner/project', 'TypeScript', 'main', ?)`, WEBSITE_NOW);
-  await run(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, issue_state, amount, created_at, work_commit, seen_at)
-    VALUES (?, 'owner/project', 1, ?, 'Make the parser accept x.', 'owner', 'open', 45, '2026-11-01T00:00:00.000Z', ?, ?)`, id, title, workCommit, WEBSITE_NOW);
+  await run(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, issue_state, amount, created_at, work_commit)
+    VALUES (?, 'owner/project', 1, ?, 'Make the parser accept x.', 'owner', 'open', 45, '2026-11-01T00:00:00.000Z', ?)`, id, title, workCommit);
 }
 
 /** A pull request the website has read on the bounty. */
