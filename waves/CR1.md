@@ -23,6 +23,14 @@ Base: `09aff20a` (`origin/master`) · Branch: `wave/CR1`
 - `circle.ts` is in `docs/box-v4/register.json`, and the find text of the guard audit's break
   `posted-reward-follows-issue` follows the statement it breaks.
 
+- A question that fails halves the next one, down to one bounty. A question of one that fails is passed by: the next
+  one starts after it, and the round in progress does not count as a read of the projects. A question of 25 bounties or
+  fewer asks about no project outside them. A rate limit or a refused sign-in moves nothing.
+- A project outside the question's bounties that gets no clear answer waits another hour.
+- A round is completed when the end of the order is passed.
+- A deleted account: GraphQL answers no author and such a pull request is passed over, so what is saved of it stays.
+  GitHub's REST API names the user `ghost` for one, and the reads that use REST save it under that name.
+
 ## Tests
 
 - New: `tests/platform/cr1.test.ts`, `tests/platform/cr1-migration.test.ts`, and in `tests/box/bounty/wp1.test.ts`

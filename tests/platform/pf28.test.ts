@@ -159,6 +159,8 @@ describe('a minute\'s run at 6 reads', { timeout: 120000 }, () => {
     expect(await merged()).toBe(0);
     expect(await meta('read_at')).toBe(stood);
     r.standin.question = null;
+    // The question grows back from one bounty, doubling: two runs reach both.
+    await run();
     await run();
     expect(await holds(1)).toBe(true);
     expect(await merged()).toBe(1);

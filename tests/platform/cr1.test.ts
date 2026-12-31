@@ -124,7 +124,7 @@ describe('a change made on GitHub by hand is found by the next round', () => {
     expect(new Set(r.standin.requests)).toEqual(new Set(['/graphql']));
   });
 
-  it('saves a bot by the login the list of pull requests gives, and passes over a deleted account as that list does', async () => {
+  it('saves a bot by the login the list of pull requests gives, and passes over a pull request with no author', async () => {
     const issue = issueOf(1, { pulls: [] });
     await list(issue);
     issue.pulls!.push(pullOf(61, { author: 'example-helper[bot]' }), pullOf(62, { deleted: true }));
@@ -267,7 +267,7 @@ describe('no answer changes nothing', () => {
   it.each([
     ['a 502', () => ({ status: 502 })],
     ['an answer with no data', () => ({ json: { errors: [{ type: 'INTERNAL' }] } })]
-  ])('%s halves the question, down to 25, and each answer doubles it again', async (_name, answer) => {
+  ])('%s halves the question, and each answer doubles it again', async (_name, answer) => {
     await list(...issues());
     const before = await held();
     const after = (await bookmark()).after;
@@ -277,15 +277,15 @@ describe('no answer changes nothing', () => {
       expect((await run()).state).toBe('github-unavailable');
       sizes.push((await bookmark()).size);
     }
-    expect(sizes).toEqual([50, 25, 25]);
+    expect(sizes).toEqual([50, 25, 12]);
     expect((await bookmark()).after).toBe(after);
     expect(await meta('last_error')).not.toBe('');
     expect(await held()).toEqual(before);
     r.standin.question = null;
-    await run();
-    expect((await bookmark()).size).toBe(50);
-    await run();
-    expect((await bookmark()).size).toBe(100);
+    for (const size of [24, 48, 96, 100]) {
+      await run();
+      expect((await bookmark()).size).toBe(size);
+    }
     expect(await meta('last_error')).toBe('');
   });
 
@@ -468,6 +468,87 @@ describe('who is in the circle', () => {
   });
 });
 
+describe('a question that keeps failing', () => {
+  const many = Array.from({ length: 60 }, (_, n) => n + 1);
+
+  it('passes by only the bounty a question of one fails on, so all the others are saved', async () => {
+    const issues = many.map(n => issueOf(n, { pulls: [] }));
+    await list(...issues);
+    const bad = idOf(10);
+    r.standin.question = answer => r.standin.questions.at(-1)!.includes(bad) ? { status: 502 }
+      : { json: answer.errors.length === 0 ? { data: answer.data } : answer };
+    for (const [n, issue] of issues.entries()) issue.pulls!.push(pullOf(100 + n));
+    await r.env.DB.prepare("UPDATE meta SET value = json_set(value, '$.after', ?, '$.size', 1, '$.round', 1) WHERE key = ?").bind(idOf(9), CIRCLE_KEY).run();
+    await run();
+    expect(await bookmark()).toMatchObject({ after: bad, size: 1, round: 0, started: 0 });
+    for (let turn = 0; turn < 100; turn++) await run();
+    const saved = await all<{ bounty_id: string }>('SELECT DISTINCT bounty_id FROM pull_requests');
+    expect(saved.map(row => row.bounty_id).sort()).toEqual(many.filter(n => n !== 10).map(idOf));
+  });
+
+  it('comes back to 100 by doubling after GitHub was not answering at all', async () => {
+    await list(...many.map(n => issueOf(n)));
+    r.standin.question = () => ({ status: 502 });
+    for (let turn = 0; turn < 20; turn++) await run();
+    expect((await bookmark()).size).toBe(1);
+    r.standin.question = null;
+    const sizes: number[] = [];
+    for (let turn = 0; turn < 7; turn++) {
+      await run();
+      sizes.push((await bookmark()).size);
+    }
+    expect(sizes).toEqual([2, 4, 8, 16, 32, 64, 100]);
+  });
+
+  it('asks about no other project with 25 bounties or fewer', async () => {
+    await list(issueOf(1));
+    await r.env.DB.prepare("INSERT INTO repositories (name, default_branch, read_at) VALUES ('example-tidepool/finished', 'main', 0)").run();
+    r.standin.question = () => ({ status: 502 });
+    const asked: boolean[] = [];
+    for (let turn = 0; turn < 3; turn++) {
+      await run();
+      asked.push(r.standin.questions.at(-1)!.includes('"finished"'));
+    }
+    expect(asked).toEqual([true, true, false]);
+  });
+
+  it.each([
+    ['a refused sign-in', () => ({ status: 401 })],
+    ['a rate limit', () => ({ json: { errors: [{ type: 'RATE_LIMITED' }] } })]
+  ])('%s at a question of one moves nothing', async (_name, answer) => {
+    await list(issueOf(1), issueOf(2));
+    await r.env.DB.prepare("UPDATE meta SET value = json_set(value, '$.after', '', '$.size', 1) WHERE key = ?").bind(CIRCLE_KEY).run();
+    const before = await bookmark();
+    r.standin.question = answer;
+    await run();
+    expect(await bookmark()).toEqual(before);
+  });
+});
+
+describe('other projects with no clear answer', () => {
+  it('go to the back, so that one gone private behind twenty of them leaves the site', async () => {
+    await list(issueOf(1));
+    const gone = 'example-tidepool/gone-private';
+    r.standin.repositories.set(gone, { language: 'Go', visibility: 'private' });
+    const add = (name: string, readAt: number) => r.env.DB.prepare("INSERT INTO repositories (name, default_branch, read_at) VALUES (?, 'main', ?)").bind(name, readAt).run();
+    for (let n = 0; n < 20; n++) await add(`example-tidepool/quiet-${n}`, n);
+    await add(gone, 100);
+    r.standin.question = ({ data, errors }) => {
+      const query = r.standin.questions.at(-1)!;
+      const quiet = new Set([...query.matchAll(/(r\d+):repository\(owner:"example-tidepool",name:"quiet-\d+"\)/g)].map(match => match[1]!));
+      return { json: {
+        data: Object.fromEntries(Object.entries(data).map(([alias, said]) => [alias, quiet.has(alias) ? null : said])),
+        errors: errors.filter(error => !quiet.has(error.path[0]!))
+      } };
+    };
+    const held = async () => await r.env.DB.prepare('SELECT 1 AS yes FROM repositories WHERE name = ?').bind(gone).first() !== null;
+    await run();
+    expect(await held()).toBe(true);
+    await run();
+    expect(await held()).toBe(false);
+  });
+});
+
 describe('a page and the last completed round', () => {
   const later = async (): Promise<number> => {
     await list(issueOf(1));
@@ -485,6 +566,15 @@ describe('a page and the last completed round', () => {
     expect(r.standin.requests).toEqual([]);
     expect(await readBounty(r.env, idOf(1), r.clock.at + 10 * MINUTE)).not.toBeNull();
     expect(r.standin.requests).toEqual([`/repos/${REPOSITORY}`]);
+  });
+
+  it('has a round completed only when the end of the order is passed', async () => {
+    await list(...Array.from({ length: 150 }, (_, n) => issueOf(n + 1)));
+    await r.env.DB.prepare("UPDATE meta SET value = json_set(value, '$.after', '', '$.size', 100, '$.round', 0, '$.started', 7) WHERE key = ?").bind(CIRCLE_KEY).run();
+    await run();
+    expect(await bookmark()).toMatchObject({ round: 0, started: 7 });
+    await run();
+    expect(await bookmark()).toMatchObject({ round: 7, started: r.clock.at });
   });
 
   it('counts no round in which a project said to be gone or private could not be confirmed', async () => {

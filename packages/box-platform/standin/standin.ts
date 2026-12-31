@@ -9,7 +9,7 @@ export type StandinPull = {
   number: number; author: string; state: 'open' | 'closed'; merged_at?: string; created_at: string;
   /** GitHub's draft flag and last activity (PF22). Absent: not a draft, last active when opened. */
   draft?: boolean; updated_at?: string;
-  /** The author's account is deleted: GitHub answers no user. */
+  /** The author's account is deleted: REST answers the user `ghost`, GraphQL no author. */
   deleted?: boolean;
   /** GitHub's word for how the author relates to the repository. Absent: NONE. */
   association?: string;
@@ -57,6 +57,9 @@ export const commitFor = (id: string): string => id.slice(3).padEnd(40, '0');
 const headOf = (pull: StandinPull): string => pull.head ?? pull.number.toString(16).padStart(40, 'a');
 // GitHub names a merge commit on every merged pull request.
 const mergeCommitOf = (pull: StandinPull): string | null => pull.pushed === true ? pull.merged_at === undefined ? null : headOf(pull) : pull.merge_commit_sha ?? (pull.merged_at === undefined ? null : '9'.repeat(40));
+
+/** What GitHub's REST API answers as the author once an account is deleted. */
+const GHOST = { login: 'ghost', id: 10137 };
 
 export function bodyOf(issue: StandinIssue): string {
   const value = { schemaVersion: 4 as const, kind: 'box-bounty' as const, id: issue.id, repository: issue.repository, branch: `box-bounty/${issue.id}`, workCommit: commitFor(issue.id), createdAt: issue.createdAt, reward: { amount: issue.amount, currency: 'USD' as const } };
@@ -181,7 +184,7 @@ export class Standin {
     if (match) {
       const issue = this.issues.find(entry => entry.repository === match![1] && `box-bounty/${entry.id}` === query.get('base'));
       if (Number(query.get('page') ?? 1) === this.failPage) return { status: 404 };
-      return { status: 200, json: pageOf(query, (issue?.pulls ?? []).filter(pull => pull.base === undefined || pull.base.ref === query.get('base'))).map(pull => ({ number: pull.number, state: pull.state, merged_at: pull.merged_at ?? null, created_at: pull.created_at, draft: pull.draft ?? false, updated_at: pull.updated_at ?? pull.created_at, user: pull.deleted === true ? null : { login: pull.author, id: this.idOf(pull.author) }, author_association: pull.association ?? 'NONE', head: { sha: headOf(pull) }, merge_commit_sha: mergeCommitOf(pull), title: 'A SOLVER WROTE THIS TITLE', base: pull.base ?? { ref: `box-bounty/${issue!.id}`, repo: { full_name: issue!.repository } } })) };
+      return { status: 200, json: pageOf(query, (issue?.pulls ?? []).filter(pull => pull.base === undefined || pull.base.ref === query.get('base'))).map(pull => ({ number: pull.number, state: pull.state, merged_at: pull.merged_at ?? null, created_at: pull.created_at, draft: pull.draft ?? false, updated_at: pull.updated_at ?? pull.created_at, user: pull.deleted === true ? GHOST : { login: pull.author, id: this.idOf(pull.author) }, author_association: pull.association ?? 'NONE', head: { sha: headOf(pull) }, merge_commit_sha: mergeCommitOf(pull), title: 'A SOLVER WROTE THIS TITLE', base: pull.base ?? { ref: `box-bounty/${issue!.id}`, repo: { full_name: issue!.repository } } })) };
     }
     match = /^\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/commits$/.exec(path);
     if (match) {
@@ -251,7 +254,7 @@ export class Standin {
         },
         pullRequests: { totalCount: pulls.length, nodes: newest.map(pull => ({
           number: pull.number, state: pull.merged_at ? 'MERGED' : String(pull.state).toUpperCase(), isDraft: pull.draft === true, createdAt: pull.created_at, mergedAt: pull.merged_at ?? null,
-          headRefOid: pull.head.sha, author: pull.user === null ? null : pull.user.login.endsWith('[bot]')
+          headRefOid: pull.head.sha, author: pull.user.id === GHOST.id ? null : pull.user.login.endsWith('[bot]')
             ? { __typename: 'Bot', login: pull.user.login.slice(0, -'[bot]'.length), databaseId: pull.user.id }
             : { __typename: 'User', login: pull.user.login, databaseId: pull.user.id }
         })) }

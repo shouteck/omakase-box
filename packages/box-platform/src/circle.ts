@@ -12,11 +12,12 @@ import { ON_GITHUB } from './conditions.js';
 import { type Db, getMeta, metaStatement, runAll, type Statement } from './store.js';
 import { closedSince, HOUR_MS, WATCHED } from './to-do.js';
 
-/** Bounties in one question, and the fewest a question that failed shrinks to. */
+/** Bounties in one question. A question that fails halves the next one, down to one bounty; one bounty that fails is passed. */
 export const BATCH = 100;
-const SMALLEST = 25;
-/** Projects not among the batch's that one question also asks about, those read longest ago first. */
+/** Projects not among the batch's that one question also asks about, those read longest ago first. A question of at most
+    FEW bounties asks about none, so that no other project can make it fail. */
 const OTHER_PROJECTS = 20;
+const FEW = 25;
 /** One row: the last id done, how many to ask, when the last completed round started and when the present one did. */
 export const CIRCLE_KEY = 'circle';
 export type Bookmark = { after: string; size: number; round: number; started: number };
@@ -126,7 +127,8 @@ export function bountySaid(answer: Answered, alias: string): BountySaid | null {
   };
 }
 
-/** One pull request as GitHub's REST list answers it: a bot's login ends in `[bot]` there. One with no author has no user. */
+/** One pull request in the shape of GitHub's REST list: a bot's login ends in `[bot]` there. GraphQL answers no author for
+    a deleted account (REST names the user `ghost`): it gets no user, so it is passed over and what is saved of it stays. */
 export function restShape(node: Json): Json {
   const author = object(node['author']);
   return {
@@ -152,13 +154,13 @@ async function membersAfter(db: Db, after: string, size: number, now: number): P
   return { members: [...ahead, ...behind], ahead: ahead.length };
 }
 
-async function projectsOf(db: Db, names: readonly string[], now: number): Promise<{ batch: readonly Project[]; others: readonly Project[] }> {
+async function projectsOf(db: Db, names: readonly string[], withOthers: boolean, now: number): Promise<{ batch: readonly Project[]; others: readonly Project[] }> {
   const asked = JSON.stringify(names);
   const columns = 'name, read_at, language, languages, default_branch';
   const [batch, others] = await Promise.all([
     db.prepare(`SELECT ${columns} FROM repositories WHERE name IN (SELECT value FROM json_each(?))`).bind(asked).all<Project>(),
     db.prepare(`SELECT ${columns} FROM repositories WHERE read_at <= ? AND name NOT IN (SELECT value FROM json_each(?)) ORDER BY read_at LIMIT ?`)
-      .bind(now - HOUR_MS, asked, OTHER_PROJECTS).all<Project>()
+      .bind(now - HOUR_MS, asked, withOthers ? OTHER_PROJECTS : 0).all<Project>()
   ]);
   return { batch: batch.results, others: others.results };
 }
@@ -216,6 +218,15 @@ const passedOver = (error: unknown): void => {
 const answered = (db: Db, now: number): Statement[] =>
   [metaStatement(db, 'read_at', String(now)), db.prepare("UPDATE meta SET value = '' WHERE key = 'last_error' AND value != ''")];
 
+/** The bookmark past the bounty a question of one asked about, so that one it always fails on does not hold the circle.
+    The round in progress does not count as a read of the projects. */
+function passedBy(mark: Bookmark, members: readonly Member[], ahead: number, now: number): Bookmark {
+  const last = members.at(-1);
+  if (last === undefined) return mark;
+  // A new round starts here when the end of the order is passed, and counts unless what is passed by belongs to it.
+  return { ...mark, after: last.id, round: 0, started: ahead < mark.size && members.length === ahead ? now : 0 };
+}
+
 /** One question and what follows from its answer. */
 export async function circle(env: Env, github: GitHub, now: number): Promise<void> {
   const db = env.DB;
@@ -225,7 +236,7 @@ export async function circle(env: Env, github: GitHub, now: number): Promise<voi
   if (left.length > 0) await db.prepare('UPDATE bounties SET mark = NULL WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(left)).run();
   const asked = members.filter(asks);
   const names = [...new Map(asked.map(member => [member.repository.toLowerCase(), member.repository])).values()];
-  const { batch, others } = await projectsOf(db, names, now);
+  const { batch, others } = await projectsOf(db, names, mark.size > FEW || asked.length === 0, now);
   const projects = [...names, ...others.map(project => project.name)];
   // With nothing to ask, nothing is out of date.
   if (asked.length + projects.length === 0) return void await db.batch(answered(db, now));
@@ -237,7 +248,8 @@ export async function circle(env: Env, github: GitHub, now: number): Promise<voi
     if (answer === null) throw new GitHubUnavailable('GitHub sent an answer that could not be read');
   } catch (error) {
     if (error instanceof GitHubUnavailable && !error.endsRun) {
-      await metaStatement(db, CIRCLE_KEY, JSON.stringify({ ...mark, size: Math.max(SMALLEST, Math.floor(mark.size / 2)) })).run();
+      const next = mark.size > 1 ? { ...mark, size: Math.floor(mark.size / 2) } : passedBy(mark, members, ahead, now);
+      await metaStatement(db, CIRCLE_KEY, JSON.stringify(next)).run();
     }
     throw error;
   }
@@ -262,6 +274,8 @@ export async function circle(env: Env, github: GitHub, now: number): Promise<voi
           passedOver(error);
         }
       } else if (typeof project === 'object' && held.has(name)) writes.push(...projectStatements(db, held.get(name)!, project, now));
+      // One not among the batch's that got no clear answer goes to the back, so that it cannot keep others from being asked.
+      else if (project === 'unanswered' && others.some(other => other.name.toLowerCase() === name)) writes.push(db.prepare('UPDATE repositories SET read_at = ? WHERE name = ?').bind(now, held.get(name)!.name));
     }
     await runAll(db, writes);
     for (const member of members) {
@@ -290,14 +304,14 @@ export async function circle(env: Env, github: GitHub, now: number): Promise<voi
     ended = error;
   }
 
-  // The end of the order is passed when every bounty that was ahead is done.
-  const passed = done >= ahead;
+  // The end of the order is passed when every bounty that was ahead is done, and there was none beyond them.
+  const passed = ahead < mark.size && done >= ahead && (done > 0 || members.length === 0);
   const next: Bookmark = {
     after: done === 0 ? mark.after : members[done - 1]!.id, size: Math.min(BATCH, mark.size * 2),
     round: passed ? mark.started : mark.round, started: passed ? now : mark.started
   };
   // The pages take a completed round as a read of a project (query.ts): one with a project left unconfirmed does not count.
-  if (unconfirmed.size > 0) Object.assign(next, { round: 0, started: passed ? now : 0 });
+  if (unconfirmed.size > 0) Object.assign(next, { round: 0, started: passed && done <= ahead ? now : 0 });
   await db.batch([metaStatement(db, CIRCLE_KEY, JSON.stringify(next)), ...answered(db, now)]);
   if (ended !== undefined) throw ended;
 }
