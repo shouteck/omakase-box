@@ -145,7 +145,7 @@ describe('accept leaves the branch alone, close finishes', { timeout: 120000 }, 
     const tip = tipOf(g);
     mergeByHand(g.repo, g.id, 1, sha);
     const result = acceptBounty(g.repo, g.id, 1, sha);
-    expect(result.lines.at(-1)).toBe(`next: omakase-box close ${g.id}`);
+    expect(result.lines.at(-1)).toBe('Accepted: #1 by @solver.');
     expect(tipOf(g)).toBe(tip);
     expect(g.state().prs[0]!.merged).not.toBe(true);
   }));

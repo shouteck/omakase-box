@@ -42,7 +42,7 @@ describe('BT112: status of a merged solution', { timeout: 60000 }, () => {
   });
   afterAll(() => { server.kill(); });
 
-  it('accepted and merged: status offers close and says no "wait for one"; after close it names the solver owed', () => fixture(g => {
+  it('accepted and merged: status says merged with no "wait for one"; after close it names the solver owed', () => fixture(g => {
     const { repo, id } = g;
     const sha = g.pr('solver');
     acceptBounty(repo, id, 1, sha);
@@ -50,7 +50,7 @@ describe('BT112: status of a merged solution', { timeout: 60000 }, () => {
     const before = status(repo, id);
     expect(before.status).toBe(0);
     expect(before.stdout).toContain('accepted: #1 by @solver, merged on GitHub\n');
-    expect(before.stdout).toContain(`next: omakase-box close ${id}\n`);
+    expect(before.stdout).not.toContain('next:');
     expect(before.stdout).not.toContain('none open; wait for one or close the bounty');
     expect(before.stdout).not.toContain('once it is merged on GitHub');
     closeBounty(repo, id);

@@ -138,7 +138,7 @@ describe('P3: the tool stores nothing of its own', { timeout: 240000 }, () => {
     const before = files(home);
     await journey(({ id }) => {
       expect(attemptStatus(id)).toBe(`${id} paid $45 through Stripe`);
-      expect(takenOverview()).toEqual(['bounties you took (1):', `  ${id} on owner/project — ${workFolder(id)}`, 'next: omakase-box status <id>']);
+      expect(takenOverview()).toEqual(['bounties you took (1):', `  ${id} on owner/project — ${workFolder(id)}`]);
       expect(files(home)).toEqual(before);
       expect(readdirSync(join(home, 'omakase-box'))).toEqual([id]);
     });
@@ -203,7 +203,7 @@ describe('P3: the tool stores nothing of its own', { timeout: 240000 }, () => {
     update({ ghFailure: { on: `pulls?state=all&base=box-bounty/${id}`, stderr: 'HTTP 503: Service Unavailable', exit: 1 } });
     expect(() => submitTakenResult(id)).toThrow();
     expect(git(bare, ['for-each-ref'])).toBe(before);
-    expect(attemptStatus(id)).toBe(`${id}: GitHub could not be read; next: omakase-box status ${id}`);
+    expect(attemptStatus(id)).toBe(`${id}: GitHub could not be read`);
   }));
 
   it('a take file that is broken, names another bounty, or sits behind a symlinked .git is refused by name, and nothing is sent', () => taken(({ id, bare, workspace, state }) => {
@@ -237,7 +237,7 @@ describe('P3: the tool stores nothing of its own', { timeout: 240000 }, () => {
     git(root, ['remote', 'add', 'upstream', 'https://github.com/other/project.git']);
     expect(requireRepository(root)).toBe('owner/project');
     git(root, ['remote', 'rename', 'origin', 'mine']);
-    expect(() => requireRepository(root)).toThrow('several GitHub repositories, and none is origin; next: name the right remote origin (git remote rename <name> origin)');
+    expect(() => requireRepository(root)).toThrow('several GitHub repositories, and none is origin');
   });
 
   it('a child started by these tests has no website address, so never the live one', () => {
@@ -246,7 +246,7 @@ describe('P3: the tool stores nothing of its own', { timeout: 240000 }, () => {
       const seen = spawnSync(process.execPath, ['-e', 'process.stdout.write(JSON.stringify(process.env.BOX_BOARD_DEFAULT ?? null))'], { encoding: 'utf8', env: process.env });
       expect(seen.stdout).toBe('""');
       const child = cli(runRoot('p3-child'), 'discover');
-      expect(`${child.stdout}\n${child.stderr}`).toContain('no website address is set; nothing was read; next: unset BOX_BOARD_DEFAULT');
+      expect(`${child.stdout}\n${child.stderr}`).toContain('no website address is set; nothing was read');
       expect(existsSync(join(home, 'omakase-box'))).toBe(false);
     };
     run();

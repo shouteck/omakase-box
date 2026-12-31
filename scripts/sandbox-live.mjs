@@ -297,10 +297,10 @@ export function buildContext(o) {
       const result = await childRun(process.execPath, [o.cli, ...args], { cwd, env: o.env(actor) });
       relayCheck();
       if (result.status !== 0) {
-        // The tool's refusal document (stdout, JSON): its reason, its message and its next words. Cut at 300 characters, keys removed.
+        // The tool's refusal document (stdout, JSON): its reason and its message. Cut at 300 characters, keys removed.
         let refusal = {};
         try { refusal = JSON.parse(result.stdout) ?? {}; } catch { refusal = {}; }
-        const words = [refusal.refused, refusal.message, refusal.next].filter(part => typeof part === 'string' && part !== '').join(' ') || String(result.stderr ?? '').trim();
+        const words = [refusal.refused, refusal.message].filter(part => typeof part === 'string' && part !== '').join(' ') || String(result.stderr ?? '').trim();
         const shown = redacted(words, [o.stripe?.key, o.paypal?.secret]).slice(0, 300);
         throw new Error(`omakase-box ${args[0]} (${actor}) exited ${result.status}${shown === '' ? '' : `: ${shown}`}`);
       }

@@ -20,32 +20,32 @@ function ownRecord(root: string, id: string): BountyRecord {
     const theirs = namedIn(pages(root, `repos/${repository}/issues?state=all&labels=box-bounty`).filter(isObject), id)[0];
     const account = signedAccount(root);
     if (theirs === undefined || !isObject(theirs['user']) || theirs['user']['login'] === account) throw error;
-    return invalid('github-bounty-not-yours', `${account} did not post ${id} (issue ${String(theirs['number'])}); only the account that posted a bounty can change its task; nothing changed; next: gh auth login as that account`);
+    return invalid('github-bounty-not-yours', `${account} did not post ${id} (issue ${String(theirs['number'])}); only the account that posted a bounty can change its task; nothing changed`);
   }
 }
 
 export function editBounty(root: string, id: string, taskPath: string): EditResult {
   const task = readTaskFile(root, taskPath).text;
   const { stage, github } = ownRecord(root, id);
-  if (stage === 'posting' || github.issue === null) throw new BountyRefused('not-github-posted', `${id} is not posted to GitHub; nothing was sent; next: omakase-box status ${id}`);
+  if (stage === 'posting' || github.issue === null) throw new BountyRefused('not-github-posted', `${id} is not posted to GitHub; nothing was sent`);
   const { repository, account } = github;
   const { number, url } = github.issue;
   if (signedAccount(root) !== account) notYours(id, number, account);
   const path = `repos/${repository}/issues/${number}`;
   const issue = api(root, path);
   if (!isObject(issue) || typeof issue['title'] !== 'string' || (typeof issue['body'] !== 'string' && issue['body'] !== null)) {
-    return invalid('github-response-invalid', 'GitHub returned an unreadable issue; nothing was sent; next: check gh and run the same command again');
+    return invalid('github-response-invalid', 'GitHub returned an unreadable issue; nothing was sent');
   }
   const body = issue['body'] ?? '';
-  const part = taskPart(body) ?? invalid('task-marks-missing', `the mark below the task is gone from the issue; nothing changed; next: edit the task on GitHub: ${url}`);
+  const part = taskPart(body) ?? invalid('task-marks-missing', `the mark below the task is gone from the issue (${url}); nothing changed`);
   const title = titleOfTask(task);
   const prefixed = issue['title'].startsWith(bountyIssueTitle(id, ''));
   if (prefixed && titleIn(issue['title'], id, body) === title && holdsTask(body, task)) return { id, outcome: 'unchanged', url };
   const next = withTask(body, part, task);
   const length = [...next].length;
-  if (length > ISSUE_BODY_MAX) invalid('issue-too-large', `the issue body would be ${length} characters and GitHub takes at most ${ISSUE_BODY_MAX}; nothing changed; next: shorten the task`);
+  if (length > ISSUE_BODY_MAX) invalid('issue-too-large', `the issue body would be ${length} characters and GitHub takes at most ${ISSUE_BODY_MAX}; nothing changed`);
   const changed = api(root, path, { title: bountyIssueTitle(id, title), body: next }, 'PATCH');
-  if (!isObject(changed) || changed['body'] !== next) return invalid('github-response-invalid', 'GitHub did not confirm the change; next: run the same command again');
+  if (!isObject(changed) || changed['body'] !== next) return invalid('github-response-invalid', 'GitHub did not confirm the change');
   return { id, outcome: 'changed', url };
 }
 

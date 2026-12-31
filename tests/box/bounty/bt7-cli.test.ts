@@ -35,7 +35,7 @@ it('names and runs the whole CLI journey with omitted ids, preserving unrelated 
   expect(look.stdout).toContain('written by the solver');
   expect(look.stdout).toContain('nothing in it was run or checked out');
   expect(look.stdout).toContain('+fixed');
-  expect(look.stdout).toContain(`omakase-box accept ${context.id} 1`);
+  expect(look.stdout).toMatch(/#1 is at [0-9a-f]{7}\.|If you accept #1 at [0-9a-f]{7}, /);
   // Nothing is created to remove: no copy, no unlook.
   expect(look.stdout).not.toContain('unlook');
   expect(cli(context.repo, 'unlook', '1').status).toBe(2);

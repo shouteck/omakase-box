@@ -37,9 +37,8 @@ describe('compact status leads with what waits', () => {
     // A bounty read from GitHub has no saved job context to print.
     expect(status).not.toContain('Saved job context');
     expect(status).not.toContain('0 collected');
-    // BT17: one `next:` line carries the collect command; the listing above
-    // it names the pull request's number.
-    expect(status).toContain(`next: omakase-box look ${id} <number>`);
+    // BT17: the listing above names the pull request's number; no line says what to run next.
+    expect(status).not.toContain('next:');
     expect(status).not.toContain('GitHub format block:');
     // The block is written once by `post`: there is no comparison to print, long form or not.
     expect(renderStatus(repo, { full: true })).not.toContain('GitHub format block:');
@@ -51,7 +50,7 @@ describe('a failed refresh names the reason — and a hopeless one offers no ret
     update({ issues: [{ ...state().issues[0]!, title: 'Another title', body: 'edited outside — the bounty marker is gone' }] });
     const stale = renderStatus(repo);
     expect(stale).toContain('github-issue-mismatch');
-    expect(stale).toContain('next: restore its text at ');
+    expect(stale).toContain('— not read from GitHub (github-issue-mismatch)');
     expect(stale).not.toContain('retry omakase-box status');
   }));
 });

@@ -155,13 +155,13 @@ describe('IL1: edit', { timeout: 180000 }, () => {
 
   it('refuses another account, an unknown id, a removed mark and a text too long, writing nothing', () => fixture(context => {
     context.update({ account: 'stranger' });
-    expect(() => edit(context, 'x')).toThrow(`stranger did not post ${context.id} (issue ${issueOf(context).number}); only the account that posted a bounty can change its task; nothing changed; next: gh auth login as that account`);
+    expect(() => edit(context, 'x')).toThrow(`stranger did not post ${context.id} (issue ${issueOf(context).number}); only the account that posted a bounty can change its task; nothing changed`);
     context.update({ account: 'owner' });
     closeStores();
     refused(() => editBounty(context.repo, 'bt-000000000000', taskFile('x')), 'unknown-bounty');
     refused(() => edit(context, 'y'.repeat(ISSUE_BODY_MAX)), 'issue-too-large');
     change(context, issue => ({ body: issue.body.replace(END_MARK, '') }));
-    expect(() => edit(context, 'x')).toThrow(`the mark below the task is gone from the issue; nothing changed; next: edit the task on GitHub: ${issueOf(context).html_url}`);
+    expect(() => edit(context, 'x')).toThrow(`the mark below the task is gone from the issue (${issueOf(context).html_url}); nothing changed`);
     expect(writes(context)).toBe(0);
   }));
 

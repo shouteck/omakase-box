@@ -19,12 +19,11 @@ let pauseSeconds: (seconds: number) => void = pauseRealSeconds;
 export function setMarkPauseForTests(pause: ((seconds: number) => void) | null): void { pauseSeconds = pause ?? pauseRealSeconds; }
 
 /** Why the branch stays: the line `close` prints, and its `branchKept`. */
-const keptFor = (record: BountyRecord, reason: string, rerun: boolean): string =>
-  `Branch kept: ${record.github.branch} (${reason})${rerun ? `; next: omakase-box close ${record.id}` : ''}`;
+const keptFor = (record: BountyRecord, reason: string): string => `Branch kept: ${record.github.branch} (${reason})`;
 
 function readPull(root: string, repository: string, n: number): { merged: boolean; open: boolean } {
   const pull = api(root, `repos/${repository}/pulls/${n}`);
-  if (!isObject(pull)) return invalid('github-response-invalid', 'GitHub returned unreadable pull request facts; next: check gh and rerun the same command');
+  if (!isObject(pull)) return invalid('github-response-invalid', 'GitHub returned unreadable pull request facts');
   return { merged: typeof pull['merged_at'] === 'string', open: pull['state'] === 'open' };
 }
 
@@ -43,7 +42,7 @@ function keptBy(root: string, record: BountyRecord, tip: string): string | null 
   if (noBlock !== true && (tip === commit || isAncestor(root, tip, commit))) return null;
   if (held(root, record, tip)) return null;
   const info = apiOnce(root, `repos/${repository}`);
-  if (!isObject(info) || typeof info['default_branch'] !== 'string') return keptFor(record, 'the default branch could not be read', true);
+  if (!isObject(info) || typeof info['default_branch'] !== 'string') return keptFor(record, 'the default branch could not be read');
   const compared = apiOnce(root, `repos/${repository}/compare/${encodeURIComponent(info['default_branch'])}...${tip}`);
   const status = isObject(compared) ? compared['status'] : undefined;
   return status === 'behind' || status === 'identical' ? null : `Branch kept: ${record.github.branch} has commits that are not in main`;
@@ -64,11 +63,11 @@ export function finishBranch(root: string, record: BountyRecord, accepted: Accep
       let pull = readPull(root, repository, accepted.n);
       if (!pull.merged && pull.open && held(root, record, accepted.commit) && isAncestor(root, tip, accepted.commit)) {
         if (tip !== accepted.commit) {
-          checkSolutionTree(root, record, accepted.commit);
+          checkSolutionTree(root, accepted.commit);
           try { remoteGit(root, repository, ['push', `${accepted.commit}:refs/heads/${branch}`]); }
           catch (error) {
             if (!(error instanceof BountyRefused)) throw error;
-            return keptFor(record, 'the push was refused', true);
+            return keptFor(record, 'the push was refused');
           }
           tip = accepted.commit;
           // Real GitHub marks a moment after the push (seen in the sandbox, BT51).
@@ -79,7 +78,7 @@ export function finishBranch(root: string, record: BountyRecord, accepted: Accep
             pull = readPull(root, repository, accepted.n);
           }
         }
-        if (!pull.merged) return keptFor(record, 'its pull request is not marked merged', pull.open);
+        if (!pull.merged) return keptFor(record, 'its pull request is not marked merged');
       }
     }
     const kept = keptBy(root, record, tip);
@@ -89,7 +88,7 @@ export function finishBranch(root: string, record: BountyRecord, accepted: Accep
     return null;
   } catch (error) {
     if (!(error instanceof BountyRefused)) throw error;
-    return keptFor(record, error.reason, true);
+    return keptFor(record, error.reason);
   }
 }
 
@@ -109,7 +108,7 @@ export function acceptBounty(root: string, id: string, n: number, commit: string
   const { posted, website } = recordAcceptance(root, id, pending);
   return {
     n, commit: pending.head, solver, posted, amount: rewardOf(record) ?? 0, recorded: website.recorded,
-    lines: [...acceptedLines(record, n, solver, website), `next: omakase-box close ${id}`]
+    lines: acceptedLines(record, n, solver, website)
   };
 }
 
@@ -156,7 +155,7 @@ function closeOne(root: string, record: BountyRecord): CloseResult {
   const publication = record.github;
   const account = signedAccount(root);
   if (record.stage === 'posting') {
-    if (account !== publication.account) return invalid('github-account-changed', 'the account that started this post must finish outside work; next: sign in with gh auth login');
+    if (account !== publication.account) return invalid('github-account-changed', 'the account that started this post must finish outside work');
     return closeUnposted(root, record);
   }
   if (account !== publication.account) notYours(id, publication.issue?.number ?? 0, account);

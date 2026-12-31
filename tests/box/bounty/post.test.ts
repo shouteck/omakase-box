@@ -57,7 +57,7 @@ describe('posting the same task again', { timeout: 120000 }, () => {
     expect(branches(bare)).toEqual([`box-bounty/${record.id}`]);
     const said = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'post', '--task', 'TASK.md', '--reward', '5'], { cwd: repo, encoding: 'utf8', env: process.env });
     expect(said.status, said.stderr).toBe(0);
-    expect(said.stdout).toBe(`${record.id} — already open for $5 — ${url}\nnext: omakase-box status ${record.id}\n`);
+    expect(said.stdout).toBe(`${record.id} — already open for $5 — ${url}\n`);
   }));
 
   // @guards P10
@@ -100,7 +100,7 @@ describe('posting the same task again', { timeout: 120000 }, () => {
     const { repo } = context;
     const id = stopped(context, { fail: '/issues', failWritesOnly: true });
     const before = [world(context), readFileSync(recordFilePath(repo, id), 'utf8')];
-    expect(() => post(repo, { reward: '9' })).toThrow(`This task has an unfinished post for $5; nothing was posted; next: omakase-box post --task <file> --reward 5, or omakase-box close ${id}`);
+    expect(() => post(repo, { reward: '9' })).toThrow(`This task has an unfinished post for $5 (${id}); nothing was posted`);
     expect([world(context), readFileSync(recordFilePath(repo, id), 'utf8')]).toEqual(before);
   }));
 
@@ -178,7 +178,7 @@ describe('the record of a post', { timeout: 120000 }, () => {
     const id = unfinishedId(repo)!;
     const status = cli(['status']).stdout;
     expect(status).toContain(`${id} — not finished posting — "Repair the greeting."`);
-    expect(status).toContain(`next: omakase-box post --task - --reward 5, or omakase-box close ${id}`);
+    expect(status).not.toContain('next:');
     const finished = cli(args, 'Repair the greeting.\n');
     expect(finished.stdout, finished.stderr).toContain(`${id} — posted — `);
     expect(state().issues).toHaveLength(1);

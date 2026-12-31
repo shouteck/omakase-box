@@ -27,7 +27,7 @@ const takes = (): string => join(homedir(), 'omakase-box');
 export const workFolder = (id: string): string => join(takes(), id);
 
 const unreadableTake = (id: string, folder: string): BountyRefused => new BountyRefused('taken-record-unreadable',
-  `the record of ${id} in ${folder} does not read; nothing changed; next: move your work away, delete the folder and take it again`);
+  `the record of ${id} in ${folder} does not read; nothing changed`);
 
 /** The take in <home folder>/omakase-box/<id>, or null when that folder holds none. The solver works on a stranger's code
     there, so nothing is read through a link and every value is checked. */
@@ -84,7 +84,7 @@ export function issueLink(bounty: Record<string, unknown>): { readonly url: stri
 export function bountyFacts(id: string): Facts {
   const read = readBountyDetail(id);
   if ('failed' in read && read.down === true) throw boardUnreachable();
-  if ('failed' in read) throw new BountyRefused('board-unread', `${id} could not be read from Omakase Box: ${read.failed}; nothing was taken; next: check the id with omakase-box discover`);
+  if ('failed' in read) throw new BountyRefused('board-unread', `${id} could not be read from Omakase Box: ${read.failed}; nothing was taken`);
   const b = isObject(read.detail['bounty']) ? read.detail['bounty'] : {};
   const repository = isObject(b['repository']) && typeof b['repository']['name'] === 'string' ? repositoryAddress(b['repository']['name']) : null;
   const answer = isObject(b['answer']) ? b['answer'] : {};
@@ -95,7 +95,7 @@ export function bountyFacts(id: string): Facts {
   if (b['id'] !== id || repository === null || answer['branch'] !== `box-bounty/${id}`
     || typeof reward !== 'number' || !Number.isSafeInteger(reward) || reward < 0 || typeof b['automatic_payment'] !== 'boolean' || typeof owner !== 'string'
     || typeof title !== 'string' || title.trim() === '') {
-    throw new BountyRefused('board-unread', `Omakase Box's answer for ${id} did not read as a bounty; nothing was taken; next: check the id with omakase-box discover`);
+    throw new BountyRefused('board-unread', `Omakase Box's answer for ${id} did not read as a bounty; nothing was taken`);
   }
   const issue = b['issue_number'];
   return {
@@ -116,8 +116,8 @@ const existsRefusal = (id: string): BountyRefused => {
   let taken: Taken | null = null;
   try { taken = loadTaken(id); } catch (error) { if (!(error instanceof BountyRefused)) throw error; }
   return taken === null
-    ? new BountyRefused('workspace-exists', `${folder} already exists, and the workspace must be a new folder; nothing was taken; next: remove that folder`)
-    : new BountyRefused('already-taken', `${id} is already taken, in ${folder}; nothing changed; next: work there, or delete the folder to give up`);
+    ? new BountyRefused('workspace-exists', `${folder} already exists, and the workspace must be a new folder; nothing was taken`)
+    : new BountyRefused('already-taken', `${id} is already taken, in ${folder}; nothing changed`);
 };
 
 /** The signed-in account's open pull request for the bounty, or null. Without a usable sign-in there is none to continue;
@@ -133,13 +133,13 @@ function openSubmission(repository: string, id: string): (OwnPull & { readonly h
 }
 
 export function takeBounty(id: string): TakeResult {
-  if (!ID.test(id)) throw new BountyRefused('bounty-id-invalid', `"${id.slice(0, 40)}" is not a bounty id; nothing was taken; next: an id from omakase-box discover, such as bt-0123456789ab`);
+  if (!ID.test(id)) throw new BountyRefused('bounty-id-invalid', `"${id.slice(0, 40)}" is not a bounty id; nothing was taken`);
   const workspace = workFolder(id);
   if (existsSync(workspace)) throw existsRefusal(id);
   const facts = bountyFacts(id);
-  if (!facts.open) throw new BountyRefused('bounty-not-open', `${id} is no longer open on Omakase Box; nothing was taken; next: omakase-box discover for open ones`);
+  if (!facts.open) throw new BountyRefused('bounty-not-open', `${id} is no longer open on Omakase Box; nothing was taken`);
   // The take keeps the issue and the poster, so an answer without them is not a bounty that can be taken.
-  if (facts.issueNumber === null || !READABLE_LOGIN.test(facts.owner)) throw new BountyRefused('board-unread', `Omakase Box's answer for ${id} did not read as a bounty; nothing was taken; next: check the id with omakase-box discover`);
+  if (facts.issueNumber === null || !READABLE_LOGIN.test(facts.owner)) throw new BountyRefused('board-unread', `Omakase Box's answer for ${id} did not read as a bounty; nothing was taken`);
   const submitted = openSubmission(facts.repository, id);
   const root = dirname(workspace);
   // What this run makes is removed again if the take fails halfway (BT117); nothing else is ever removed.
@@ -169,8 +169,7 @@ export function takeBounty(id: string): TakeResult {
       `Taken: ${id}`,
       ...(submitted === null ? [] : [`Continues your pull request #${submitted.number}.`]),
       `Folder: ${workspace}`,
-      'This is a stranger\'s code. Work only in this folder, with no credentials in reach.',
-      `next: commit your work there, then omakase-box submit ${id}`
+      'This is a stranger\'s code. Work only in this folder, with no credentials in reach.'
     ] };
   } catch (error) {
     if (existsSync(workspace)) rmSync(workspace, { recursive: true, force: true });

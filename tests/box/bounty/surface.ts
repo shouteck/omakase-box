@@ -23,15 +23,15 @@ const WRITE_DIR = process.env['BT62_WRITE'];
 
 /** The one test file that checks each document's fields: the file whose runs print that document in the most states. */
 export const OWNERS: Readonly<Record<string, string>> = {
-  'box-bounty/status@10': 'json-agreement', 'box-bounty/look@3': 'json-agreement',
+  'box-bounty/status@11': 'json-agreement', 'box-bounty/look@4': 'json-agreement',
   'box-bounty/help@1': 'bt61-journey',
-  'box-bounty/post@2': 'bt61-journey',
+  'box-bounty/post@3': 'bt61-journey',
   'box-bounty/edit@1': 'bt61-journey',
   'box-bounty/close@2': 'bt61-journey',
   'box-bounty/setup@1': 'bt61-journey',
-  'box-bounty/refusal@2': 'bt61',
+  'box-bounty/refusal@3': 'bt61',
   'box-bounty/take@2': 'bt61-solver', 'box-bounty/submit@1': 'bt61-solver',
-  'box-bounty/discover@4': 'pf24'
+  'box-bounty/discover@5': 'pf24'
 };
 
 const recordLines = (): string[] => readFileSync(SURFACE_FILE, 'utf8').split('\n').filter(line => line !== '');
@@ -288,20 +288,20 @@ const bountyStage = typeSource('packages/box-bounty/record.ts', 'BountyStage');
 /** The contract's open/closed table. Open is the default; `source` is closed because solver/other account is a fact of who wrote the text. */
 export const VALUE_FIELDS: readonly ValueField[] = [
   ...['close', 'discover', 'look', 'status', 'submit', 'take'].map(schema => foreign(`box-bounty/${schema}@${({ close: 2, status: 10, look: 3, discover: 4, take: 2 } as Record<string, number>)[schema] ?? 1}`)),
-  { schema: 'box-bounty/status@10', path: 'bounties[].stage', openness: 'open', source: bountyStage },
-  { schema: 'box-bounty/status@10', path: 'bounties[].notAccepted[].state', openness: 'open', source: typeSource('packages/box-bounty/accept.ts', 'NotAccepted', 'state') },
-  { schema: 'box-bounty/status@10', path: 'bounties[].github.state', openness: 'open', source: typeSource('packages/box-bounty/gh.ts', 'GitHubPublication', 'issueState') },
-  { schema: 'box-bounty/status@10', path: 'bounties[].github.lifecycle', openness: 'open', source: typeSource('packages/box-bounty/gh.ts', 'GitHubPublication', 'state') },
-  { schema: 'box-bounty/status@10', path: 'bounties[].github.unavailable.reason', openness: 'open', source: unionSource(refusalSource, assignmentSource('packages/box-bounty/collect.ts', 'refreshGitHubStatus', 'unavailableReason')) },
-  { schema: 'box-bounty/look@3', path: 'tooLarge.reason', openness: 'open', source: typeSource('packages/box-bounty/look.ts', 'LookResult', 'tooLarge.reason') },
-  { schema: 'box-bounty/status@10', path: 'bounties[].board.kind', openness: 'open', source: typeSource('packages/box-bounty/board.ts', 'BoardFact', 'kind') },
-  { schema: 'box-bounty/status@10', path: 'bounties[].board.payment', openness: 'open', source: constantSource('packages/box-bounty/board.ts', 'PAYMENT_STATES') },
+  { schema: 'box-bounty/status@11', path: 'bounties[].stage', openness: 'open', source: bountyStage },
+  { schema: 'box-bounty/status@11', path: 'bounties[].notAccepted[].state', openness: 'open', source: typeSource('packages/box-bounty/accept.ts', 'NotAccepted', 'state') },
+  { schema: 'box-bounty/status@11', path: 'bounties[].github.state', openness: 'open', source: typeSource('packages/box-bounty/gh.ts', 'GitHubPublication', 'issueState') },
+  { schema: 'box-bounty/status@11', path: 'bounties[].github.lifecycle', openness: 'open', source: typeSource('packages/box-bounty/gh.ts', 'GitHubPublication', 'state') },
+  { schema: 'box-bounty/status@11', path: 'bounties[].github.unavailable.reason', openness: 'open', source: unionSource(refusalSource, assignmentSource('packages/box-bounty/collect.ts', 'refreshGitHubStatus', 'unavailableReason')) },
+  { schema: 'box-bounty/look@4', path: 'tooLarge.reason', openness: 'open', source: typeSource('packages/box-bounty/look.ts', 'LookResult', 'tooLarge.reason') },
+  { schema: 'box-bounty/status@11', path: 'bounties[].board.kind', openness: 'open', source: typeSource('packages/box-bounty/board.ts', 'BoardFact', 'kind') },
+  { schema: 'box-bounty/status@11', path: 'bounties[].board.payment', openness: 'open', source: constantSource('packages/box-bounty/board.ts', 'PAYMENT_STATES') },
   { schema: 'box-bounty/close@2', path: 'outcome', openness: 'open', source: typeSource('packages/box-bounty/close.ts', 'CloseResult', 'outcome') },
   { schema: 'box-bounty/take@2', path: 'outcome', openness: 'open', source: typeSource('packages/box-bounty/take.ts', 'TakeResult', 'kind') },
   { schema: 'box-bounty/submit@1', path: 'outcome', openness: 'open', source: typeSource('packages/box-bounty/attempt.ts', 'SubmitResult', 'outcome') },
-  { schema: 'box-bounty/refusal@2', path: 'refused', openness: 'open', source: refusalSource },
-  { schema: 'box-bounty/look@3', path: 'files[].change', openness: 'open', source: returnSource('packages/box-bounty/json.ts', 'changeOf') },
-  { schema: 'box-bounty/look@3', path: 'kind', openness: 'open', source: typeSource('packages/box-bounty/json.ts', 'LookKind') },
+  { schema: 'box-bounty/refusal@3', path: 'refused', openness: 'open', source: refusalSource },
+  { schema: 'box-bounty/look@4', path: 'files[].change', openness: 'open', source: returnSource('packages/box-bounty/json.ts', 'changeOf') },
+  { schema: 'box-bounty/look@4', path: 'kind', openness: 'open', source: typeSource('packages/box-bounty/json.ts', 'LookKind') },
   { schema: 'box-bounty/setup@1', path: 'action', openness: 'open', source: parameterTypeSource('packages/box-bounty/setup.ts', 'answer', 'action') }
 ];
 

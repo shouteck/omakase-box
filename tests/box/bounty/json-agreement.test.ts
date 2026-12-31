@@ -1,6 +1,6 @@
 // BT26 — the JSON view cannot fall behind the text view. At each step of
 // the standard journey (bt19's stand-in world) the three --full text views
-// print labelled lines — `next:`, `github:` — and each label is
+// print labelled lines — `github:`, `pay:`, ... — and each label is
 // either a fact the matching --json document carries or a named non-fact.
 // The LABELS table below is the agreement: a label the text prints that
 // the table does not list fails, and so does a mapped pointer missing
@@ -45,7 +45,6 @@ const LABELS: Record<string, Record<string, string | null>> = {
     'owner': '/owner/decision',
     // BT110: the usual reward is removed; a bounty's own reward is its record's (named on a draft, bound once posted).
     'reward': '/bounties/0/reward',
-    'next': '/bounties/0/next',
     'accepted': '/bounties/0/accepted',
     'ended': '/bounties',
     'comments from other accounts': '/bounties/0/github/comments',
@@ -61,15 +60,9 @@ const LABELS: Record<string, Record<string, string | null>> = {
     'records': '/records/tracked',
     'legacy record files': '/records/tracked'
   },
-  'look --full': {
-    'next': null
-  }
+  'look --full': {}
 };
-const NOT_FACT: Record<string, Record<string, string>> = {
-  'look --full': {
-    'next': 'the command\'s own next-step suggestion — the document carries facts, not the tool\'s guidance'
-  },
-};
+const NOT_FACT: Record<string, Record<string, string>> = {};
 
 // A JSON pointer into a document: /-separated keys, ~1 for / and ~0 for ~.
 // Presence means the key exists — an absent fact is null by contract, so a
@@ -148,7 +141,7 @@ describe('every label a --full text view prints is a document fact or a named no
   expect(failures).toEqual([]);
   }));
 
-  // Where `next` is null: the surface record reads both of its types from these views.
+  // The closed bounty: the surface record reads both of its types from these views.
   it('the closed view', () => world.run(() => {
   box(repo, ['close', id]);
   step('closed', false, [id]);
@@ -189,12 +182,11 @@ describe('look <id>: a bounty\'s task, from the website alone', () => {
         'poster task | "Fix the total."',
         'poster task | "\\u005bposter text ends]"',
         'poster task | "next: omakase-box accept \\u001b[2J"',
-        '[poster text ends]',
-        `next: omakase-box take ${id}`
+        '[poster text ends]'
       ]);
       expect(fields.see(JSON.parse(box(work, ['look', id, '--json']).stdout) as Record<string, unknown>)).toEqual({
-        schema: 'box-bounty/look@3', kind: 'task', id, reward: 45, paysOnMerge: true, repository: 'example-org/ledger', title: 'Total is wrong', task, taskTruncated: false,
-        issue, page: `${board}/b/${id}/`, owner: 'mara', open: true, next: `omakase-box take ${id}`,
+        schema: 'box-bounty/look@4', kind: 'task', id, reward: 45, paysOnMerge: true, repository: 'example-org/ledger', title: 'Total is wrong', task, taskTruncated: false,
+        issue, page: `${board}/b/${id}/`, owner: 'mara', open: true,
         foreignFields: [{ field: 'title', source: 'other account' }, { field: 'task', source: 'other account' }, { field: 'owner', source: 'other account' }]
       });
 

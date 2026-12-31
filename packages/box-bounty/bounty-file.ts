@@ -10,12 +10,12 @@ const RENAME_MS = 1_000;
 
 export function bountyFolder(root: string): string {
   const common = gitOutcome(root, ['rev-parse', '--git-common-dir']);
-  if (common.status !== 0 || common.stdout.trim() === '') throw new BountyRefused('not-a-repository', `${root} is not inside a Git checkout; next: run the command inside one`);
+  if (common.status !== 0 || common.stdout.trim() === '') throw new BountyRefused('not-a-repository', `${root} is not inside a Git checkout`);
   return join(resolve(root, common.stdout.trim()), 'omakase-box');
 }
 
 const fileOf = (folder: string, id: string): string => {
-  if (!ID.test(id)) throw new BountyRefused('bounty-id-invalid', 'that is not a bounty id; nothing was changed; next: omakase-box status');
+  if (!ID.test(id)) throw new BountyRefused('bounty-id-invalid', 'that is not a bounty id; nothing was changed');
   return join(folder, `${id}.json`);
 };
 
@@ -38,10 +38,10 @@ export function readBountyFile(folder: string, id: string): BountyFile {
 }
 
 export const unreadable = (path: string): BountyRefused =>
-  new BountyRefused('record-corrupt', `${path} does not read; it was left as it is; next: repair or move that file, then run the command again`);
+  new BountyRefused('record-corrupt', `${path} does not read; it was left as it is`);
 
 const writeFailed = (path: string, error: unknown): BountyRefused =>
-  new BountyRefused('record-write-failed', `${path} could not be written (${(error as NodeJS.ErrnoException).code ?? 'error'}); next: make that folder writable, then run the command again`);
+  new BountyRefused('record-write-failed', `${path} could not be written (${(error as NodeJS.ErrnoException).code ?? 'error'})`);
 
 export function writeBountyFile(folder: string, id: string, value: Readonly<Record<string, unknown>>): void {
   const current = readBountyFile(folder, id);
@@ -101,7 +101,7 @@ export function withBountyLock<T>(folder: string, id: string, work: () => T, wha
       if (!name.startsWith(`${id}.json.lock-`)) continue;
       const pid = Number(name.slice(`${id}.json.lock-`.length));
       if (pid === process.pid || !Number.isSafeInteger(pid) || pid < 1) continue;
-      if (runs(pid)) throw new BountyRefused('bounty-busy', `another omakase-box command (process ${pid}) is changing ${what}; nothing was done; next: run the command again when it has finished. If no such command runs, remove ${join(folder, name)}`);
+      if (runs(pid)) throw new BountyRefused('bounty-busy', `another omakase-box command (process ${pid}) is changing ${what}; nothing was done (lock: ${join(folder, name)})`);
       rmSync(join(folder, name), { force: true });
     }
     return work();

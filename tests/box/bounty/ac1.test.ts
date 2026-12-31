@@ -16,7 +16,7 @@ const tipOf = (g: GithubFixture): string => git(g.bare, ['for-each-ref', '--form
 const issueState = (g: GithubFixture) => g.state().issues[0]!.state;
 const comments = (g: GithubFixture) => g.state().comments.map(comment => comment.body);
 const lastLine = (text: string) => text.split('\n').at(-1);
-type Listed = { accepted: { n: number } | null; next: string | null; notAccepted: unknown[]; owed_now: { amount: number } | null };
+type Listed = { accepted: { n: number } | null; notAccepted: unknown[]; owed_now: { amount: number } | null };
 const listed = (g: GithubFixture) => (statusDocument(g.repo, {}, () => {}) as unknown as { bounties: Listed[] }).bounties;
 /** GitHub's merge button: a merge commit on the bounty branch, and the pull request marked merged with it; main has it too. */
 const mergeOnGitHub = (g: GithubFixture, sha: string): void => {
@@ -48,7 +48,7 @@ describe('AC1 — accept records the choice, close ends the bounty', { timeout: 
     const sha = g.pr('solver');
     const accepted = acceptBounty(g.repo, g.id, 1, sha);
     const result = closeBounty(g.repo, g.id);
-    expect(result.lines).toEqual([`Closed: ${g.id}.`, ...accepted.lines.slice(0, -1)]);
+    expect(result.lines).toEqual([`Closed: ${g.id}.`, ...accepted.lines]);
     expect(result).toMatchObject({ outcome: 'accepted', accepted: { n: 1 }, branchKept: null });
     expect(Object.keys(closeDocument(result, result.lines, []))).toEqual(expect.arrayContaining(['outcome', 'accepted', 'recorded', 'branchKept']));
     expect(issueState(g)).toBe('closed');
@@ -88,38 +88,38 @@ describe('AC1 — accept records the choice, close ends the bounty', { timeout: 
     expect(comments(g)).toHaveLength(1);
   }));
 
-  it('an accepted bounty stays in status with close as its next step, and offers no wait and no other solution', reward(g => {
+  it('an accepted bounty stays in status with its accepted and payment lines, and offers no wait and no other solution', reward(g => {
     const sha = g.pr('solver');
     g.pr('other');
     lookBounty(g.repo, g.id, 1);
     acceptBounty(g.repo, g.id, 1, sha);
-    const close = `next: omakase-box close ${g.id}`;
     for (const full of [false, true]) {
       const text = renderStatus(g.repo, { full });
       expect(text).toContain('1 open bounty');
       expect(text).toContain('one solution accepted');
       expect(text).toContain('accepted: #1 by @solver');
       expect(text).toContain('Payment: $5 to @solver');
-      expect(text).toContain(close);
-      expect(text).not.toMatch(/omakase-box accept|wait for|solution\(s\) waiting/);
+      expect(text).not.toContain('next:');
+      expect(text).not.toMatch(/omakase-box (accept|close)|wait for|solution\(s\) waiting/);
     }
-    expect(listed(g)).toMatchObject([{ accepted: { n: 1 }, next: `omakase-box close ${g.id}`, notAccepted: [], owed_now: { amount: 5 } }]);
-    expect(mergeMeaningLine(g.repo, loadRecord(g.repo, g.id), { n: 2, commit: sha }).split('\n')).toEqual(['#1 is accepted', close]);
+    expect(listed(g)).toMatchObject([{ accepted: { n: 1 }, notAccepted: [], owed_now: { amount: 5 } }]);
+    expect(mergeMeaningLine(g.repo, loadRecord(g.repo, g.id), { n: 2, commit: sha }).split('\n')).toEqual(['#1 is accepted']);
     closeBounty(g.repo, g.id);
     expect(renderStatus(g.repo)).toContain('no open bounties');
     const byId = renderStatus(g.repo, { id: g.id });
     expect(byId).toContain('accepted: #1 by @solver');
-    expect(lastLine(byId)).not.toContain(close);
-    expect(byId).not.toContain(close);
+    expect(lastLine(byId)).not.toContain('next:');
+    expect(byId).not.toContain('next:');
     expect(listed(g)).toEqual([]);
-    expect((statusDocument(g.repo, { id: g.id }, () => {}) as unknown as { bounties: Listed[] }).bounties).toMatchObject([{ next: null }]);
+    const [byIdDocument] = (statusDocument(g.repo, { id: g.id }, () => {}) as unknown as { bounties: object[] }).bounties;
+    expect(byIdDocument).not.toHaveProperty('next');
   }));
 
   it('posting the same task again is refused while the accepted bounty is not closed', reward(g => {
     const sha = g.pr('solver');
     acceptBounty(g.repo, g.id, 1, sha);
     expect(() => postBounty({ root: g.repo, taskPath: join(g.repo, 'TASK.md'), reward: '5' })).toThrow(expect.objectContaining({ reason: 'already-open',
-      message: `${g.id} has an accepted solution and is not closed yet; nothing was posted; next: omakase-box close ${g.id}, then post again` }));
+      message: `${g.id} has an accepted solution and is not closed yet; nothing was posted` }));
     expect(g.state().issues).toHaveLength(1);
   }));
 });

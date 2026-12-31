@@ -1,7 +1,7 @@
 // BT61: a stranger's text keeps its boundary in every new document. Hostile strings (a quote, a newline, a control character, a
 // bidi override and a forged-schema fragment) are put into every field a stranger can reach, in each document builder; each
 // document must still round-trip through JSON unchanged, and the hostile text may appear only under a field the document's
-// closing `foreignFields` list names, never in the tool's own fields (`schema`, `outcome`, `next`, ...).
+// closing `foreignFields` list names, never in the tool's own fields (`schema`, `outcome`, ...).
 import { describe, expect, it } from 'vitest';
 import { closeDocument, takeDocument } from '../../../packages/box-bounty/json.js';
 
@@ -31,7 +31,7 @@ describe('BT61: a stranger\'s text keeps its boundary in every new document', ()
       // a declared field covers its whole subtree: `lines` covers `lines[]`
       const covered = (path: string): boolean => [...foreign].some(field => path === field || path.startsWith(`${field}.`) || path.startsWith(`${field}[]`));
       for (const path of found) expect(covered(path), `${name}: hostile text at '${path}', which foreignFields does not list`).toBe(true);
-      for (const key of ['schema', 'id', 'outcome', 'next', 'branchKept', 'repository']) {
+      for (const key of ['schema', 'id', 'outcome', 'branchKept', 'repository']) {
         const value = document[key];
         if (typeof value === 'string') expect(value, `${name}.${key} holds hostile text`).not.toContain('\u0007');
       }

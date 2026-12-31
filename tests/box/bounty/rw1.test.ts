@@ -93,7 +93,7 @@ describe.each([
       if (when === 'before') edit(state, update, edited);
 
       const look = lookBounty(repo, id, 1);
-      expect(mergeMeaningLine(repo, loadRecord(repo, id), look.solution)).toBe(`next: omakase-box accept ${id} 1 ${waitingPr.slice(0, 7)} (you then owe @solver1 $45)`);
+      expect(mergeMeaningLine(repo, loadRecord(repo, id), look.solution)).toBe(`If you accept #1 at ${waitingPr.slice(0, 7)}, @solver1 earns $45.`);
       const again = (reward: string) => postBounty({ root: repo, taskPath: join(repo, 'TASK.md'), reward });
       expect(() => again(String(edited))).toThrow(`${id} is already open for $45`);
       expect(again('45')).toMatchObject({ outcome: 'already-open', found: { reward: 45 } });

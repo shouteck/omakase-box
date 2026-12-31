@@ -72,7 +72,7 @@ describe('the GitHub bounty as an issue on the code that is already there', () =
   it('after look and accept, git checkout of the commit look shows brings the solver\'s file into the poster\'s checkout', () => fixture(({ repo, id, pr }) => {
     const sha = pr('solver', { 'app.txt': 'solver version\n' });
     const looked = lookBounty(repo, id, 1);
-    const shown = /omakase-box accept \S+ 1 ([a-f\d]{40})/.exec(looked.solution.report.join('\n'))?.[1];
+    const shown = looked.solution.commit;
     expect(shown).toBe(sha);
     acceptBounty(repo, id, 1, shown!);
     git(repo, ['checkout', shown!, '--', 'app.txt']);

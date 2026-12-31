@@ -64,7 +64,6 @@ const expectGitHubsReason = (message: string): void => {
   expect(lines).toContain('remote:     - Push cannot contain secrets');
   expect(lines).toContain('remote:            path: config/creds.txt:1');
   expect(lines).toContain(`remote:        ${UNBLOCK}`);
-  expect(message).toContain('next: fix what GitHub names, then run the same command again');
 };
 
 describe('a refused push', { timeout: 180000 }, () => {

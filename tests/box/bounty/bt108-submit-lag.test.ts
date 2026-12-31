@@ -80,7 +80,7 @@ describe('BT108 under BT115: submit decides from Git, and waits for GitHub to op
     const pauses: number[] = [];
     setSubmitPauseForTests(seconds => pauses.push(seconds));
     update({ failPulls: true });
-    expect(() => submitTakenResult(id)).toThrow(expect.objectContaining({ reason: 'github-behind', message: expect.stringContaining('submit') }));
+    expect(() => submitTakenResult(id)).toThrow(expect.objectContaining({ reason: 'github-behind', message: expect.stringContaining('GitHub did not open the pull request') }));
     expect(pauses).toEqual(SUBMIT_WAITS);
     expect(pullsOf(state, id)).toHaveLength(0);
     expect(git(bare, ['rev-parse', `refs/heads/box-solve/${id}-solver`])).toBe(git(workspace, ['rev-parse', 'HEAD']));

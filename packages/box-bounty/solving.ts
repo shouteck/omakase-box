@@ -2,11 +2,10 @@
 // the feed. BT112: it saves nothing: no bookmark, no filter, no file in the settings folder. Each run reads the whole
 // feed, page after page, by its cursor. A page that cannot be read refuses the whole list, never a part of it.
 // BT109: taking bounties needs no permission from the owner, so there is no owner's word here. The tool schedules nothing.
-import { existsSync } from 'node:fs';
 import { boardAddress, boardUnreachable, BOUNTY_FEED_PATH, readBountyDetail, readFeedPage } from './board.js';
 import { BountyRefused } from './errors.js';
 import { repositoryAddress } from './repository.js';
-import { ID, issueLink, workFolder } from './take.js';
+import { ID, issueLink } from './take.js';
 import { quotedForeign, solverBlock } from './untrusted.js';
 
 /** The feed's page size. */
@@ -55,7 +54,7 @@ function entryOf(raw: unknown): DiscoveredBounty | null {
 /** Every page of the feed, from its start, until none follows. Any page that cannot be read refuses the whole list. */
 export function discover(): DiscoverResult {
   const board = boardAddress();
-  if (board === '') throw new BountyRefused('board-off', 'no website address is set; nothing was read; next: unset BOX_BOARD_DEFAULT');
+  if (board === '') throw new BountyRefused('board-off', 'no website address is set; nothing was read');
   const feed = `${board}${BOUNTY_FEED_PATH}`;
   const entries: unknown[] = [];
   const cursors = new Set<string>();
@@ -63,13 +62,13 @@ export function discover(): DiscoverResult {
   for (;;) {
     const read = readFeedPage(new URLSearchParams({ limit: String(DISCOVER_PAGE), ...(cursor === null ? {} : { cursor }) }).toString());
     if ('failed' in read && read.down === true) throw boardUnreachable();
-    if ('failed' in read) throw new BountyRefused('board-unread', `could not read bounty feed ${feed}: ${read.failed}; nothing was listed; next: run omakase-box discover again later`);
+    if ('failed' in read) throw new BountyRefused('board-unread', `could not read bounty feed ${feed}: ${read.failed}; nothing was listed`);
     const next = read.page['next_cursor'] ?? null;
     const page = read.page['bounties'];
-    if ((next !== null && (typeof next !== 'string' || !CURSOR.test(next))) || !Array.isArray(page)) throw new BountyRefused('board-unread', `bounty feed ${feed} did not return a page of bounties; nothing was listed; next: run omakase-box discover again later`);
+    if ((next !== null && (typeof next !== 'string' || !CURSOR.test(next))) || !Array.isArray(page)) throw new BountyRefused('board-unread', `bounty feed ${feed} did not return a page of bounties; nothing was listed`);
     entries.push(...page);
     if (next === null) break;
-    if (cursors.has(next)) throw new BountyRefused('board-unread', `bounty feed ${feed} sent the same page again; nothing was listed; next: run omakase-box discover again later`);
+    if (cursors.has(next)) throw new BountyRefused('board-unread', `bounty feed ${feed} sent the same page again; nothing was listed`);
     cursors.add(next);
     cursor = next;
   }
@@ -99,47 +98,45 @@ const entryLines = (b: DiscoveredBounty): string[] => [
   ...(b.page === null ? [] : [`  ${b.page}`])
 ];
 
-/** The text view (the layout discover prints): a count, every bounty, one next command. */
+/** The text view (the layout discover prints): a count, every bounty. */
 export function renderDiscover(result: DiscoverResult): string[] {
   const n = result.bounties.length;
   const unreadable = result.unreadable > 0 ? [`${plural(result.unreadable, 'entry', 'entries')} could not be read.`] : [];
   if (n === 0) return ['No open bounties.', ...unreadable];
   const lines = [n === 1 ? '1 open bounty. Its title is written by the poster.' : `${n} open bounties. Titles are written by the posters.`, ''];
   for (const b of result.bounties) lines.push(...entryLines(b), '');
-  lines.push(...unreadable, 'next: omakase-box look <id>');
+  lines.push(...unreadable);
   return lines;
 }
 
-/** The --json document (box-bounty/discover@4): the same read, one document, with whose words each stranger's field is. */
+/** The --json document (box-bounty/discover@5): the same read, one document, with whose words each stranger's field is. */
 export const discoverDocument = (result: DiscoverResult): object => ({
-  schema: 'box-bounty/discover@4', board: result.board,
+  schema: 'box-bounty/discover@5', board: result.board,
   bounties: result.bounties, unreadable: result.unreadable,
-  next: result.bounties.length === 0 ? null : 'omakase-box look <id>',
   foreignFields: [{ field: 'bounties[].title', source: 'other account' }, { field: 'bounties[].owner', source: 'other account' }]
 });
 
 /** One bounty as `look <id>` shows it: the feed's entry, the poster's task and whether it can still be taken. */
 export interface BountyTask extends DiscoveredBounty {
   readonly task: string; readonly taskTruncated: boolean; readonly issue: string; readonly open: boolean;
-  readonly next: string | null;
 }
 
 /** `look <id>`: one read of the website and nothing else — no repository, no `gh`, nothing written. */
 export function readTask(id: string): BountyTask {
-  if (!ID.test(id)) throw new BountyRefused('bounty-id-invalid', `"${id.slice(0, 40)}" is not a bounty id; next: an id from omakase-box discover, such as bt-0123456789ab`);
+  if (!ID.test(id)) throw new BountyRefused('bounty-id-invalid', `"${id.slice(0, 40)}" is not a bounty id`);
   const read = readBountyDetail(id);
   if ('failed' in read && read.down === true) throw boardUnreachable();
-  if ('failed' in read) throw new BountyRefused('board-unread', `${id} could not be read from Omakase Box: ${read.failed}; next: check the id with omakase-box discover`);
+  if ('failed' in read) throw new BountyRefused('board-unread', `${id} could not be read from Omakase Box: ${read.failed}`);
   const bounty = (read.detail['bounty'] ?? {}) as Record<string, any>;
   const entry = entryOf(bounty);
   const task: unknown = bounty['poster_says']?.['task'];
   const truncated: unknown = bounty['poster_says']?.['task_truncated'];
   const issue = entry === null ? null : issueLink(bounty);
   if (entry === null || entry.id !== id || typeof task !== 'string' || typeof truncated !== 'boolean' || issue === null) {
-    throw new BountyRefused('board-unread', `Omakase Box's answer for ${id} did not read as a bounty; next: check the id with omakase-box discover`);
+    throw new BountyRefused('board-unread', `Omakase Box's answer for ${id} did not read as a bounty`);
   }
   const open = bounty['state'] === 'open' || bounty['state'] === 'solutions-waiting';
-  return { ...entry, task, taskTruncated: truncated, issue: issue.url, open, next: open && !existsSync(workFolder(id)) ? `omakase-box take ${id}` : null };
+  return { ...entry, task, taskTruncated: truncated, issue: issue.url, open };
 }
 
 export function renderTask(bounty: BountyTask): string[] {
@@ -148,7 +145,6 @@ export function renderTask(bounty: BountyTask): string[] {
     ...(bounty.open ? [] : ['  No longer open.']),
     'The task, written by the poster, not by the tool:',
     ...solverBlock(bounty.task.trimEnd().split(/\r?\n/), '', 'poster'),
-    ...(bounty.taskTruncated ? [`The rest is on the issue: ${bounty.issue}`] : []),
-    ...(bounty.next === null ? [] : [`next: ${bounty.next}`])
+    ...(bounty.taskTruncated ? [`The rest is on the issue: ${bounty.issue}`] : [])
   ];
 }

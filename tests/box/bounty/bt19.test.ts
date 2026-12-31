@@ -66,7 +66,7 @@ describe('status --json', () => {
   it('reads the whole journey as one document that agrees with the text view — allowed, a pull request seen', () => journey.run(() => {
     // Nothing posted yet: the document is there and lists no bounty.
     const empty = document(box(repo, ['status', '--json']));
-    expect(empty['schema']).toBe('box-bounty/status@10');
+    expect(empty['schema']).toBe('box-bounty/status@11');
     expect(empty['repository']).toBe('owner/project');
     expect(empty['bounties']).toEqual([]);
     const posting = box(repo, ['post', '--task', 'TASK.md', '--reward', '10']);
@@ -80,7 +80,7 @@ describe('status --json', () => {
     expect(paid['corrupt']).toBe(false);
     expect(paid).not.toHaveProperty('resume');
     const text = box(repo, ['status']).stdout;
-    expect(text).toContain(`next: ${paid['next']}`);
+    expect(text).not.toContain('next:');
     expect(text).not.toContain('changed files:');
 
     // A pull request arrives with a description — and a title — that look
@@ -101,7 +101,7 @@ describe('status --json', () => {
     // look reads the pull request — the text view's same facts.
     // `look` is hoisted: the next leg names the same commit.
     look = document(box(repo, ['look', id, '1', '--json']));
-    expect(look['schema']).toBe('box-bounty/look@3');
+    expect(look['schema']).toBe('box-bounty/look@4');
     expect(look['id']).toBe(id);
     expect(look['n']).toBe(1);
     expect(look['pullRequest']).toBe(1);
@@ -123,7 +123,7 @@ describe('status --json', () => {
     expect(open.map(entry => entry['n'])).toEqual([1]);
     expect(open[0]!['commit']).toBe(look['commit']);
     const text = box(repo, ['status']).stdout;
-    expect(text).toContain(`next: ${after['next']}`);
+    expect(text).not.toContain('next:');
   }));
 
   it('reads the whole journey as one document that agrees with the text view — accepted, --full unchanged', () => journey.run(() => {
@@ -137,8 +137,8 @@ describe('status --json', () => {
     expect((document(box(repo, ['status', '--json']))['closed'] as { id: string }[]).map(entry => entry.id)).toContain(id);
     const ended = bountyOf(document(box(repo, ['status', id, '--json'])), id);
     expect(ended['stage']).toBe('accepted');
-    // A finished bounty has no next step.
-    expect(ended['next']).toBeNull();
+    // A finished bounty's entry has no next field.
+    expect(ended).not.toHaveProperty('next');
     expect(box(repo, ['status']).stdout).toContain(`${id} closed "`);
     const text = box(repo, ['status', id]).stdout;
     expect(text).toContain(`${id} accepted`);
@@ -158,7 +158,7 @@ describe('look --json', () => {
     pr('solver-b', { 'big.txt': big });
     const run = box(repo, ['look', id, '2', '--json']);
     const doc = document(run);
-    expect(doc['schema']).toBe('box-bounty/look@3');
+    expect(doc['schema']).toBe('box-bounty/look@4');
     expect(doc['large']).toBe(true);
     expect(doc['diff']).toBeNull();
     // The seeded pull request carries no body: the description was read and

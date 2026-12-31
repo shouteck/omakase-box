@@ -93,8 +93,8 @@ describe('BT99: surface differences are classified by the contract', () => {
 
   it('the values lines are derived, including the open stage list and the one closed source list', () => {
     const lines = staticLines();
-    expect(lines).toContain('values box-bounty/status@10 bounties[].stage open accepted|closed|posted|posting');
-    expect(lines).toContain('values box-bounty/status@10 foreignFields[].source closed other%20account|solver');
-    expect(lines).toContain('values box-bounty/status@10 bounties[].notAccepted[].state open merged');
+    expect(lines).toContain('values box-bounty/status@11 bounties[].stage open accepted|closed|posted|posting');
+    expect(lines).toContain('values box-bounty/status@11 foreignFields[].source closed other%20account|solver');
+    expect(lines).toContain('values box-bounty/status@11 bounties[].notAccepted[].state open merged');
   });
 });

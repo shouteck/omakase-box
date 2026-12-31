@@ -55,7 +55,7 @@ const refGone = (repo: string, id: string): boolean => {
 };
 
 describe('the fact report', () => {
-  it('states who sent it and when, the change, the merge read, flags, the nothing-was-run sentence, and the next command', () => {
+  it('states who sent it and when, the change, the merge read, flags, the nothing-was-run sentence, and no next command', () => {
     const repo = makeRepo({ 'src/app.py': 'x\n' });
     const { id, delivered } = posted(repo);
     const dir = returned(delivered, root => write(root, 'repo/src/app.py', 'fixed\n'));
@@ -68,7 +68,7 @@ describe('the fact report', () => {
     expect(report).toContain('lines added');
     expect(report).toContain('current code: the solution would merge cleanly');
     expect(report).toContain('nothing in the solution was run and this report says nothing about whether it works');
-    expect(report).toContain(`next: omakase-box look ${id} 1 to read the change; omakase-box accept ${id} 1 ${result.solution.commit} to accept it; or omakase-box close ${id}`);
+    expect(report).not.toContain('next:');
     // No check path exists to report on.
     expect(report).not.toContain('check:');
     expect(report).not.toContain('guard:');

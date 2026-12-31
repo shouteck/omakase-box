@@ -50,8 +50,8 @@ export const invalid = (reason: string, message: string): never => { throw new B
 export { publicationRef } from './refs.js';
 export const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
 export const READABLE_LOGIN = /^[a-z\d][a-z\d-]{0,38}(?:\[bot\])?$/i;
-export const login = (value: unknown): string => typeof value === 'string' && READABLE_LOGIN.test(value) ? value : invalid('github-response-invalid', 'GitHub returned an unreadable account name; nothing was executed; next: check gh and rerun the same command');
-export const number = (value: unknown): number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : invalid('github-response-invalid', 'GitHub returned an unreadable number; next: check gh and rerun the same command');
+export const login = (value: unknown): string => typeof value === 'string' && READABLE_LOGIN.test(value) ? value : invalid('github-response-invalid', 'GitHub returned an unreadable account name; nothing was executed');
+export const number = (value: unknown): number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : invalid('github-response-invalid', 'GitHub returned an unreadable number');
 
 // The least GitHub CLI the tool runs on (GH_LEAST) — every GitHub call is `gh api` or
 // `gh auth status`, carried verbatim; the tool is only proven against gh
@@ -101,10 +101,10 @@ function programTransport(root: string): GitHubTransport {
     const probe = launch(program, root, ['version']);
     const found = /gh version (\d+)\.(\d+)/.exec(probe.stdout ?? '');
     if (probe.error !== undefined || probe.status !== 0 || found === null) {
-      return invalid('github-cli-missing', `GitHub CLI gh ${GH_LEAST} or later is required for GitHub bounties — the program at ${program.path} did not answer 'gh version' (https://cli.github.com); next: install gh from https://cli.github.com, then rerun the same command`);
+      return invalid('github-cli-missing', `GitHub CLI gh ${GH_LEAST} or later is required for GitHub bounties — the program at ${program.path} did not answer 'gh version' (https://cli.github.com)`);
     }
     if (Number(found[1]) < 2) {
-      return invalid('github-cli-too-old', `GitHub CLI gh ${GH_LEAST} or later is required — found gh ${found[1]}.${found[2]} (https://cli.github.com); next: upgrade gh from https://cli.github.com, then rerun the same command`);
+      return invalid('github-cli-too-old', `GitHub CLI gh ${GH_LEAST} or later is required — found gh ${found[1]}.${found[2]} (https://cli.github.com)`);
     }
     probedGh.add(program.path);
   }
@@ -142,7 +142,7 @@ function rateLimitEnd(headers: ReadonlyMap<string, string>, now: number): number
 const RATE_MARKER = /rate limit|secondary rate|abuse/i;
 const NETWORK_MARKER = /error connecting to |could not resolve host|no such host|dial tcp|connection (?:refused|reset|timed out)|i\/o timeout|network is unreachable|tls handshake|unexpected eof/i;
 
-const unreachable = (): BountyRefused => new BountyRefused('github-unreachable', 'GitHub could not be reached or did not answer in time; next: check the connection, then rerun the same command');
+const unreachable = (): BountyRefused => new BountyRefused('github-unreachable', 'GitHub could not be reached or did not answer in time');
 
 // Git's words when the connection is the cause of a failed clone, fetch, push or ls-remote. The server's own "remote:"
 // lines are left out of the reading.
@@ -185,20 +185,20 @@ export function classifyGitHubFailure(result: { readonly error?: Error | undefin
   if (limited) {
     const end = rateLimitEnd(response.headers, now) ?? readLimitEnd();
     return end === null
-      ? new BountyRefused('github-rate-limited', 'GitHub\'s rate limit stops this account for now and did not say until when; next: wait a few minutes, then rerun the same command')
-      : new BountyRefused('github-rate-limited', `GitHub's rate limit stops this account until ${new Date(end).toISOString()}; next: wait until then, then rerun the same command`);
+      ? new BountyRefused('github-rate-limited', 'GitHub\'s rate limit stops this account for now and did not say until when')
+      : new BountyRefused('github-rate-limited', `GitHub's rate limit stops this account until ${new Date(end).toISOString()}`);
   }
-  if (code === 401 || result.status === 4 || stderr.includes('gh auth login')) return new BountyRefused('github-not-signed-in', 'GitHub does not accept this sign-in: gh is not signed in or its token has expired; next: sign in with gh auth login, then rerun the same command');
-  if (code === 403) return new BountyRefused('github-permission-denied', 'GitHub says this account may not do this here; next: sign in with gh auth login to an account that can, or ask the owner, then rerun the same command');
-  if (code === 404) return new BountyRefused('github-repository-missing', 'GitHub says this does not exist, or this account cannot see it; next: check the remote with git remote -v and the account with gh auth status, then rerun the same command');
-  if (code >= 500 && code <= 599) return new BountyRefused('github-unavailable', 'GitHub answered with a server error; next: rerun the same command later');
+  if (code === 401 || result.status === 4 || stderr.includes('gh auth login')) return new BountyRefused('github-not-signed-in', 'GitHub does not accept this sign-in: gh is not signed in or its token has expired');
+  if (code === 403) return new BountyRefused('github-permission-denied', 'GitHub says this account may not do this here');
+  if (code === 404) return new BountyRefused('github-repository-missing', 'GitHub says this does not exist, or this account cannot see it');
+  if (code >= 500 && code <= 599) return new BountyRefused('github-unavailable', 'GitHub answered with a server error');
   if (code === 422) {
     // GitHub's own words for a refused request (the reason, the field), so a caller can tell "not there yet" from a refusal.
     const words = validationWords(response.body);
-    return new BountyRefused('github-rejected', `GitHub refused the request${words === '' ? '' : `: ${words}`}; next: read the reason, fix it, then rerun the same command`);
+    return new BountyRefused('github-rejected', `GitHub refused the request${words === '' ? '' : `: ${words}`}`);
   }
   if (NETWORK_MARKER.test(stderr)) return unreachable();
-  return new BountyRefused('github-command-failed', 'GitHub CLI could not complete the requested operation; next: check gh sign-in and access, then rerun the same command');
+  return new BountyRefused('github-command-failed', 'GitHub CLI could not complete the requested operation');
 }
 
 // A failure whose cause says more than the step that met it: a caller's own
@@ -225,12 +225,12 @@ const ghCallLimit = 60000;
 function launch(program: ReturnType<typeof resolveProgram>, root: string, args: readonly string[]) {
   if (program.kind === 'command-file') {
     for (const token of [program.path, ...args]) {
-      if (/["%!\r\n]/.test(token) || /\\$/.test(token)) throw new BountyRefused('github-cli-unsafe', 'this gh command file cannot carry these arguments safely; next: put the real gh executable on PATH');
+      if (/["%!\r\n]/.test(token) || /\\$/.test(token)) throw new BountyRefused('github-cli-unsafe', 'this gh command file cannot carry these arguments safely');
     }
     const line = `"${[program.path, ...args].map(token => `"${token}"`).join(' ')}"`;
     let interpreter: string;
     try { interpreter = resolveProgram('cmd.exe').path; }
-    catch { throw new BountyRefused('github-cli-missing', 'the command-file interpreter is missing; next: put the real gh executable on PATH'); }
+    catch { throw new BountyRefused('github-cli-missing', 'the command-file interpreter is missing'); }
     return spawnSync(interpreter, ['/d', '/s', '/c', line], { cwd: root, encoding: 'utf8', windowsHide: true, windowsVerbatimArguments: true, timeout: ghCallLimit, maxBuffer: 16 * 1024 * 1024 });
   }
   return spawnSync(program.path, [...args], { cwd: root, encoding: 'utf8', windowsHide: true, timeout: ghCallLimit, maxBuffer: 16 * 1024 * 1024 });
@@ -255,7 +255,7 @@ export function api(root: string, endpoint: string, payload?: object, method?: s
     // A delete is answered with no body.
     if (method === 'DELETE' && output.trim() === '') return null;
     try { return JSON.parse(output); }
-    catch { return invalid('github-response-invalid', 'GitHub returned unreadable data; next: check gh and rerun the same command'); }
+    catch { return invalid('github-response-invalid', 'GitHub returned unreadable data'); }
   } finally { rmSync(work, { recursive: true, force: true }); }
 }
 
@@ -264,7 +264,7 @@ export interface GitHubReadOptions { readonly readOnly?: boolean }
 export function readOnlyApi(root: string, endpoint: string): unknown {
   const body = splitResponse(gh(root, ['api', '--hostname', 'github.com', endpoint, '--include'])).body;
   try { return JSON.parse(body); }
-  catch { return invalid('github-response-invalid', 'GitHub returned unreadable data; nothing changed; next: check gh and rerun the same command'); }
+  catch { return invalid('github-response-invalid', 'GitHub returned unreadable data; nothing changed'); }
 }
 
 // BT116: a read made once per command (git.ts readOnce), until the command writes what it reads.
@@ -278,7 +278,7 @@ export function pages(root: string, endpoint: string, options: GitHubReadOptions
   for (let page = 1; ; page += 1) {
     const path = `${endpoint}${endpoint.includes('?') ? '&' : '?'}per_page=100&page=${page}`;
     const data = options.readOnly === true ? readOnlyApi(root, path) : api(root, path);
-    if (!Array.isArray(data)) return invalid('github-response-invalid', 'GitHub returned an unreadable list; next: check gh and rerun the same command');
+    if (!Array.isArray(data)) return invalid('github-response-invalid', 'GitHub returned an unreadable list');
     entries.push(...data);
     if (data.length < 100) return entries;
   }
@@ -291,7 +291,7 @@ const signedUser = (root: string): { readonly name: string; readonly id: unknown
   const held = accounts.get(root);
   if (held !== undefined) return held;
   const account = api(root, 'user');
-  if (!isObject(account)) return invalid('github-response-invalid', 'the signed-in account could not be read; next: run gh auth status, then rerun the same command');
+  if (!isObject(account)) return invalid('github-response-invalid', 'the signed-in account could not be read');
   const name = login(account['login']);
   const user = { name, id: account['id'] };
   accounts.set(root, user);
@@ -301,7 +301,7 @@ export const signedAccount = (root: string): string => signedUser(root).name;
 /** GitHub's number for the signed-in account, which stays when the login changes. */
 export function signedAccountId(root: string): number {
   const { id } = signedUser(root);
-  if (!Number.isSafeInteger(id) || (id as number) < 1) return invalid('github-response-invalid', 'the signed-in account could not be read; next: run gh auth status, then rerun the same command');
+  if (!Number.isSafeInteger(id) || (id as number) < 1) return invalid('github-response-invalid', 'the signed-in account could not be read');
   return id as number;
 }
 
@@ -317,21 +317,21 @@ export function publicRepository(root: string): string {
     // CLI presence/version refusals keep their own names — only the auth
     // call's failure means not-signed-in.
     if (error instanceof BountyRefused && (error.reason.startsWith('github-cli-') || error.reason === 'github-unreachable')) throw error;
-    return invalid('github-not-signed-in', `GitHub CLI gh ${GH_LEAST} or later, signed in, is required for GitHub bounties — gh is present but not signed in to GitHub (https://cli.github.com); next: sign in with gh auth login, then rerun the same command`);
+    return invalid('github-not-signed-in', `GitHub CLI gh ${GH_LEAST} or later, signed in, is required for GitHub bounties — gh is present but not signed in to GitHub (https://cli.github.com)`);
   }
   let info: unknown;
   try { info = api(root, `repos/${repository}`); }
   catch (error) {
     if (namesGitHubCause(error) || error instanceof BountyRefused && error.reason === 'github-repository-missing') throw error;
-    return invalid('github-visibility-unreadable', `${PUBLIC_ONLY}; next: check gh access to the repository, then rerun the same command`);
+    return invalid('github-visibility-unreadable', `${PUBLIC_ONLY}`);
   }
-  if (!isObject(info) || typeof info['full_name'] !== 'string' || info['full_name'].toLowerCase() !== repository.toLowerCase() || typeof info['private'] !== 'boolean' || info['visibility'] !== 'public' && info['visibility'] !== 'private' && info['visibility'] !== 'internal') return invalid('github-visibility-unreadable', `${PUBLIC_ONLY}; next: check gh access to the repository, then rerun the same command`);
-  if (info['private'] !== false || info['visibility'] !== 'public') return invalid('github-private-repository', `${PUBLIC_ONLY}; next: ask the owner — only a public repository can be posted`);
+  if (!isObject(info) || typeof info['full_name'] !== 'string' || info['full_name'].toLowerCase() !== repository.toLowerCase() || typeof info['private'] !== 'boolean' || info['visibility'] !== 'public' && info['visibility'] !== 'private' && info['visibility'] !== 'internal') return invalid('github-visibility-unreadable', `${PUBLIC_ONLY}`);
+  if (info['private'] !== false || info['visibility'] !== 'public') return invalid('github-private-repository', `${PUBLIC_ONLY}`);
   // Push access is checked before any branch push or issue (BT16 rule 9):
   // the bounty branch goes to this repository, so a sign-in that cannot push
   // is named now rather than halfway through the post.
   const permissions = isObject(info['permissions']) ? info['permissions'] : {};
-  if (permissions['push'] !== true) return invalid('github-push-denied', `your GitHub sign-in cannot push to ${repository}, and the bounty branch goes there; nothing was posted; next: sign in with gh auth login to an account that can push to ${repository}, then rerun the same command`);
+  if (permissions['push'] !== true) return invalid('github-push-denied', `your GitHub sign-in cannot push to ${repository}, and the bounty branch goes there; nothing was posted`);
   return info['full_name'];
 }
 
@@ -339,7 +339,7 @@ export function remoteGit(root: string, repository: string, args: readonly strin
   const result = gitOutcome(root, [...args.slice(0, 1), `https://github.com/${repository}.git`, ...args.slice(1)]);
   if (result.status !== 0 || result.error !== undefined) {
     refuseIfUnreachable(result.stderr);
-    return invalid('github-git-failed', 'Git could not complete the GitHub operation; next: check signed-in Git and rerun the same command');
+    return invalid('github-git-failed', 'Git could not complete the GitHub operation');
   }
 }
 
@@ -353,17 +353,17 @@ export function pushOrRefuse(root: string, repository: string, refspec: string):
   const lines = result.stderr.split('\n').map(line => line.trimEnd().split('\r').at(-1)!);
   const rejected = lines.filter(line => /^\s*!\s*\[(?:remote )?rejected\]/.test(line));
   if (rejected.length === 0) refuseIfUnreachable(result.stderr);
-  if (rejected.length === 0) return invalid('github-git-failed', 'Git could not complete the GitHub operation; next: check signed-in Git and rerun the same command');
+  if (rejected.length === 0) return invalid('github-git-failed', 'Git could not complete the GitHub operation');
   const said = lines.filter(line => line.startsWith('remote:'));
   const shown = (said.length > 0 ? said : rejected).slice(0, REMOTE_LINES_MAX).map(line => escapeControls(redact(line)));
-  return invalid('github-push-refused', `the push to ${repository} was refused:\n${shown.join('\n')}\nnothing after the push was done; next: fix what GitHub names, then run the same command again`);
+  return invalid('github-push-refused', `the push to ${repository} was refused:\n${shown.join('\n')}\nnothing after the push was done`);
 }
 
 export function issueNumber(value: unknown, repository: string) {
-  if (!isObject(value)) return invalid('github-response-invalid', 'GitHub returned an unreadable issue; next: check gh and rerun the same command');
+  if (!isObject(value)) return invalid('github-response-invalid', 'GitHub returned an unreadable issue');
   const n = number(value['number']);
   const url = `https://github.com/${repository}/issues/${n}`;
-  if (value['html_url'] !== url) return invalid('github-response-invalid', 'GitHub returned an issue outside the project repository; next: check the repository on GitHub, then rerun the same command');
+  if (value['html_url'] !== url) return invalid('github-response-invalid', 'GitHub returned an issue outside the project repository');
   return { number: n, url };
 }
 
@@ -390,7 +390,7 @@ export const remoteUrl = (repository: string): string => `https://github.com/${r
 export function remoteBranchSha(root: string, repository: string, branch: string): string | null {
   const remote = gitOutcome(root, ['ls-remote', remoteUrl(repository), `refs/heads/${branch}`]);
   if (remote.status !== 0 || remote.error !== undefined) refuseIfUnreachable(remote.stderr);
-  if (remote.status !== 0 || remote.error !== undefined) return invalid('github-git-failed', 'Git could not read the bounty branch; next: check signed-in Git and rerun the same command');
+  if (remote.status !== 0 || remote.error !== undefined) return invalid('github-git-failed', 'Git could not read the bounty branch');
   const sha = remote.stdout.trim().split(/\s+/)[0] ?? '';
   return /^[a-f\d]{40}$/.test(sha) ? sha : null;
 }

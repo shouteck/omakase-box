@@ -83,7 +83,7 @@ describe('BT107 — accept on a posted bounty names the pull request and commit'
     expect(standingAccept(second, loadRecord(second, id))).toMatchObject({ n: 1, commit: sha });
   }), 60000);
 
-  it('look ends with the line that says what merging means: accept, with the reward then owed; the accepted one is named once accepted; another is told which is accepted', () => fixture(g => {
+  it('look ends with the line that says what merging means: accept, with the reward then earned; the accepted one is named once accepted; another is told which is accepted', () => fixture(g => {
     const { repo, id } = g;
     /* BT110: config removed; the reward is named by the bounty (create --reward) */
     const first = g.pr('solver');
@@ -91,16 +91,15 @@ describe('BT107 — accept on a posted bounty names the pull request and commit'
     const nothing = box(repo, ['look', id, '1']);
     expect(nothing.status).toBe(0);
     const lastNothing = nothing.stdout.trimEnd().split('\n').at(-1);
-    expect(lastNothing).toBe(`next: omakase-box accept ${id} 1 ${short} (you then owe @solver $5)`);
+    expect(lastNothing).toBe(`If you accept #1 at ${short}, @solver earns $5.`);
     acceptBounty(repo, id, 1, first);
     const accepted = box(repo, ['look', id, '1']);
-    expect(accepted.stdout.trimEnd().split('\n').at(-1)).toBe(`next: omakase-box close ${id}`);
-    expect(accepted.stdout.trimEnd().split('\n').at(-2)).toBe('#1 is accepted');
+    expect(accepted.stdout.trimEnd().split('\n').at(-1)).toBe('#1 is accepted');
     g.pr('other');
     const other = box(repo, ['look', id, '2']);
-    expect(other.stdout.trimEnd().split('\n').slice(-2)).toEqual(['#1 is accepted', `next: omakase-box close ${id}`]);
+    expect(other.stdout.trimEnd().split('\n').at(-1)).toBe('#1 is accepted');
     closeBounty(repo, id);
-    expect(box(repo, ['look', id, '1']).stdout.trimEnd().split('\n').at(-1)).toBe('next: #1 is accepted');
+    expect(box(repo, ['look', id, '1']).stdout.trimEnd().split('\n').at(-1)).toBe('#1 is accepted');
   }, undefined, undefined, 5), 120000);
 
   it('accept 2 names pull request 2 after pull request 1 moved: the old commit of 1 is refused, pull request 2 is merged and its accept names it', () => fixture(g => {
@@ -134,9 +133,9 @@ describe('BT107 — accept on a posted bounty names the pull request and commit'
     const shown = box(repo, ['look', id, '1']);
     expect(shown.status).toBe(0);
     expect(shown.stdout).toContain('fixed');
-    expect(shown.stdout.trimEnd().split('\n').at(-1)).toBe(`next: omakase-box accept ${id} 1 ${short}`);
+    expect(shown.stdout.trimEnd().split('\n').at(-1)).toBe(`#1 is at ${short}.`);
     const document = box(repo, ['look', id, '1', '--json']);
     expect(document.status).toBe(0);
-    expect(document.stdout).not.toContain('next: omakase-box accept');
+    expect(document.stdout).not.toContain('omakase-box accept');
   }), 120000);
 });

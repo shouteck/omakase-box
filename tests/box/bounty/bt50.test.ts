@@ -16,27 +16,26 @@ const RESET = NOW / 1000 + 600;
 const RESET_TIME = '2026-10-31T00:10:00.000Z';
 
 describe('BT50 the classifier', () => {
-  const cases: readonly { name: string; result: Parameters<typeof classifyGitHubFailure>[0]; reason: string; next: string; has?: string }[] = [
-    { name: 'spawn failure', result: { error: new Error(planted), status: null }, reason: 'github-unreachable', next: 'check the connection' },
-    { name: 'network on stderr', result: { status: 1, stderr: `dial tcp ${planted}: i/o timeout` }, reason: 'github-unreachable', next: 'check the connection' },
-    { name: '401 from the status line', result: { status: 1, stdout: headers('HTTP/2.0 401 Unauthorized'), stderr: planted }, reason: 'github-not-signed-in', next: 'gh auth login' },
-    { name: '401 from a stderr marker', result: { status: 1, stderr: `gh: Bad credentials (HTTP 401) ${planted}` }, reason: 'github-not-signed-in', next: 'gh auth login' },
-    { name: 'gh exit 4, auth required', result: { status: 4, stderr: planted }, reason: 'github-not-signed-in', next: 'gh auth login' },
-    { name: '403 rate limit with reset', result: { status: 1, stdout: headers('HTTP/2.0 403 Forbidden', 'X-Ratelimit-Remaining: 0', `X-Ratelimit-Reset: ${RESET}`), stderr: planted }, reason: 'github-rate-limited', next: 'wait until then', has: RESET_TIME },
-    { name: '429 with Retry-After', result: { status: 1, stdout: headers('HTTP/2.0 429 Too Many Requests', 'Retry-After: 600'), stderr: planted }, reason: 'github-rate-limited', next: 'wait until then', has: RESET_TIME },
-    { name: 'secondary limit, marker only', result: { status: 1, stderr: `You have exceeded a secondary rate limit ${planted}` }, reason: 'github-rate-limited', next: 'wait a few minutes' },
-    { name: '403 without a limit', result: { status: 1, stdout: headers('HTTP/2.0 403 Forbidden', 'X-Ratelimit-Remaining: 12'), stderr: planted }, reason: 'github-permission-denied', next: 'an account that can' },
-    { name: '404', result: { status: 1, stdout: headers('HTTP/2.0 404 Not Found'), stderr: planted }, reason: 'github-repository-missing', next: 'git remote -v' },
-    { name: '500', result: { status: 1, stdout: headers('HTTP/2.0 500 Internal Server Error'), stderr: planted }, reason: 'github-unavailable', next: 'later' },
-    { name: '503 from a stderr marker', result: { status: 1, stderr: `HTTP 503 ${planted}` }, reason: 'github-unavailable', next: 'later' },
-    { name: 'no marker at all', result: { status: 1, stderr: planted }, reason: 'github-command-failed', next: 'check gh sign-in and access' }
+  const cases: readonly { name: string; result: Parameters<typeof classifyGitHubFailure>[0]; reason: string; has?: string }[] = [
+    { name: 'spawn failure', result: { error: new Error(planted), status: null }, reason: 'github-unreachable' },
+    { name: 'network on stderr', result: { status: 1, stderr: `dial tcp ${planted}: i/o timeout` }, reason: 'github-unreachable' },
+    { name: '401 from the status line', result: { status: 1, stdout: headers('HTTP/2.0 401 Unauthorized'), stderr: planted }, reason: 'github-not-signed-in' },
+    { name: '401 from a stderr marker', result: { status: 1, stderr: `gh: Bad credentials (HTTP 401) ${planted}` }, reason: 'github-not-signed-in' },
+    { name: 'gh exit 4, auth required', result: { status: 4, stderr: planted }, reason: 'github-not-signed-in' },
+    { name: '403 rate limit with reset', result: { status: 1, stdout: headers('HTTP/2.0 403 Forbidden', 'X-Ratelimit-Remaining: 0', `X-Ratelimit-Reset: ${RESET}`), stderr: planted }, reason: 'github-rate-limited', has: RESET_TIME },
+    { name: '429 with Retry-After', result: { status: 1, stdout: headers('HTTP/2.0 429 Too Many Requests', 'Retry-After: 600'), stderr: planted }, reason: 'github-rate-limited', has: RESET_TIME },
+    { name: 'secondary limit, marker only', result: { status: 1, stderr: `You have exceeded a secondary rate limit ${planted}` }, reason: 'github-rate-limited' },
+    { name: '403 without a limit', result: { status: 1, stdout: headers('HTTP/2.0 403 Forbidden', 'X-Ratelimit-Remaining: 12'), stderr: planted }, reason: 'github-permission-denied' },
+    { name: '404', result: { status: 1, stdout: headers('HTTP/2.0 404 Not Found'), stderr: planted }, reason: 'github-repository-missing' },
+    { name: '500', result: { status: 1, stdout: headers('HTTP/2.0 500 Internal Server Error'), stderr: planted }, reason: 'github-unavailable' },
+    { name: '503 from a stderr marker', result: { status: 1, stderr: `HTTP 503 ${planted}` }, reason: 'github-unavailable' },
+    { name: 'no marker at all', result: { status: 1, stderr: planted }, reason: 'github-command-failed' }
   ];
   for (const entry of cases) {
     it(`${entry.name} -> ${entry.reason}`, () => {
       const refusal = classifyGitHubFailure(entry.result, () => null, NOW);
       expect(refusal.reason).toBe(entry.reason);
-      expect(refusal.message).toMatch(/next: /);
-      expect(refusal.message.slice(refusal.message.indexOf('next: '))).toContain(entry.next);
+      expect(refusal.message).not.toMatch(/next: /);
       if (entry.has !== undefined) expect(refusal.message).toContain(entry.has);
       expect(refusal.message).not.toContain(leakCanary);
       expect(refusal.message).not.toContain('somebody');
@@ -133,7 +132,8 @@ describe('BT50 through a stand-in gh', () => {
     expect(refusal.reason).toBe('github-post-incomplete');
     expect(refusal.message).toContain('github-rate-limited');
     expect(refusal.message).toContain(RESET_TIME);
-    expect(refusal.message).toContain(`next: run the same omakase-box post again, or omakase-box close ${id}`);
+    expect(refusal.message).not.toContain('next: ');
+    expect(refusal.message).toContain(`post-incomplete: branch-pushed; issue`);
     expect(refusal.message).not.toContain(leakCanary);
     expect(JSON.stringify(loadRecord(repo, id))).not.toContain(leakCanary);
     expect(state().issues).toEqual([]);

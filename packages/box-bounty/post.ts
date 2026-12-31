@@ -37,7 +37,7 @@ export function resolveRepoRoot(repoPath: string, command?: string): string {
   const topmost = top.stdout.trimEnd().split('\n')[0] ?? '';
   if (top.status !== 0 || topmost === '') {
     const verb = command !== undefined ? `omakase-box ${command}` : 'omakase-box';
-    throw new BountyRefused('not-a-repository', `${repo} is not inside a Git checkout — ${verb} needs a repository to work in; next: run ${verb} inside a Git checkout`);
+    throw new BountyRefused('not-a-repository', `${repo} is not inside a Git checkout — ${verb} needs a repository to work in`);
   }
   return canonicalFolder(topmost);
 }
@@ -79,13 +79,13 @@ const sameTask = (text: string): string => text.replace(/\r\n/g, '\n').trim();
 
 // The task file's name as the record keeps it: repository-relative inside the repository, its base name outside.
 export function readTaskFile(root: string, path: string): { file: string; text: string } {
-  const empty = (what: string): never => { throw new BountyRefused('missing-task', `${what}; a bounty needs real task content; next: give the task content on standard input or with --task <file>`); };
+  const empty = (what: string): never => { throw new BountyRefused('missing-task', `${what}; a bounty needs real task content`); };
   if (path === '-') {
     const text = readFileSync(0, 'utf8');
     return text.trim() === '' ? empty('standard input is empty') : { file: 'standard input', text };
   }
   const absolute = resolve(path);
-  if (!statSync(absolute, { throwIfNoEntry: false })?.isFile()) throw new BountyRefused('missing-task', `file ${showPath(path)} does not exist; next: pass a readable file`);
+  if (!statSync(absolute, { throwIfNoEntry: false })?.isFile()) throw new BountyRefused('missing-task', `file ${showPath(path)} does not exist`);
   const real = canonicalFolder(absolute); // BT64: the same spelling as the root, or a file inside reads as outside
   const offset = relative(root, real).split('\\').join('/');
   const inside = !(offset === '' || offset.startsWith('../') || offset === '..' || isAbsolute(offset));
@@ -98,7 +98,7 @@ export function readTaskFile(root: string, path: string): { file: string; text: 
 // named instead of a failed create.
 const characters = (text: string): number => [...text].length;
 function assertBodyFits(count: number, task: number): void {
-  if (count > ISSUE_BODY_MAX) invalid('issue-too-large', `the issue body would be at least ${count} characters (the task text is ${task}) and GitHub takes at most ${ISSUE_BODY_MAX}; nothing was posted; next: split the task or shorten it`);
+  if (count > ISSUE_BODY_MAX) invalid('issue-too-large', `the issue body would be at least ${count} characters (the task text is ${task}) and GitHub takes at most ${ISSUE_BODY_MAX}; nothing was posted`);
 }
 
 function readRequest(options: PostOptions): Request {
@@ -119,7 +119,7 @@ function unfinishedPost(request: Request): BountyRecord | undefined {
     && record.content !== undefined && sameTask(record.content.task.text) === sameTask(request.task.text)).at(-1);
   const amount = held === undefined ? request.reward : rewardOf(held) ?? 0;
   if (held !== undefined && amount !== request.reward) {
-    invalid('post-unfinished', `This task has an unfinished post for $${amount}; nothing was posted; next: omakase-box post --task <file> --reward ${amount}, or omakase-box close ${held.id}`);
+    invalid('post-unfinished', `This task has an unfinished post for $${amount} (${held.id}); nothing was posted`);
   }
   return held;
 }
@@ -162,12 +162,11 @@ function refuseOtherReward(request: Request, found: OpenBounty, standing: number
   let waiting = 0;
   try { waiting = readWaitingPullRequests(root, { repository, branch: `box-bounty/${found.id}`, account: request.account }).length; } catch { /* left out */ }
   const also = waiting === 0 ? '' : ` with ${waiting} ${waiting === 1 ? 'solution' : 'solutions'} waiting`;
-  throw new BountyRefused('already-open', `${found.id} is already open for $${standing}${also}; nothing was posted; next: to change the reward, run omakase-box close ${found.id}, then post again`);
+  throw new BountyRefused('already-open', `${found.id} is already open for $${standing}${also}; nothing was posted; the reward of an open bounty cannot change`);
 }
 
 export const alreadyOpenLines = (found: OpenBounty): string[] => [
-  `${found.id} — already open${found.reward === null ? '' : ` for $${found.reward}`} — ${found.issue.url}`,
-  `next: omakase-box status ${found.id}`
+  `${found.id} — already open${found.reward === null ? '' : ` for $${found.reward}`} — ${found.issue.url}`
 ];
 
 // The record a new post starts from: its title and body are rendered from it (listing), and the publication is frozen.
@@ -191,7 +190,7 @@ function newPost(request: Request, id: string): BountyRecord {
   return record;
 }
 
-const ask = (request: Request, again: string): void => refuseUnlessAllowed(() => signedAccountId(request.root), request.reward, again);
+const ask = (request: Request): void => refuseUnlessAllowed(() => signedAccountId(request.root), request.reward);
 
 const newId = (): string => `bt-${randomBytes(6).toString('hex')}`;
 
@@ -241,19 +240,19 @@ export function postBounty(options: PostOptions): PostResult {
     const held = unfinishedPost(request);
     if (held !== undefined) {
       // With the issue there, the post is only finished; without it, the website is asked again.
-      if (held.github.issue === null && recoverIssue(root, held.github) === null) ask(request, `run the same omakase-box post again, or omakase-box close ${held.id}`);
+      if (held.github.issue === null && recoverIssue(root, held.github) === null) ask(request);
       return { outcome: 'finished', record: publish(root, held.id), notIncluded: left };
     }
     const found = openBounty(request);
     // With no usable answer from the website, what is accepted is not worked out here.
     if (found !== undefined && !websiteDown(found.id) && hasAccepted(request, found)) {
-      throw new BountyRefused('already-open', `${found.id} has an accepted solution and is not closed yet; nothing was posted; next: omakase-box close ${found.id}, then post again`);
+      throw new BountyRefused('already-open', `${found.id} has an accepted solution and is not closed yet; nothing was posted`);
     }
     if (found !== undefined && found.reward !== null && found.reward !== request.reward) refuseOtherReward(request, found, found.reward);
     if (found !== undefined) return { outcome: 'already-open', repository: request.repository, found };
     const record = newPost(request, newId());
     // Nothing is written, here or on GitHub, before the website says yes.
-    ask(request, 'run the same command again');
+    ask(request);
     git(root, ['update-ref', publicationRef(record.id), record.github.commit]);
     saveRecord(root, record);
     return { outcome: 'posted', record: publish(root, record.id), notIncluded: left };

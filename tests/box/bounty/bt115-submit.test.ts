@@ -75,7 +75,7 @@ describe('submit (BT115)', { timeout: 120000 }, () => {
     expect(pulls[0]).toMatchObject({ draft: false, title: 'Solution: Fix the parser', base: { ref: `box-bounty/${id}` }, headRef: `box-solve/${id}` });
     expect(pulls[0]!.body).toBe(bodyOf(board, id, 'solver1'));
     expect(result).toMatchObject({ outcome: 'submitted', pullRequest: pulls[0]!.number, url: `https://github.com/owner/project/pull/${pulls[0]!.number}`, target: 'solver1/project' });
-    expect(result.text).toBe(`Submitted: #${pulls[0]!.number} https://github.com/owner/project/pull/${pulls[0]!.number}\nnext: omakase-box status ${id}`);
+    expect(result.text).toBe(`Submitted: #${pulls[0]!.number} https://github.com/owner/project/pull/${pulls[0]!.number}`);
   }));
 
   it('with push access: no fork; the branch goes to the repository; one ready pull request', () => postedFixture(({ bare, id, state, update }) => {
@@ -141,7 +141,7 @@ describe('submit (BT115)', { timeout: 120000 }, () => {
     const first = submitTakenResult(id);
     work(workspace, 'fixed again\n', 'Fix it again');
     const second = submitTakenResult(id);
-    expect(second.text.startsWith(`Updated: #${first.pullRequest} https://github.com/owner/project/pull/${first.pullRequest}\n`)).toBe(true);
+    expect(second.text).toBe(`Updated: #${first.pullRequest} https://github.com/owner/project/pull/${first.pullRequest}`);
     expect(attemptsOf(state, id)).toHaveLength(1);
     expect(git(bare, ['rev-parse', `refs/heads/box-solve/${id}-solver`])).toBe(git(workspace, ['rev-parse', 'HEAD']));
   }));
@@ -167,7 +167,7 @@ describe('submit (BT115)', { timeout: 120000 }, () => {
     const first = submitTakenResult(id);
     const again = submitTakenResult(id);
     expect(again.text.startsWith(`Already submitted: #${first.pullRequest} `)).toBe(true);
-    expect(again.text.split('\n').at(-1)).toBe(`next: omakase-box status ${id}`);
+    expect(again.text).toBe(`Already submitted: #${first.pullRequest} https://github.com/owner/project/pull/${first.pullRequest}`);
   }));
 
   it('a pull request already merged or closed: a new commit is refused by name before anything is pushed', () => postedFixture(({ bare, id, update, state }) => {
@@ -178,7 +178,7 @@ describe('submit (BT115)', { timeout: 120000 }, () => {
     update({ prs: state().prs.map(pr => pr.number === first.pullRequest ? { ...pr, state: 'closed', merged: true, merged_at: '2026-12-26T00:00:00Z' } as typeof pr : pr) });
     const before = git(bare, ['rev-parse', `refs/heads/box-solve/${id}-solver`]);
     work(workspace, 'after the merge\n', 'After the merge');
-    expect(() => submitTakenResult(id)).toThrow(`pull request #${first.pullRequest} from box-solve/${id}-solver is merged on GitHub, so nothing was pushed or opened; nothing changed; next: omakase-box status ${id}`);
+    expect(() => submitTakenResult(id)).toThrow(`pull request #${first.pullRequest} from box-solve/${id}-solver is merged on GitHub, so nothing was pushed or opened; nothing changed`);
     expect(git(bare, ['rev-parse', `refs/heads/box-solve/${id}-solver`])).toBe(before);
   }));
 
@@ -276,13 +276,13 @@ describe('submit (BT115)', { timeout: 120000 }, () => {
     expect(git(bare, ['for-each-ref', '--format=%(refname)', 'refs/heads/box-solve/'])).toBe('');
   }));
 
-  it('no commit that changes a file: nothing-to-submit; uncommitted changes: refused, and the commit or discard is named', () => postedFixture(({ bare, id, state, update }) => {
+  it('no commit that changes a file: nothing-to-submit; uncommitted changes: refused, and uncommitted changes are refused', () => postedFixture(({ bare, id, state, update }) => {
     update({ account: 'solver' });
     const workspace = takeIt(bare, id);
     expect(() => submitTakenResult(id)).toThrow(expect.objectContaining({ reason: 'nothing-to-submit' }));
     work(workspace);
     writeFileSync(join(workspace, 'app.txt'), 'not committed\n');
-    expect(() => submitTakenResult(id)).toThrow(expect.objectContaining({ reason: 'uncommitted-changes', message: expect.stringContaining('commit or discard them first') }));
+    expect(() => submitTakenResult(id)).toThrow(expect.objectContaining({ reason: 'uncommitted-changes', message: expect.stringContaining('has uncommitted changes') }));
     expect(attemptsOf(state, id)).toHaveLength(0);
     expect(git(bare, ['for-each-ref', '--format=%(refname)', 'refs/heads/box-solve/'])).toBe('');
   }));
@@ -307,7 +307,7 @@ describe('submit (BT115)', { timeout: 120000 }, () => {
     update({ account: 'solver' });
     const workspace = takeIt(bare, id);
     const before = state().calls.length;
-    expect(attemptStatus(id)).toBe(`${id} in progress in ${workspace}; next: omakase-box submit ${id}`);
+    expect(attemptStatus(id)).toBe(`${id} in progress in ${workspace}`);
     // BT117: the issue is read on GitHub (a read), and no request writes anything.
     const made = state().calls.slice(before).map(call => call.join(' '));
     expect(made.filter(call => /--method|-X|POST|PATCH|PUT|DELETE/.test(call))).toEqual([]);

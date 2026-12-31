@@ -24,7 +24,7 @@ const acceptAndClose = (world: GithubFixture, commit: string) => {
   mergeAndAccept(world.repo, world.id, 1, { commit });
   return closeBounty(world.repo, world.id);
 };
-const kept = (id: string, reason: string) => `Branch kept: box-bounty/${id} (${reason}); next: omakase-box close ${id}`;
+const kept = (id: string, reason: string) => `Branch kept: box-bounty/${id} (${reason})`;
 // The remote refuses every new tip and still takes a deletion: a retry that
 // completes under this hook proves it pushed nothing.
 // Executable, or Git on Linux ignores the hook and the push lands (BT51-ci).

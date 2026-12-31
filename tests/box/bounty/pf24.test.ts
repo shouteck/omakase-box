@@ -77,7 +77,7 @@ describe('discover', () => {
     expect((fields.see(discoverDocument(result)) as any).bounties[0]).toMatchObject({ paysOnMerge: null, language: null, owner: null, solutionsOpen: null, ageDays: null, branch: null, page: null });
   });
 
-  it('prints three open bounties in the layout: the count, each bounty, one next command', () => {
+  it('prints three open bounties in the layout: the count and each bounty', () => {
     useBoard();
     routes({ [FIRST]: page([
       entry(1, { age_days: 0, solutions: { open: 2, total: 2 } }),
@@ -100,9 +100,7 @@ describe('discover', () => {
       `bt-${hex(3)}  $45  paid automatically`,
       '  "Fix thing 3"',
       '  example-org/ledger · TypeScript · posted 3 days ago · 1 solution',
-      `  ${board}/b/bt-${hex(3)}/`,
-      '',
-      'next: omakase-box look <id>'
+      `  ${board}/b/bt-${hex(3)}/`
     ].join('\n'));
   });
 
@@ -111,7 +109,7 @@ describe('discover', () => {
     routes({ [FIRST]: page([entry(4)]) });
     const one = renderDiscover(discover());
     expect(one[0]).toBe('1 open bounty. Its title is written by the poster.');
-    expect(one.at(-1)).toBe('next: omakase-box look <id>');
+    expect(one.at(-1)).not.toMatch(/^next:/);
     routes({ [FIRST]: page([]) });
     expect(renderDiscover(discover())).toEqual(['No open bounties.']);
   });
@@ -133,11 +131,11 @@ describe('discover', () => {
     const controlledLines = renderDiscover(discover());
     expect(controlledLines.some(line => /[\u0000-\u0008\u000b-\u001f\u007f]/.test(line))).toBe(false);
     expect(controlledLines.filter(line => line.startsWith('  "'))).toHaveLength(1);
-    expect(lines.slice(-2)).toEqual(['2 entries could not be read.', 'next: omakase-box look <id>']);
+    expect(lines.at(-1)).toBe('2 entries could not be read.');
     const document = fields.see(discoverDocument(result)) as any;
-    expect(document.schema).toBe('box-bounty/discover@4');
+    expect(document.schema).toBe('box-bounty/discover@5');
     expect(document.foreignFields).toEqual(expect.arrayContaining([{ field: 'bounties[].title', source: 'other account' }]));
-    expect(Object.keys(document).sort()).toEqual(['board', 'bounties', 'foreignFields', 'next', 'schema', 'unreadable']);
+    expect(Object.keys(document).sort()).toEqual(['board', 'bounties', 'foreignFields', 'schema', 'unreadable']);
   });
 
   it('a bounty that comes on two pages is shown once, by id', () => {

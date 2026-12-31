@@ -42,7 +42,6 @@ describe('BT49 an issue over GitHub\'s size is refused before anything goes out'
     expect(error.reason).toBe('issue-too-large');
     expect(error.message).toContain(`the task text is ${ISSUE_BODY_MAX + 1}`);
     expect(error.message).toContain(`at most ${ISSUE_BODY_MAX}`);
-    expect(error.message).toContain('next: split the task or shorten it');
     unchanged(repo, bare, state().issues.length);
   }));
 
@@ -89,9 +88,9 @@ describe('BT49 a change too large to show says so', () => {
     expect(run.stdout).toContain('huge.txt');
     expect(run.stdout).not.toContain('solver line of exactly');
     expect(run.stdout).not.toContain('marker-in-small');
-    expect(run.stdout).toContain('your own git');
-    expect(run.stdout).toContain(`omakase-box accept ${id} 2`);
-    // The next step names commits that exist: following it works.
+    expect(run.stdout).toContain('the full change: git diff');
+    expect(run.stdout).not.toContain('omakase-box accept');
+    // The full-change command names commits that exist: running it works.
     const own = /git diff (--no-ext-diff --no-textconv --stat [a-f\d]{40} [a-f\d]{40})/.exec(run.stdout)!;
     expect(git(repo, ['diff', ...own[1]!.split(' ')])).toContain('huge.txt');
     // Over the cap, the no-switch form must not promise --full.

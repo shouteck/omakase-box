@@ -167,11 +167,11 @@ describe('GitHub bounty destination, entirely offline', () => {
   it('a solution with no file names is listed without a colon, merged or not', () => postedFixture(({ repo, id, state, update }) => {
     const open = { ...state().prs[0]!, user: { login: 'solver' } };
     const commit = headOfPull({ state }, 1);
-    const offer = `omakase-box look ${id} 1 or omakase-box accept ${id} 1 ${commit}`;
+    const commitPart = `; commit ${commit}`;
     update({ prs: [{ ...open, files: [] }] });
-    expect(listGitHubAnswers(repo, id).split('\n')[1]).toBe(`  #1 by solver; ${offer}`);
+    expect(listGitHubAnswers(repo, id).split('\n')[1]).toBe(`  #1 by solver${commitPart}`);
     update({ prs: [{ ...open, files: [], state: 'closed', merged: true, merged_at: '2026-12-25T10:00:00Z' }] });
-    expect(listGitHubAnswers(repo, id).split('\n')[1]).toBe(`  #1 by solver, merged; ${offer}`);
+    expect(listGitHubAnswers(repo, id).split('\n')[1]).toBe(`  #1 by solver, merged${commitPart}`);
   }));
 
   it('lists facts, collects the answer, applies, closes and removes the branch', () => postedFixture(({ repo, bare, id, state }) => {
@@ -242,13 +242,12 @@ describe('GitHub bounty destination, entirely offline', () => {
     const refreshed = renderStatus(repo);
     expect(refreshed).toContain('#1 by owner: "app.txt"');
     expect(renderStatus(repo, { full: true })).toContain('issue open');
-    // BT17: the per-request collect commands are said once — the bounty's one
-    // `next:` names the command shape and the listing names the request.
-    expect(refreshed).toContain(`omakase-box look ${id} <number>`);
+    // BT17: the listing names each request and its commit; no line names a command.
+    expect(refreshed).not.toMatch(/omakase-box (look|accept) /);
     update({ fail: '/issues' });
     const stale = renderStatus(repo);
     // A failed read names its reason (BT14); nothing read earlier is kept to show in its place.
-    expect(stale).toContain('GitHub was not read (github-command-failed); next: omakase-box status asks again');
+    expect(stale).toContain('GitHub was not read (github-command-failed)');
     expect(stale).not.toContain('#1 by owner');
   }));
 

@@ -1,7 +1,7 @@
 // How to use the tool: the installed skill (wording.ts) and the website's /llms.txt and how_to_use share these words.
 // Imports nothing: the Worker reads it too.
 /** What `close` does, in the one sentence the how-to, the help screen and `close --help` share. */
-export const CLOSE_WORDS = 'close the issue and remove the bounty branch; if you accepted nothing, nothing is owed';
+export const CLOSE_WORDS = 'close the issue and remove the bounty branch; if you accepted nothing, no reward is paid';
 export const HOW_TO = [
   "## Install",
   "",
@@ -28,13 +28,12 @@ export const HOW_TO = [
   "omakase-box close <id>",
   "```",
   "",
-  "- TASK.md is Markdown. Its first line becomes the title: up to the end of its first sentence, at most 80 characters. The whole file, first line included, is the task.",
+  "- Write TASK.md in Markdown: a short title on the first line (at most 80 characters), then the task.",
   "- The solver sees only TASK.md and the code. Write everything they need in TASK.md.",
   "- The task can also be changed on GitHub: edit the issue above the line that says so.",
   "- `post` makes TASK.md and every commit on your current branch public, even commits you have not pushed yet. Uncommitted changes are not included.",
-  "- If you are an admin of the project, `post` adds a webhook that tells Omakase Box about pull requests; `close` removes it with the last open bounty.",
   "- The highest reward you can post is the owner's maximum per bounty: $1 until they raise it at https://omakasebox.dev/me/.",
-  "- Only accepting makes the owner owe the reward, and it is final. Merging does not accept.",
+  "- Accepting is final: the solver has then earned the reward. Merging does not accept.",
   "- Nothing notifies you of new solutions. `omakase-box status` shows them.",
   "",
   "## Solve a bounty",

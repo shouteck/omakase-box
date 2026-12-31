@@ -16,11 +16,11 @@ import { solverPayee } from './untrusted.js';
 
 type BountyView = NonNullable<ReturnType<typeof readBountyView>>;
 
-const unreadable = (): never => invalid('github-response-invalid', 'GitHub returned an unreadable pull request; nothing changed; next: check gh auth status, then run the same command again');
+const unreadable = (): never => invalid('github-response-invalid', 'GitHub returned an unreadable pull request; nothing changed');
 
 function takenOrRefuse(id: string): Taken {
   const taken = loadTaken(id);
-  if (taken === null) throw new BountyRefused('not-taken', `${id} is not a bounty you took; nothing changed; next: omakase-box take ${id}, or omakase-box status inside the checkout that posted it`);
+  if (taken === null) throw new BountyRefused('not-taken', `${id} is not a bounty you took; nothing changed`);
   return taken;
 }
 
@@ -64,7 +64,7 @@ function countingBase(taken: Taken): string {
 function committedWork(taken: Taken): { readonly commits: number; readonly files: number } {
   const workspace = taken.workspace;
   const listing = gitOutcome(workspace, ['log', '--format=COMMIT %H', '--name-only', `${countingBase(taken)}..HEAD`]);
-  if (listing.status !== 0 || listing.error !== undefined) throw new BountyRefused('github-git-failed', `Git could not read the commits in ${workspace}; nothing changed; next: check that folder with git status, then omakase-box submit ${taken.id} again`);
+  if (listing.status !== 0 || listing.error !== undefined) throw new BountyRefused('github-git-failed', `Git could not read the commits in ${workspace}; nothing changed`);
   const blocks = listing.stdout.split('COMMIT ').slice(1).map(block => block.split('\n').slice(1).filter(line => line.trim() !== ''));
   const changing = blocks.filter(files => files.length > 0);
   return { commits: changing.length, files: new Set(changing.flat()).size };
@@ -73,7 +73,7 @@ function committedWork(taken: Taken): { readonly commits: number; readonly files
 /** Git's own check, before anything is sent: the folder is clean. Untracked files count: commit or remove them. */
 function uncommittedChanges(workspace: string): boolean {
   const status = gitOutcome(workspace, ['status', '--porcelain']);
-  if (status.status !== 0 || status.error !== undefined) throw new BountyRefused('github-git-failed', `Git could not read the status of ${workspace}; nothing changed; next: check that folder with git status, then omakase-box submit again`);
+  if (status.status !== 0 || status.error !== undefined) throw new BountyRefused('github-git-failed', `Git could not read the status of ${workspace}; nothing changed`);
   return status.stdout.trim() !== '';
 }
 
@@ -85,7 +85,7 @@ function existingFork(root: string, repository: string, login: string): string |
   if (found === null) return null;
   const parent = isObject(found) && isObject(found['parent']) ? found['parent']['full_name'] : undefined;
   if (!isObject(found) || found['fork'] !== true || typeof parent !== 'string' || parent.toLowerCase() !== repository.toLowerCase()) {
-    throw new BountyRefused('fork-name-taken', `${login}/${name} exists on GitHub and is not a fork of ${repository}; nothing was sent; next: rename or remove that repository on GitHub, then submit again`);
+    throw new BountyRefused('fork-name-taken', `${login}/${name} exists on GitHub and is not a fork of ${repository}; nothing was sent`);
   }
   return `${login}/${name}`;
 }
@@ -94,7 +94,7 @@ function existingFork(root: string, repository: string, login: string): string |
 function forkOf(root: string, repository: string, login: string): string {
   const made = api(root, `repos/${repository}/forks`, {});
   const name = isObject(made) && typeof made['full_name'] === 'string' ? repositoryAddress(made['full_name']) : null;
-  if (name === null || name.split('/')[0]!.toLowerCase() !== login.toLowerCase()) return invalid('github-fork-failed', `GitHub did not answer with a fork of ${repository} under ${login}; nothing was sent; next: fork it on GitHub, then submit again`);
+  if (name === null || name.split('/')[0]!.toLowerCase() !== login.toLowerCase()) return invalid('github-fork-failed', `GitHub did not answer with a fork of ${repository} under ${login}; nothing was sent`);
   return name;
 }
 
@@ -108,7 +108,7 @@ function missingOr<T>(read: () => T): T | null {
 function remoteHead(root: string, target: string, branch: string): string | null {
   const remote = gitOutcome(root, ['ls-remote', remoteUrl(target), `refs/heads/${branch}`]);
   if (remote.status !== 0 || remote.error !== undefined) refuseIfUnreachable(remote.stderr);
-  if (remote.status !== 0 || remote.error !== undefined) throw new BountyRefused('github-git-failed', `Git could not read ${branch} on ${target}; nothing was sent; next: check the sign-in with git, then omakase-box submit again`);
+  if (remote.status !== 0 || remote.error !== undefined) throw new BountyRefused('github-git-failed', `Git could not read ${branch} on ${target}; nothing was sent`);
   const sha = remote.stdout.trim().split(/\s+/)[0] ?? '';
   return /^[a-f\d]{40}$/.test(sha) ? sha : null;
 }
@@ -141,16 +141,16 @@ export function ownPull(root: string, repository: string, id: string, login: str
 }
 
 /** A merged or closed one is never reopened, and nothing is pushed for it. */
-function openOrRefuse(pr: OwnPull | null, id: string): OwnPull | null {
+function openOrRefuse(pr: OwnPull | null): OwnPull | null {
   if (pr === null || pr.state === 'open') return pr;
-  throw new BountyRefused('pull-request-closed', `pull request #${pr.number} from ${pr.headBranch} is ${pr.state} on GitHub, so nothing was pushed or opened; nothing changed; next: ${pr.state === 'merged' ? `omakase-box status ${id}` : `reopen it on GitHub at ${pr.url}`}`);
+  throw new BountyRefused('pull-request-closed', `pull request #${pr.number}${pr.state === 'merged' ? '' : ` (${pr.url})`} from ${pr.headBranch} is ${pr.state} on GitHub, so nothing was pushed or opened; nothing changed`);
 }
 
 /** Where an open pull request is pushed to: the repository itself or this account's fork of it, and there never the default
     branch or a bounty branch, where a push would land the work without a review. */
-function pushTargetOf(pr: OwnPull, id: string, repository: string, login: string, defaultBranch: unknown): { readonly target: string; readonly branch: string } {
+function pushTargetOf(pr: OwnPull, repository: string, login: string, defaultBranch: unknown): { readonly target: string; readonly branch: string } {
   const head = pr.headRepository;
-  const refuse = (why: string): never => { throw new BountyRefused('pull-request-head', `pull request #${pr.number} is from ${why}; nothing was pushed; next: close it on GitHub at ${pr.url}, then omakase-box submit ${id}`); };
+  const refuse = (why: string): never => { throw new BountyRefused('pull-request-head', `pull request #${pr.number} (${pr.url}) is from ${why}; nothing was pushed`); };
   if (head === null) return refuse('a repository GitHub no longer names');
   if (head !== repository && head.split('/')[0] !== login.toLowerCase()) return refuse(`${head}, which is not ${repository} or your fork of it`);
   if (head === repository && (pr.headBranch === defaultBranch || pr.headBranch.startsWith('box-bounty/'))) return refuse(`the branch ${JSON.stringify(pr.headBranch.slice(0, 100))} of ${repository}, which submit does not push to`);
@@ -175,23 +175,23 @@ export function submitTakenResult(id: string): SubmitResult {
   const taken = takenOrRefuse(id);
   const workspace = taken.workspace;
   // 1. The folder has a commit after the bounty's commit that changes a file, and nothing uncommitted.
-  if (committedWork(taken).commits === 0) throw new BountyRefused('nothing-to-submit', `${id} has no commit after ${taken.baseCommit.slice(0, 12)} that changes a file in ${workspace}; nothing changed; next: commit your work there, then omakase-box submit ${id}`);
-  if (uncommittedChanges(workspace)) throw new BountyRefused('uncommitted-changes', `${workspace} has uncommitted changes; nothing changed; next: commit or discard them first, then omakase-box submit ${id}`);
+  if (committedWork(taken).commits === 0) throw new BountyRefused('nothing-to-submit', `${id} has no commit after ${taken.baseCommit.slice(0, 12)} that changes a file in ${workspace}; nothing changed`);
+  if (uncommittedChanges(workspace)) throw new BountyRefused('uncommitted-changes', `${workspace} has uncommitted changes; nothing changed`);
   // 2. GitHub first (BT117): the bounty's issue is read there before anything is pushed, and a closed one is refused here.
-  if (issueStateOf(workspace, taken.repository, taken.issue) === 'closed') throw new BountyRefused('bounty-not-open', `${id} is closed on GitHub; nothing changed; next: omakase-box status ${id}`);
+  if (issueStateOf(workspace, taken.repository, taken.issue) === 'closed') throw new BountyRefused('bounty-not-open', `${id} is closed on GitHub; nothing changed`);
   // 2b. The bounty is still open on the website.
   const facts = bountyFacts(id);
-  if (!facts.open) throw new BountyRefused('bounty-not-open', `${id} is no longer open on Omakase Box; nothing changed; next: omakase-box status ${id}`);
-  if (facts.issueNumber === null) throw new BountyRefused('board-unread', `Omakase Box's answer for ${id} names no issue number, so the pull request cannot say which bounty it answers; nothing changed; next: the owner checks the bounty on Omakase Box, then submit again`);
+  if (!facts.open) throw new BountyRefused('bounty-not-open', `${id} is no longer open on Omakase Box; nothing changed`);
+  if (facts.issueNumber === null) throw new BountyRefused('board-unread', `Omakase Box's answer for ${id} names no issue number, so the pull request cannot say which bounty it answers; nothing changed`);
   const login = signedAccount(workspace);
   const text = pullRequestText(id, facts, login, boardAddress());
   const info = readOnlyApi(workspace, `repos/${facts.repository}`);
   const canPush = isObject(info) && isObject(info['permissions']) && info['permissions']['push'] === true;
   // 3. This account's pull request is read before anything is pushed: an open one is the one updated. Without one, the
   // branch goes to the repository (with push access) or to the solver's fork (the existing one, or a new one).
-  const existing = openOrRefuse(ownPull(workspace, facts.repository, id, login), id);
+  const existing = openOrRefuse(ownPull(workspace, facts.repository, id, login));
   const { target, branch } = existing !== null
-    ? pushTargetOf(existing, id, facts.repository, login, isObject(info) ? info['default_branch'] : undefined)
+    ? pushTargetOf(existing, facts.repository, login, isObject(info) ? info['default_branch'] : undefined)
     : canPush ? { target: facts.repository, branch: `box-solve/${id}-${login}` }
       : { target: existingFork(workspace, facts.repository, login) ?? forkOf(workspace, facts.repository, login), branch: `box-solve/${id}` };
   // 4. The push. Never forced: a branch with commits this folder does not have is refused.
@@ -205,7 +205,7 @@ export function submitTakenResult(id: string): SubmitResult {
       const ahead = fetched === remote && gitOutcome(workspace, ['merge-base', '--is-ancestor', fetched, 'HEAD']).status === 0;
       if (!ahead) {
         const missing = fetched === remote ? git(workspace, ['rev-list', '--count', `HEAD..${fetched}`]) : '?';
-        throw new BountyRefused('branch-moved', `${branch} on ${target} has ${missing} commit(s) this folder does not have; nothing was pushed; next: bring them into ${workspace} (fetch, then merge or rebase), then omakase-box submit ${id} again`);
+        throw new BountyRefused('branch-moved', `${branch} on ${target} has ${missing} commit(s) this folder does not have; nothing was pushed`);
       }
     }
     pushBranch(workspace, target, branch, target === facts.repository && canPush);
@@ -213,13 +213,13 @@ export function submitTakenResult(id: string): SubmitResult {
   }
   // 5. One pull request from the branch into the bounty branch, ready for review.
   const pr = existing ?? openPullRequest(workspace, id, facts, target, branch, text, login);
-  if (existing?.draft === true) markReady(workspace, id, existing);
+  if (existing?.draft === true) markReady(workspace, existing);
   const outcome: SubmitResult['outcome'] = existing === null ? 'submitted' : pushed ? 'updated' : 'already-submitted';
   const changedFiles = gitOutcome(workspace, ['diff', '--name-only', countingBase(taken), 'HEAD']).stdout.split('\n').filter(line => line.trim() !== '').length;
   const heading = outcome === 'submitted' ? 'Submitted' : outcome === 'updated' ? 'Updated' : 'Already submitted';
   return {
     id, outcome, pullRequest: pr.number, url: pr.url, changedFiles, target, branch,
-    text: [`${heading}: #${pr.number} ${pr.url}`, `next: omakase-box status ${id}`].join('\n')
+    text: `${heading}: #${pr.number} ${pr.url}`
   };
 }
 
@@ -258,7 +258,7 @@ function openPullRequest(workspace: string, id: string, facts: Facts, target: st
     catch (error) {
       if (!(error instanceof BountyRefused)) throw error;
       // One look for the pull request first: an open one from this account is used, whatever the refusal was.
-      const found = openOrRefuse(ownPull(workspace, facts.repository, id, login), id);
+      const found = openOrRefuse(ownPull(workspace, facts.repository, id, login));
       if (found !== null) return found;
       if (error.reason === 'github-rejected' && NOT_YET.test(error.message)) continue;
       throw error;
@@ -270,15 +270,15 @@ function openPullRequest(workspace: string, id: string, facts: Facts, target: st
     if (typeof number === 'number' && Number.isSafeInteger(number) && number > 0 && typeof url === 'string' && url.startsWith('https://github.com/')) {
       return { number, url, nodeId: typeof nodeId === 'string' ? nodeId : '', draft: false };
     }
-    return invalid('github-response-invalid', `GitHub did not answer with the pull request; the branch ${branch} is on ${target}; next: omakase-box submit ${id} again`);
+    return invalid('github-response-invalid', `GitHub did not answer with the pull request; the branch ${branch} is on ${target}`);
   }
-  throw new BountyRefused('github-behind', `GitHub did not open the pull request for your push yet; nothing else changed; next: omakase-box submit ${id} again`);
+  throw new BountyRefused('github-behind', `GitHub did not open the pull request for your push yet; nothing else changed`);
 }
 
-function markReady(workspace: string, id: string, pr: OwnPull): void {
+function markReady(workspace: string, pr: OwnPull): void {
   const data = api(workspace, 'graphql', { query: 'mutation($id:ID!){ready:markPullRequestReadyForReview(input:{pullRequestId:$id}){pullRequest{isDraft}}}', variables: { id: pr.nodeId } });
   const ready = isObject(data) && isObject(data['data']) && isObject(data['data']['ready']) && isObject(data['data']['ready']['pullRequest']) ? data['data']['ready']['pullRequest']['isDraft'] : undefined;
-  if (ready !== false) invalid('github-response-invalid', `GitHub did not say pull request #${pr.number} is ready for review; it stays a draft; next: mark it ready at ${pr.url}, then omakase-box submit ${id} again`);
+  if (ready !== false) invalid('github-response-invalid', `GitHub did not say pull request #${pr.number} (${pr.url}) is ready for review; it stays a draft`);
 }
 
 // ---- payment, from the solver's side, as the board's public answers say it ----
@@ -303,7 +303,7 @@ function acceptedLine(id: string, view: BountyView | null, poster: string | null
     case 'owed': {
       const to = fact.to !== null && fact.to.toLowerCase() === solver?.toLowerCase() ? 'you' : solverPayee(fact.to);
       const owed = `${id} accepted, ${who} owes ${to}${amount === null ? '' : ` ${amount}`}`;
-      return `${owed}${notReady ? '; next: omakasebox.dev/me/#get-paid' : ''}`;
+      return `${owed}${notReady ? '; not set up to get paid: omakasebox.dev/me/#get-paid' : ''}`;
     }
     case 'no-reward': return `${id} accepted; no reward, so nothing is owed`;
     case 'nothing-owed': return `${id} accepted; the website has not read it yet`;
@@ -351,18 +351,20 @@ function takenStatus(taken: Taken, view: BountyView | null): string {
   if (view?.accepted != null) return `${id}: #${view.accepted} was accepted`;
   const issue = issueNow(taken);
   if (issue === null) return unreadStatus(id);
-  if (websiteDown(id)) return unanswered(issue === 'open' ? `${id} no pull request, issue open; next: omakase-box submit ${id}` : `${id} no pull request, issue closed`);
+  if (websiteDown(id)) return unanswered(issue === 'open' ? `${id} no pull request, issue open` : `${id} no pull request, issue closed`);
   let shown;
   try { shown = acceptanceOf(workspace, placeTaken(taken, view?.poster ?? taken.poster)); }
   catch (error) { if (error instanceof BountyRefused) return unreadStatus(id, error); throw error; }
   if (shown !== null) return `${id}: #${shown.n} was accepted`;
-  return issue === 'open' ? `${id} in progress in ${workspace}; next: omakase-box submit ${id}` : `${id} closed, nothing accepted`;
+  return issue === 'open' ? `${id} in progress in ${workspace}` : `${id} closed, nothing accepted`;
 }
 
-/** `status <id>` when GitHub could not be read: no claim about the stage. A sign-in refusal keeps its own next step. */
+/** `status <id>` when GitHub could not be read: no claim about the stage. A sign-in refusal says it is the cause. */
 function unreadStatus(id: string, error?: BountyRefused): string {
-  const signIn = error !== undefined && (error.reason === 'github-not-signed-in' || error.reason.startsWith('github-cli-'));
-  return `${id}: GitHub could not be read; ${websiteDown(id) ? 'Omakase Box could not be reached; ' : ''}next: ${signIn ? error.message.slice(error.message.lastIndexOf('; next: ') + '; next: '.length) : `omakase-box status ${id}`}`;
+  const signIn = error !== undefined && error.reason === 'github-not-signed-in';
+  const parts = [`${id}: GitHub could not be read${signIn ? ': gh is not signed in' : ''}`];
+  if (websiteDown(id)) parts.push('Omakase Box could not be reached');
+  return parts.join('; ');
 }
 
 /** The solver's line for a pull request. */
@@ -370,7 +372,7 @@ function pullStatus(id: string, pull: OwnPull, view: BountyView | null, login: s
   const poster = view?.poster ?? source?.place.poster.login ?? null;
   const who = poster === null ? 'the poster' : `@${poster}`;
   if (websiteDown(id)) {
-    const stands = pull.draft && pull.state === 'open' ? `draft #${pull.number}; next: omakase-box submit ${id}`
+    const stands = pull.draft && pull.state === 'open' ? `draft #${pull.number}`
       : `pull request #${pull.number} ${pull.state === 'open' ? 'is open on GitHub' : pull.state === 'merged' ? 'is merged on GitHub' : 'is closed on GitHub without a merge'}`;
     return unanswered(`${id} ${stands}`);
   }
@@ -383,7 +385,7 @@ function pullStatus(id: string, pull: OwnPull, view: BountyView | null, login: s
     : view !== null && view.accepted !== null ? `${id} not accepted, #${view.accepted} was`
     : view?.state === 'closed' ? `${id} closed, nothing accepted`
     : pull.state === 'closed' ? `${id} pull request #${pull.number} closed on GitHub without a merge; nothing accepted`
-    : pull.draft ? `${id} draft #${pull.number}; next: omakase-box submit ${id}`
+    : pull.draft ? `${id} draft #${pull.number}`
     : `${id} submitted #${pull.number}, waiting for ${who}`;
 }
 
@@ -435,7 +437,6 @@ export function takenOverview(): string[] {
   if (all.length === 0) return [];
   return [
     `bounties you took (${all.length}):`,
-    ...all.map(taken => `  ${taken.id} on ${taken.repository} — ${taken.workspace}`),
-    'next: omakase-box status <id>'
+    ...all.map(taken => `  ${taken.id} on ${taken.repository} — ${taken.workspace}`)
   ];
 }

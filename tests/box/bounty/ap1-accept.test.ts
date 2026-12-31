@@ -42,7 +42,7 @@ describe('AP1 — accept records the choice, close finishes', { timeout: 120000 
     const before = checkout(g);
     const tip = tipOf(g);
     const result = acceptBounty(g.repo, g.id, 1, sha);
-    expect(result.lines).toEqual(['Accepted: #1 by @solver.', `next: omakase-box close ${g.id}`]);
+    expect(result.lines).toEqual(['Accepted: #1 by @solver.']);
     expect(checkout(g)).toEqual(before);
     expect(tipOf(g)).toBe(tip);
     expect(marked(g)).toBe(false);
@@ -57,7 +57,7 @@ describe('AP1 — accept records the choice, close finishes', { timeout: 120000 
     const tip = tipOf(g);
     const result = acceptBounty(g.repo, g.id, 1, sha);
     expect(result).toMatchObject({ posted: true, amount: 5 });
-    expect(result.lines.at(-2)).toContain('$5');
+    expect(result.lines.at(-1)).toContain('$5');
     expect(tipOf(g)).toBe(tip);
     expect(marked(g)).toBe(false);
     expect(closeBounty(g.repo, g.id).branchKept).toBeNull();
@@ -132,7 +132,7 @@ describe('AP1 — accept records the choice, close finishes', { timeout: 120000 
     merge(g, sha);
     write(g.bare, 'hooks/update', '#!/bin/sh\necho refused >&2\nexit 1\n');
     chmodSync(join(g.bare, 'hooks', 'update'), 0o755); // Git on Linux ignores a hook that is not executable
-    const kept = `Branch kept: ${branchOf(g)} (the push was refused); next: omakase-box close ${g.id}`;
+    const kept = `Branch kept: ${branchOf(g)} (the push was refused)`;
     acceptBounty(g.repo, g.id, 1, sha);
     const run = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'close', g.id, '--json', '--repo', g.repo], { encoding: 'utf8', env: process.env });
     expect(run.status, run.stdout + run.stderr).toBe(0);

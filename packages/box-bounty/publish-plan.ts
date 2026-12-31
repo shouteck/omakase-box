@@ -37,10 +37,10 @@ function remoteTips(root: string, repository: string, id: string): string[] {
   if (fetch.status !== 0 || fetch.error !== undefined) {
     dropTipRefs(root, id);
     refuseIfUnreachable(fetch.stderr);
-    return invalid('github-git-failed', 'Git could not read what the GitHub repository has; next: check signed-in Git and rerun the same command');
+    return invalid('github-git-failed', 'Git could not read what the GitHub repository has');
   }
   const tips = gitOutcome(root, ['for-each-ref', '--format=%(objectname)', held]);
-  if (tips.status !== 0) return invalid('github-git-failed', 'Git could not read what the GitHub repository has; next: check signed-in Git and rerun the same command');
+  if (tips.status !== 0) return invalid('github-git-failed', 'Git could not read what the GitHub repository has');
   return [...new Set(tips.stdout.split('\n').map(line => line.trim()).filter(sha => /^[a-f\d]{40}$/.test(sha)))];
 }
 
@@ -58,7 +58,7 @@ function gitStdin(repo: string, args: readonly string[], input: string): string 
   });
   if (result.status !== 0 || result.error !== undefined) {
     const detail = ((result.stderr ?? '') || (result.stdout ?? '') || result.error?.message || `exit ${result.status}`).trim();
-    throw new BountyRefused('github-git-failed', `git ${args.join(' ')} failed: ${detail}; next: fix what git reported, then rerun the same command`);
+    throw new BountyRefused('github-git-failed', `git ${args.join(' ')} failed: ${detail}`);
   }
   return result.stdout ?? '';
 }
@@ -81,7 +81,7 @@ export function parseNameStatus(output: string): NamedStatus[] {
 /** How many uncommitted changes and untracked files a post leaves behind. Ignored files and the task file do not count. */
 export function notIncluded(root: string, taskFile: string | undefined): number {
   const status = ownerGitOutcome(root, ['status', '--porcelain', '-z', '--untracked-files=all']);
-  if (status.status !== 0) return invalid('github-git-failed', `Git could not read the working state: ${(status.stderr || status.stdout).trim()}; next: check signed-in Git and rerun the same command`);
+  if (status.status !== 0) return invalid('github-git-failed', `Git could not read the working state: ${(status.stderr || status.stdout).trim()}`);
   const entries = status.stdout.split('\0');
   let count = 0;
   for (let i = 0; i < entries.length; i += 1) {
@@ -107,12 +107,12 @@ export interface GitHubPlan {
 export function planGitHub(root: string, repository: string, id: string): GitHubPlan {
   const head = gitOutcome(root, ['rev-parse', 'HEAD']).stdout.trim();
   if (!/^[a-f\d]{40}$/.test(head)) {
-    return invalid('github-no-public-base', 'the current branch has no commits yet — there is nothing the GitHub repository can already have; next: commit the work, then run omakase-box post again');
+    return invalid('github-no-public-base', 'the current branch has no commits yet — there is nothing the GitHub repository can already have');
   }
   const tips = remoteTips(root, repository, id);
   try {
     if (tips.length === 0) {
-      return invalid('github-no-public-base', 'the GitHub repository reports no branches or tags — there is nothing public to point solvers at; next: push a branch to the GitHub repository first, then run omakase-box post again');
+      return invalid('github-no-public-base', 'the GitHub repository reports no branches or tags — there is nothing public to point solvers at');
     }
     // The commits on the current branch the remote lacks, newest first — read
     // from what the remote itself reports, never a local tracking name.
@@ -125,7 +125,7 @@ export function planGitHub(root: string, repository: string, id: string): GitHub
     const base = gitOutcome(root, ['rev-list', '--topo-order', 'HEAD']).stdout
       .split('\n').map(line => line.trim()).find(sha => sha !== '' && !unpushedSet.has(sha));
     if (base === undefined) {
-      return invalid('github-no-public-base', 'the current branch shares no commit with the GitHub repository — there is nothing public to point solvers at; next: fetch from the GitHub repository so the branches share a commit, or check origin');
+      return invalid('github-no-public-base', 'the current branch shares no commit with the GitHub repository — there is nothing public to point solvers at');
     }
     // One log --no-walk answers every commit-subject question, in the same
     // oldest-first order the pushed list is built in.

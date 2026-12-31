@@ -14,14 +14,14 @@ import { quoteForeign } from './notice.js';
 //   [solver text ends]
 //
 // Every content line starts with its fixed prefix and an opening quote, so
-// no content line can equal the footer, begin with `next:` or carry a raw
+// no content line can equal the footer, or carry a raw
 // control. The header and footer tokens inside content are escaped too (the
 // `[` becomes `[`, which JSON decoding turns back into `[`), so the
 // footer appears exactly once and cannot be forged by text that copies it.
 //
 // No escaping makes natural language safe to read: this frame makes the
 // provenance unmissable and keeps a stranger's line out of the position
-// the tool's own prose and `next:` steps take. It does not make a reading
+// the tool's own prose takes. It does not make a reading
 // agent immune, and nothing here says it does.
 
 export type ForeignSource = 'solver' | 'other account';

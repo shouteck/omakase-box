@@ -1,5 +1,5 @@
 // BT61: a program gets every answer as data, refusals included. Under --json a refusal or a usage error is one document
-// (`box-bounty/refusal@2`) on standard output with standard error empty, the exit code is today's, and a command that
+// (`box-bounty/refusal@3`) on standard output with standard error empty, the exit code is today's, and a command that
 // could not take --json before takes it now. The text of every command is frozen by bt61-text.test.ts.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
@@ -48,7 +48,7 @@ describe('BT61: a refusal or a usage error under --json is one document', { time
       expect(withoutJson.status, `${row.command} without --json`).toBe(row.exit);
       expect(withJson.stderr, `${row.command} wrote to standard error under --json`).toBe('');
       const doc = one(withJson.stdout);
-      expect(doc['schema']).toBe('box-bounty/refusal@2');
+      expect(doc['schema']).toBe('box-bounty/refusal@3');
       expect(doc['command']).toBe(row.command);
       expect(typeof doc['refused']).toBe('string');
       expect(doc['refused']).not.toBe('');
@@ -59,12 +59,11 @@ describe('BT61: a refusal or a usage error under --json is one document', { time
     }
   });
 
-  it('2b. the message and the next step are split from the "; next: " every refusal carries', () => {
+  it('2b. the message is the whole message; a refusal document carries no next field', () => {
     const doc = one(box(repo, ['post', '--task', 'NOT-THERE.md', '--reward', '1', '--json']).stdout);
-    expect(String(doc['message'])).not.toContain('; next: ');
-    expect(typeof doc['next']).toBe('string');
-    expect(String(doc['next']).length).toBeGreaterThan(0);
-    expect(Object.keys(doc)).toEqual(['schema', 'command', 'refused', 'message', 'next', 'exitCode', 'usage']);
+    expect(String(doc['message'])).toContain('does not exist');
+    expect(doc).not.toHaveProperty('next');
+    expect(Object.keys(doc)).toEqual(['schema', 'command', 'refused', 'message', 'exitCode', 'usage']);
   });
 
   it('3. a usage error under --json is the same document, refused "usage", exit 2, with the usage lines', () => {
@@ -73,7 +72,7 @@ describe('BT61: a refusal or a usage error under --json is one document', { time
       expect(ran.status, `${args.join(' ')}: ${ran.stdout}${ran.stderr}`).toBe(2);
       expect(ran.stderr).toBe('');
       const doc = one(ran.stdout);
-      expect(doc['schema']).toBe('box-bounty/refusal@2');
+      expect(doc['schema']).toBe('box-bounty/refusal@3');
       expect(doc['refused']).toBe('usage');
       expect(doc['exitCode']).toBe(2);
       expect(Array.isArray(doc['usage'])).toBe(true);

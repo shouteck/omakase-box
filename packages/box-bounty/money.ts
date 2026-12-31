@@ -9,8 +9,8 @@ import { MINIMUM_REWARD_USD } from './format.js';
 // rule, and what to set is the owner's word.
 export function namedReward(value: string | undefined): number {
   if (value === undefined || (/^-?\d+$/.test(value) && Number(value) < MINIMUM_REWARD_USD)) {
-    throw new BountyRefused('reward-required', `${value === undefined ? '--reward is missing' : `--reward "${value}" is under the minimum`}: a bounty needs a reward of at least $${MINIMUM_REWARD_USD}; nothing was posted; next: omakase-box post --task <file> --reward <whole dollars>`);
+    throw new BountyRefused('reward-required', `${value === undefined ? '--reward is missing' : `--reward "${value}" is under the minimum`}: a bounty needs a reward of at least $${MINIMUM_REWARD_USD}; nothing was posted`);
   }
-  if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))) throw new BountyRefused('reward-amount-invalid', `--reward "${value}" is not a whole dollar amount; nothing changed; next: omakase-box post --task <file> --reward <whole dollars>`);
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))) throw new BountyRefused('reward-amount-invalid', `--reward "${value}" is not a whole dollar amount; nothing changed`);
   return Number(value);
 }

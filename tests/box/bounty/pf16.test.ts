@@ -88,7 +88,7 @@ describe('omakase-box setup', { timeout: 60000 }, () => {
   it('an update that fails says why, writes no skill, and names the command', () => {
     const run = box([], { OB_VERSION: '0.4.3', NPM_STATUS: '1', NPM_ERR: 'npm ERR! network down' });
     expect(run.status).toBe(0);
-    expect(run.stdout).toContain('omakase-box: not updated (npm ERR! network down); next: npm install -g omakase-box');
+    expect(run.stdout).toContain('omakase-box: not updated; npm install -g omakase-box@0.4.4 failed (npm ERR! network down)');
     expect(run.stdout).not.toContain('Maximum per bounty');
     expect(existsSync(shared())).toBe(false);
   });

@@ -116,13 +116,13 @@ describe('against a board', { timeout: 180000 }, () => {
 
     // The real command once, then status: no `next:` to accept, in text or in --json; the payment line carries what is left.
     website(answer(null, true, { listed: true }));
-    expect(acceptBounty(repo, id, 1, sha).lines).toEqual(['Accepted: #1 by @solver1.', automatic, `next: omakase-box close ${id}`]);
+    expect(acceptBounty(repo, id, 1, sha).lines).toEqual(['Accepted: #1 by @solver1.', automatic]);
     const status = renderStatus(repo, { id });
     expect(status).toContain('accepted: #1 by @solver1');
     expect(status).not.toContain('next: omakase-box accept');
-    expect((statusDocument(repo, { id }, () => {})['bounties'] as { next: unknown }[])[0]!.next).toBe(`omakase-box close ${id}`);
+    expect((statusDocument(repo, { id }, () => {})['bounties'] as Record<string, unknown>[])[0]).not.toHaveProperty('next');
     // Another commit than the present one: both are named.
-    expect(() => acceptBounty(repo, id, 1, '0000000')).toThrow(`#1 is at ${sha.slice(0, 7)}, not 0000000; nothing was sent; next: omakase-box look ${id} 1`);
+    expect(() => acceptBounty(repo, id, 1, '0000000')).toThrow(`#1 is at ${sha.slice(0, 7)}, not 0000000; nothing was sent`);
 
     const record = loadRecord(repo, id);
     const cases: [string, unknown, string][] = [

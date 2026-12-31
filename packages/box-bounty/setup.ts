@@ -83,8 +83,8 @@ function installBox(running: string): ToolResult {
   }
   const why = (run.stderr ?? '').split('\n').find(line => line.trim() !== '')?.trim().slice(0, 200) ?? 'npm did not say why';
   return onPath
-    ? { line: `omakase-box: not updated (${why}); next: npm install -g ${INSTALL_SPEC}`, installed: true, updateFailed: true }
-    : { line: `omakase-box: not installed (${why}); next: npm install -g ${INSTALL_SPEC}`, installed: false, updateFailed: false };
+    ? { line: `omakase-box: not updated; npm install -g ${spec} failed (${why})`, installed: true, updateFailed: true }
+    : { line: `omakase-box: not installed; npm install -g ${spec} failed (${why})`, installed: false, updateFailed: false };
 }
 
 // What is at our folder: nothing, ours, or someone else's.
@@ -133,7 +133,7 @@ export const SETUP_USAGE: readonly string[] = [
 /** BT65: `setup` acts on exactly nothing after it (the setup) or exactly `--remove`; `--help` and `-h` print the usage and
     write nothing; anything else is a usage error and writes nothing (exit 2). */
 export function runSetupCommand(args: readonly string[]): { readonly lines: string[]; readonly code: 0 | 2; readonly document?: object } {
-  // BT61: --json asks for one document (box-bounty/setup@1, or box-bounty/refusal@2 for a usage error) instead of lines.
+  // BT61: --json asks for one document (box-bounty/setup@1, or box-bounty/refusal@3 for a usage error) instead of lines.
   const json = args.includes('--json');
   const rest = args.filter(arg => arg !== '--json');
   const answer = (action: 'setup' | 'remove' | 'help', lines: string[]): { readonly lines: string[]; readonly code: 0 | 2; readonly document?: object } =>
@@ -155,5 +155,5 @@ export function runSetupRemove(): string[] {
     rmdirSync(folder);
     return [`removed ${shown}.`];
   });
-  return [...(lines.length === 0 ? ['no skill of ours was found; nothing changed.'] : lines), `omakase-box itself stays; next: ${PACKAGE_REMOVE} takes it off this machine.`];
+  return [...(lines.length === 0 ? ['no skill of ours was found; nothing changed.'] : lines), 'omakase-box itself stays.'];
 }

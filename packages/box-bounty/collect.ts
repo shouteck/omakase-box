@@ -25,20 +25,20 @@ export function readWaitingPullRequests(root: string, publication: Pick<GitHubPu
   // full read.
   const facts: { entry: unknown; n: number; commit: string; author: string; at: string; merged: boolean }[] = [];
   for (const entry of data) {
-    if (!isObject(entry) || !isObject(entry['user'])) return invalid('github-response-invalid', 'GitHub returned an unreadable pull request; next: check gh and rerun the same command');
+    if (!isObject(entry) || !isObject(entry['user'])) return invalid('github-response-invalid', 'GitHub returned an unreadable pull request');
     if (entry['draft'] === true) continue;
     const merged = typeof entry['merged_at'] === 'string';
     if (entry['state'] !== 'open' && !merged) continue;
     const author = login(entry['user']['login']);
     if (merged && samePerson({ login: author, id: typeof entry['user']['id'] === 'number' ? entry['user']['id'] : null }, posterOf(publication))) continue;
     const n = number(entry['number']);
-    if (!isObject(entry['head']) || typeof entry['head']['sha'] !== 'string' || !/^[a-f\d]{40}$/.test(entry['head']['sha'])) return invalid('github-response-invalid', 'GitHub returned an unreadable solution commit; next: check gh and rerun the same command');
+    if (!isObject(entry['head']) || typeof entry['head']['sha'] !== 'string' || !/^[a-f\d]{40}$/.test(entry['head']['sha'])) return invalid('github-response-invalid', 'GitHub returned an unreadable solution commit');
     facts.push({ entry, n, commit: entry['head']['sha'], author, at: typeof entry['created_at'] === 'string' ? entry['created_at'] : '', merged });
   }
   return facts;
 }
 
-const NONE_OPEN = '  none open; wait for one or close the bounty';
+const NONE_OPEN = '  none open';
 
 export function listGitHubAnswers(root: string, id: string, record = loadRecord(root, id)): string {
   const { repository, branch } = record.github;
@@ -46,9 +46,9 @@ export function listGitHubAnswers(root: string, id: string, record = loadRecord(
   const lines = [`GitHub answers for ${id} against ${branch}:`];
   for (const { n, commit, author, merged } of facts) {
     const files = pages(root, `repos/${repository}/pulls/${n}/files`);
-    const names = files.map(file => isObject(file) && typeof file['filename'] === 'string' ? redact(quoteForeign(file['filename'])) : invalid('github-response-invalid', 'GitHub returned unreadable changed files; next: check gh and rerun the same command'));
+    const names = files.map(file => isObject(file) && typeof file['filename'] === 'string' ? redact(quoteForeign(file['filename'])) : invalid('github-response-invalid', 'GitHub returned unreadable changed files'));
     const changed = names.length === 0 ? '' : `: ${names.join(', ')}`;
-    lines.push(`  #${n} by ${author}${merged ? ', merged' : ''}${changed}; omakase-box look ${id} ${n} or omakase-box accept ${id} ${n} ${commit}`);
+    lines.push(`  #${n} by ${author}${merged ? ', merged' : ''}${changed}; commit ${commit}`);
   }
   if (facts.length === 0) lines.push(NONE_OPEN);
   record.github.availablePullRequests = facts.filter(fact => !fact.merged).map(({ n, commit, at, author }) => ({ n, commit, at, author }));
@@ -57,10 +57,7 @@ export function listGitHubAnswers(root: string, id: string, record = loadRecord(
   return lines.join('\n');
 }
 
-const withoutOffers = (id: string, text: string): string => text.split('\n')
-  .filter(line => line !== NONE_OPEN)
-  .map(line => line.replace(new RegExp(`; omakase-box look ${id} \\d+ or omakase-box accept ${id} \\d+ [a-f\\d]+$`), ''))
-  .join('\n');
+const withoutNoneOpen = (text: string): string => text.split('\n').filter(line => line !== NONE_OPEN).join('\n');
 
 /** What `status` shows of one posted bounty, read now: the pull requests that wait and the acceptance. */
 export function refreshGitHubStatus(root: string, record: BountyRecord): void {
@@ -68,7 +65,7 @@ export function refreshGitHubStatus(root: string, record: BountyRecord): void {
   if (publication.state !== 'posted' || publication.issue === null) return;
   const closed = publication.issueState === 'closed';
   try {
-    if (!publication.body.includes(`<!-- box-bounty:${record.id} -->`) && titleId(publication.title) !== record.id) return invalid('github-issue-mismatch', `the issue is not this bounty's; nothing was read from it; next: omakase-box status`);
+    if (!publication.body.includes(`<!-- box-bounty:${record.id} -->`) && titleId(publication.title) !== record.id) return invalid('github-issue-mismatch', `the issue is not this bounty's; nothing was read from it`);
     const answers = listGitHubAnswers(root, record.id, record);
     publication.answers = { at: new Date().toISOString(), text: answers };
     const merged = record.merged ?? [];
@@ -83,8 +80,8 @@ export function refreshGitHubStatus(root: string, record: BountyRecord): void {
       if (recorded !== null || closed || merged.length > 0 || publication.comments !== 0) readStanding(root, record, recorded);
     }
     const accepted = record.accepted;
-    // AC1: with a solution accepted, the listing offers no command and no wait; so too when that is not known.
-    if (unknown || accepted !== undefined) publication.answers = { ...publication.answers, text: withoutOffers(record.id, publication.answers.text) };
+    // AC1: with a solution accepted, or when that is not known, the listing says nothing of waiting.
+    if (unknown || accepted !== undefined) publication.answers = { ...publication.answers, text: withoutNoneOpen(publication.answers.text) };
     record.landed = accepted !== undefined && (merged.some(solution => solution.n === accepted.n) || isMergedOnGitHub(root, publication.repository, accepted.n));
     publication.unavailableAt = null;
     publication.unavailableReason = null;
@@ -102,7 +99,7 @@ export function refreshGitHubStatus(root: string, record: BountyRecord): void {
 // is compared from, classified changed/added/deleted.
 function pullRequestChange(root: string, base: string, head: string): { changed: readonly string[]; added: readonly string[]; deleted: readonly string[] } {
   const diff = gitOutcome(root, ['diff', '--name-status', '-z', '--no-renames', base, head]);
-  if (diff.status !== 0) return invalid('github-pr-unreadable', 'Git could not read the pull request change; nothing was collected; next: check signed-in Git and rerun the same command');
+  if (diff.status !== 0) return invalid('github-pr-unreadable', 'Git could not read the pull request change; nothing was collected');
   const changed: string[] = [];
   const added: string[] = [];
   const deleted: string[] = [];
@@ -157,7 +154,7 @@ function pullRequestFlags(change: { changed: readonly string[]; added: readonly 
   return flags;
 }
 
-function renderPullRequestReport(record: BountyRecord, n: number, headCommit: string, at: string, author: string, commits: number, change: { changed: readonly string[]; added: readonly string[]; deleted: readonly string[] }, merge: DryMerge, counts: { added: number; removed: number; binary: number }): string[] {
+function renderPullRequestReport(record: BountyRecord, n: number, at: string, author: string, commits: number, change: { changed: readonly string[]; added: readonly string[]; deleted: readonly string[] }, merge: DryMerge, counts: { added: number; removed: number; binary: number }): string[] {
   const lines: string[] = [];
   lines.push(`report — solution ${n} for ${record.id}`);
   lines.push(`  from: GitHub account ${author} — arrived ${at}`);
@@ -173,20 +170,19 @@ function renderPullRequestReport(record: BountyRecord, n: number, headCommit: st
   if (flags.length === 0) lines.push('  flags: none');
   else for (const flag of flags) lines.push(`  flag: ${flag}`);
   lines.push(`  ${NOTHING_RUN}`);
-  lines.push(`  next: omakase-box look ${record.id} ${n} to read the change; omakase-box accept ${record.id} ${n} ${headCommit} to accept it; or omakase-box close ${record.id}`);
   return lines;
 }
 
 // What a pull request's head must pass before the tool takes it: tree safety. Collection refuses on it; `close` runs it
 // again before moving the bounty branch, because a merged head may never have been collected (BT51).
-export function checkSolutionTree(root: string, record: BountyRecord, commit: string): void {
+export function checkSolutionTree(root: string, commit: string): void {
   const tree = gitOutcome(root, ['ls-tree', '-rz', commit]);
-  if (tree.status !== 0) return invalid('github-pr-unreadable', `Git could not read the pull request tree; nothing was collected; next: check signed-in Git and rerun the same command`);
+  if (tree.status !== 0) return invalid('github-pr-unreadable', `Git could not read the pull request tree; nothing was collected`);
   for (const entry of tree.stdout.split('\0')) {
     if (entry === '') continue;
     const match = /^(100644|100755) blob ([a-f\d]{40})\t(.+)$/s.exec(entry);
-    if (match === null || match[3] === undefined || match[3].split('/').some(segment => segment === '' || segment === '.' || segment === '..' || segment.toLowerCase() === '.git') || /[\\:\x00-\x1f]/.test(match[3])) return invalid('answer-unsafe-path', `the pull request tree holds a link, a submodule or an unsafe path; nothing was collected; next: do not collect it, or end the bounty with omakase-box close ${record.id}`);
-    if (redact(match[3]) !== match[3]) return invalid('github-response-invalid', `a pull request path contains credential-shaped text; nothing was collected; next: do not collect it, or end the bounty with omakase-box close ${record.id}`);
+    if (match === null || match[3] === undefined || match[3].split('/').some(segment => segment === '' || segment === '.' || segment === '..' || segment.toLowerCase() === '.git') || /[\\:\x00-\x1f]/.test(match[3])) return invalid('answer-unsafe-path', `the pull request tree holds a link, a submodule or an unsafe path; nothing was collected`);
+    if (redact(match[3]) !== match[3]) return invalid('github-response-invalid', `a pull request path contains credential-shaped text; nothing was collected`);
   }
 }
 
@@ -222,7 +218,7 @@ function comparisonBase(root: string, record: BountyRecord, pullBase: unknown, h
   }
   if (from !== null) return from;
   if (contained) return head;
-  return invalid('github-pr-not-descended', `the pull request shares no history with ${branch}, the bounty branch — there is nothing sound to compare it with; nothing was collected; next: ask the solver to start from ${branch}, or do not collect it`);
+  return invalid('github-pr-not-descended', `the pull request shares no history with ${branch}, the bounty branch — there is nothing sound to compare it with; nothing was collected`);
 }
 
 /** A pull request into the bounty branch, read and checked now. Nothing of it is kept. */
@@ -249,30 +245,30 @@ export interface Solution {
 // branch; its tree holds a link, a submodule or an unsafe name; it changes nothing at all.
 export function checkedSolution(root: string, record: BountyRecord, pr: number): Solution {
   const publication = record.github;
-  if (record.stage === 'posting' || publication.state !== 'posted') return invalid('not-github-posted', 'this bounty is not posted to GitHub; next: omakase-box status');
-  if (!Number.isSafeInteger(pr) || pr < 1) return invalid('github-pr-missing', 'next: name an existing pull request number');
+  if (record.stage === 'posting' || publication.state !== 'posted') return invalid('not-github-posted', 'this bounty is not posted to GitHub');
+  if (!Number.isSafeInteger(pr) || pr < 1) return invalid('github-pr-missing', 'that is not a pull request number');
   const { repository, branch } = publication;
   let data: unknown;
   try { data = api(root, `repos/${repository}/pulls/${pr}`); }
-  catch (error) { if (namesGitHubCause(error)) throw error; return invalid('github-pr-missing', 'that pull request cannot be read in the project repository; nothing was collected; next: rerun the command with a pull request number that exists in the project repository'); }
-  if (!isObject(data) || !isObject(data['base']) || !isObject(data['base']['repo']) || data['base']['ref'] !== branch || data['base']['repo']['full_name'] !== repository) return invalid('github-pr-wrong-branch', 'the pull request targets another branch or repository; nothing was collected; next: name a pull request that targets the project repository');
-  if (!isObject(data['head']) || typeof data['head']['sha'] !== 'string' || !/^[a-f\d]{40}$/.test(data['head']['sha']) || !isObject(data['user'])) return invalid('github-response-invalid', 'GitHub returned unreadable pull request facts; next: check gh and rerun the same command');
+  catch (error) { if (namesGitHubCause(error)) throw error; return invalid('github-pr-missing', 'that pull request cannot be read in the project repository; nothing was collected'); }
+  if (!isObject(data) || !isObject(data['base']) || !isObject(data['base']['repo']) || data['base']['ref'] !== branch || data['base']['repo']['full_name'] !== repository) return invalid('github-pr-wrong-branch', 'the pull request targets another branch or repository; nothing was collected');
+  if (!isObject(data['head']) || typeof data['head']['sha'] !== 'string' || !/^[a-f\d]{40}$/.test(data['head']['sha']) || !isObject(data['user'])) return invalid('github-response-invalid', 'GitHub returned unreadable pull request facts');
   const author = login(data['user']['login']);
   // The pull request's head lands on FETCH_HEAD alone — no scratch ref to create and delete around the read.
   remoteGit(root, repository, ['fetch', '--no-tags', '--no-recurse-submodules', `refs/pull/${pr}/head`]);
   const commit = git(root, ['rev-parse', 'FETCH_HEAD']);
-  if (commit !== data['head']['sha']) return invalid('github-pr-changed', 'the pull request changed during collection; next: rerun the same command to collect its current version');
+  if (commit !== data['head']['sha']) return invalid('github-pr-changed', 'the pull request changed during collection');
   const from = comparisonBase(root, record, data['base']['sha'], commit);
-  checkSolutionTree(root, record, commit);
+  checkSolutionTree(root, commit);
   const listed = gitOutcome(root, ['rev-list', '--topo-order', `${from}..${commit}`]);
-  if (listed.status !== 0) return invalid('github-pr-unreadable', `Git could not list the commits of the pull request; nothing was collected; next: check signed-in Git and rerun the same command`);
+  if (listed.status !== 0) return invalid('github-pr-unreadable', `Git could not list the commits of the pull request; nothing was collected`);
   const newCommits = listed.stdout.split('\n').map(line => line.trim()).filter(sha => /^[a-f\d]{40}$/.test(sha));
   const change = pullRequestChange(root, from, commit);
   if (change.changed.length === 0 && change.added.length === 0 && change.deleted.length === 0) {
-    return invalid('answer-empty', `the pull request changes nothing against the bounty branch — a return that changes nothing is no solution; next: ask for a pull request that changes something, or end the bounty with omakase-box close ${record.id}`);
+    return invalid('answer-empty', `the pull request changes nothing against the bounty branch — a return that changes nothing is no solution`);
   }
   const readAt = new Date().toISOString();
   const merge = dryMergeOnto(root, commit);
-  const report = renderPullRequestReport(record, pr, commit, typeof data['created_at'] === 'string' ? data['created_at'] : readAt, author, newCommits.length, change, merge, pullRequestCounts(root, from, commit));
+  const report = renderPullRequestReport(record, pr, typeof data['created_at'] === 'string' ? data['created_at'] : readAt, author, newCommits.length, change, merge, pullRequestCounts(root, from, commit));
   return { n: pr, pr, commit, from, author, readAt, changed: change.changed, added: change.added, deleted: change.deleted, conflicts: merge.kind === 'conflict' ? merge.paths : null, report, description: redact(typeof data['body'] === 'string' ? data['body'] : '') };
 }

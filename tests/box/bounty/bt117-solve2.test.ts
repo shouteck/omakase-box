@@ -167,13 +167,13 @@ describe('status of a taken bounty with nothing submitted (BT117)', { timeout: 1
     });
   });
 
-  it('the issue is open on GitHub: "in progress in <folder>; next: omakase-box submit <id>", and GitHub is read for it', async () => {
+  it('the issue is open on GitHub: "in progress in <folder>", and GitHub is read for it', async () => {
     const { id, base } = postedWorld();
     serve(id, await websiteAnswer(id, async (run: Run) => { await postedRow(run, id, base); }));
     withBoard(({ state, update }) => {
       const { workspace } = takeAndCommit(update, id);
       const before = state().calls.length;
-      expect(attemptStatus(id)).toBe(`${id} in progress in ${workspace}; next: omakase-box submit ${id}`);
+      expect(attemptStatus(id)).toBe(`${id} in progress in ${workspace}`);
       expect(githubReads(state().calls, before).some(call => call.includes('repos/owner/project/issues/1'))).toBe(true);
     });
   });
@@ -232,7 +232,7 @@ describe('status of a taken bounty with nothing submitted (BT117)', { timeout: 1
     withBoard(({ state, update }) => {
       takeAndCommit(update, id);
       update({ ghFailure: { on: 'issues/1', stderr: 'HTTP 503: Service Unavailable', exit: 1 } });
-      expect(attemptStatus(id)).toBe(`${id}: GitHub could not be read; next: omakase-box status ${id}`);
+      expect(attemptStatus(id)).toBe(`${id}: GitHub could not be read`);
     });
   });
 });
@@ -246,7 +246,7 @@ describe('submit reads the issue on GitHub before anything is pushed (BT117)', {
       update({ issues: state().issues.map(issue => ({ ...issue, state: 'closed' })) });
       const pulls = prsOf(state).length;
       expect(() => submitTakenResult(id)).toThrow(expect.objectContaining({
-        reason: 'bounty-not-open', message: expect.stringContaining(`${id} is closed on GitHub; nothing changed; next: omakase-box status ${id}`),
+        reason: 'bounty-not-open', message: expect.stringContaining(`${id} is closed on GitHub; nothing changed`),
       }));
       expect(prsOf(state)).toHaveLength(pulls);
       expect(git(bare, ['for-each-ref', '--format=%(refname)', 'refs/heads/box-solve/'])).toBe('');

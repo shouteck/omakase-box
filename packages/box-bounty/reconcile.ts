@@ -13,14 +13,13 @@ const folded = (root: string, id: string): BountyRecord | null => readStored(roo
 // or created. A push GitHub refuses before anything went out leaves nothing behind; every other stop keeps the file.
 export function sendIssue(root: string, id: string): void {
   const record = folded(root, id);
-  if (record === null) throw new BountyRefused('nothing-owed', `${id} has no publication to send; nothing was posted; next: omakase-box status ${id}`);
-  if (record.stage !== 'posting') throw new BountyRefused('bounty-ended', `${record.id} is ${record.stage}; an ended bounty is not posted; nothing was posted; next: omakase-box status ${record.id}`);
+  if (record === null) throw new BountyRefused('nothing-owed', `${id} has no publication to send; nothing was posted`);
+  if (record.stage !== 'posting') throw new BountyRefused('bounty-ended', `${record.id} is ${record.stage}; an ended bounty is not posted; nothing was posted`);
   const publication = record.github;
   const repository = publication.repository;
-  const again = `run the same omakase-box post again, or omakase-box close ${id}`;
   try {
     const tip = remoteBranchSha(root, repository, publication.branch);
-    if (tip !== null && tip !== publication.commit) invalid('github-branch-changed', `${publication.branch} on the remote is ${tip}, not the ${publication.commit} this tool approved — it was changed outside the tool; nothing was posted; next: ${again}`);
+    if (tip !== null && tip !== publication.commit) invalid('github-branch-changed', `${publication.branch} on the remote is ${tip}, not the ${publication.commit} this tool approved — it was changed outside the tool; nothing was posted`);
     pushOrRefuse(root, repository, `${publication.commit}:refs/heads/${publication.branch}`);
     publication.state = 'branch-pushed';
     saveRecord(root, record);
@@ -32,7 +31,7 @@ export function sendIssue(root: string, id: string): void {
           : publication.body.slice(0, publication.body.indexOf(FORMAT_MARKER)) + renderFormat(formatFor(record));
         const created = api(root, `repos/${repository}/issues`, { title: publication.title, body, labels: ['box-bounty'] });
         const labels = isObject(created) && Array.isArray(created['labels']) ? created['labels'] : [];
-        if (!labels.some(entry => isObject(entry) && entry['name'] === 'box-bounty')) return invalid('github-response-invalid', 'the box-bounty label did not land on the issue; next: check the issue on GitHub; omakase-box status shows what was recorded');
+        if (!labels.some(entry => isObject(entry) && entry['name'] === 'box-bounty')) return invalid('github-response-invalid', 'the box-bounty label did not land on the issue');
         return issueNumber(created, repository);
       })();
     }
@@ -45,12 +44,11 @@ export function sendIssue(root: string, id: string): void {
       dropStored(root, id);
       throw error;
     }
-    publication.pending = `post-incomplete: ${publication.state}; issue ${publication.issue?.url ?? 'not recorded'}; next: ${again}`;
+    publication.pending = `post-incomplete: ${publication.state}; issue ${publication.issue?.url ?? 'not recorded'}`;
     saveRecord(root, record);
     if (error instanceof BountyRefused && error.reason === 'github-branch-changed') throw error;
-    // A named GitHub cause travels with the refusal (BT50); its own next step is dropped, since this one says how to
-    // resume the post.
-    const cause = namesGitHubCause(error) ? `; ${error.reason}: ${error.message.split('; next:')[0]}` : '';
-    return invalid('github-post-incomplete', `post-incomplete: ${publication.state}; issue ${publication.issue?.url ?? 'not recorded'}${cause}; next: ${again}`);
+    // A named GitHub cause travels with the refusal (BT50).
+    const cause = namesGitHubCause(error) ? `; ${error.reason}: ${error.message}` : '';
+    return invalid('github-post-incomplete', `post-incomplete: ${publication.state}; issue ${publication.issue?.url ?? 'not recorded'}${cause}`);
   }
 }
