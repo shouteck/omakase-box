@@ -2,12 +2,14 @@ import { setBoardAddress } from './test-env.js';
 import { rewardNext } from './test-env.js';
 // BT102 — any copy of a project can finish a bounty by reading GitHub. A second clone of the bare remote with its own
 // owner settings and no shared notes: they are deleted from the remote before the clone and checked absent after it.
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { acceptBounty, BountyRefused, closeBounty, loadRecord, lookBounty, metaSet, renderStatus, setMergeNoticeListener, statusDocument } from '../../../packages/box-bounty/index.js';
 import { acceptOnly, mergeAndAccept, mergeByHand } from './finish.js';
+import { websiteHolds, websiteNames } from './website-record.js';
 import { boundAmount, readFormat, renderFormat, type BountyFormat } from '../../../packages/box-bounty/format.js';
 import { acceptText } from '../../../packages/box-bounty/accept.js';
 import { findBounty } from '../../../packages/box-bounty/github-bounty.js';
@@ -497,10 +499,21 @@ describe('two copies finish a bounty once', { timeout: 180000 }, () => {
 });
 
 describe('the payment line of a rebuilt bounty', { timeout: 180000 }, () => {
-  const BOARD = 'https://board.example';
+  // No answer comes from this one; the stand-in below is the website that answers.
+  const UNANSWERED = 'https://board.example';
+  let BOARD = UNANSWERED;
+  let folder: string;
+  let server: ChildProcess;
+  beforeAll(async () => {
+    folder = runRoot('bt102-board');
+    mkdirSync(folder, { recursive: true });
+    server = spawn(process.execPath, [fileURLToPath(new URL('./board-standin.cjs', import.meta.url)), folder], { stdio: ['ignore', 'pipe', 'inherit'] });
+    BOARD = await new Promise<string>(done => server.stdout!.once('data', chunk => done(`http://127.0.0.1:${/listening (\d+)/.exec(String(chunk))![1]}`)));
+  });
+  afterAll(() => { server.kill(); });
   // What status prints and what its document says, with no website, one not read, and one that answered.
   const seen = (copy: ReturnType<typeof freshClone>, id: string, answer?: 'not-read' | 'owner' | 'paid') => copy.on(() => {
-    setBoardAddress(answer === undefined ? '' : BOARD);
+    setBoardAddress(answer === undefined ? '' : answer === 'not-read' ? UNANSWERED : BOARD);
     metaSet(copy.repo, `board_read:${id}`, answer === undefined || answer === 'not-read' ? null : JSON.stringify({ kind: 'listed', at: new Date().toISOString(), page: `${BOARD}/b/${id}/`, solutions: 1, payment: 'owed', amount: 25, to: 'solver1', paying: { way: answer, board: BOARD } }));
     const lines = renderStatus(copy.repo, { id }).split('\n').map(line => line.trim()).filter(line => /^payment:/i.test(line));
     const entry = (statusDocument(copy.repo, { id }, () => {}) as { bounties: { id: string; payment: unknown; owed_now: { way: string } | null }[] }).bounties.find(bounty => bounty.id === id)!;
@@ -522,6 +535,10 @@ describe('the payment line of a rebuilt bounty', { timeout: 180000 }, () => {
     git(copy.repo, ['pull', '-q', '--ff-only', world.bare, 'main']);
     copy.on(() => mergeAndAccept(copy.repo, world.id, 1, { commit: commitFor(copy.repo, world.id, Number(1)) ?? '' }));
     const page = `${BOARD}/b/${world.id}/`;
+    // The answering website holds the record of the acceptance.
+    const commit = world.state().prs[0]!.head.sha;
+    const bounty = copy.on(() => ({ ...websiteNames(copy.repo, world.id), ...websiteHolds(1, commit, 'solver1') }));
+    writeFileSync(join(folder, 'routes.json'), JSON.stringify({ [`/bounties/${world.id}.json`]: { status: 200, body: { bounty } } }));
     expect(seen(copy, world.id)).toEqual({ lines: ['Payment: $25 to @solver1, not known whether paid.'], way: 'unknown', payment: null });
     expect(seen(copy, world.id, 'not-read')).toEqual({ lines: [], way: undefined, payment: null });
     expect(seen(copy, world.id, 'owner')).toEqual({ lines: [`Payment: $25 to @solver1. Pay: ${page}`], way: 'owner', payment: { owed: 25, solver: 'solver1' } });

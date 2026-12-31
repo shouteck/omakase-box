@@ -21,4 +21,10 @@ const board = await startLocal({ schema: join(here, 'schema.sql'), out: join(her
 // The stand-in is local: read it until every bounty's details are in, a real board's budget aside.
 let result;
 do { result = await board.refresh(); await board.env.DB.prepare("DELETE FROM meta WHERE key LIKE 'budget_%'").run(); } while (result.state === 'budget-spent' && (await board.env.DB.prepare('SELECT COUNT(*) AS n FROM bounties WHERE details_read_at = 0').first()).n > 0);
+// The sample's accept comments are told to the board, as `accept` tells it: that is how an acceptance is recorded.
+for (const issue of board.standin.issues) {
+  for (const comment of issue.comments ?? []) {
+    if (comment.body.startsWith('omakase accept ')) await fetch(`${board.url}/api/bounties/${issue.id}/accepted`, { method: 'POST', body: JSON.stringify({ comment: comment.id }) });
+  }
+}
 console.log(`The board, with a GitHub stand-in and sample data: ${board.url}/  (Ctrl+C to stop)`);

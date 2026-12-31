@@ -9,6 +9,7 @@ import { acceptBounty, closeBounty, postBounty } from '../../../packages/box-bou
 import { fixture, type GithubFixture } from './github-fixture.js';
 import { git, runRoot } from './support.js';
 import { setBoardAddress } from './test-env.js';
+import { acceptRoutes, websiteHolds, websiteNames } from './website-record.js';
 
 const ROOT = join(import.meta.dirname, '..', '..', '..');
 const BOARD_STANDIN = fileURLToPath(new URL('./board-standin.cjs', import.meta.url));
@@ -63,11 +64,13 @@ describe('BT112: status of a merged solution', { timeout: 60000 }, () => {
   it('with the board on, after close the owed line names the page to pay, the same line accept prints', () => fixture(g => {
     const { repo, id } = g;
     setBoardAddress(board);
-    writeFileSync(join(folder, 'routes.json'), JSON.stringify({
-      [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, automatic_payment: false, solutions: { open: 0, total: 2 }, payment: { state: 'owed', owed: { to: 'solver', amount: 25 } }, solution_list: [], links: { page: board + '/b/' + id + '/' }, poster_says: { title: 'x' } } } }
-    }));
     const sha = g.pr('solver');
+    const named = websiteNames(repo, id);
+    const held = websiteHolds(1, sha, 'solver');
+    const bounty = { ...named, automatic_payment: false, solutions: { open: 0, total: 2 }, payment: { state: 'owed', owed: { to: 'solver', amount: 25 } }, solution_list: [], links: { ...named.links, page: board + '/b/' + id + '/' }, poster_says: { title: 'x' } };
+    writeFileSync(join(folder, 'routes.json'), JSON.stringify(acceptRoutes(id, bounty, held)));
     acceptBounty(repo, id, 1, sha);
+    writeFileSync(join(folder, 'routes.json'), JSON.stringify({ [`/bounties/${id}.json`]: { status: 200, body: { bounty: { ...bounty, ...held } } } }));
     markMerged(g, 1, landOn(g, sha));
     closeBounty(repo, id);
     expect(status(repo, id).stdout).toContain(`  Payment: $25 to @solver. Pay: ${board}/b/${id}/\n`);

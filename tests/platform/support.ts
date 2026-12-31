@@ -8,7 +8,7 @@ import { handle } from '../../packages/box-platform/src/api.js';
 import type { Env } from '../../packages/box-platform/src/github.js';
 import { localDb } from '../../packages/box-platform/src/local-db.js';
 import { refresh } from '../../packages/box-platform/src/refresh.js';
-import { Standin, type StandinIssue } from '../../packages/box-platform/standin/standin.js';
+import { STATE_IDS, Standin, type StandinIssue } from '../../packages/box-platform/standin/standin.js';
 
 export const SCHEMA = fileURLToPath(new URL('../../packages/box-platform/schema.sql', import.meta.url));
 export const NOW = Date.parse('2026-10-31T12:00:00.000Z');
@@ -47,6 +47,7 @@ export async function rig(token?: string, schema = SCHEMA): Promise<Rig> {
 /** Accept comments the `accept` command posted and the website has not yet answered as recorded. One written by hand is
     never among them. */
 const untold = new WeakSet<object>();
+const seeded = new WeakSet<object>();
 export const byCommand = <T extends object>(comment: T): T => { untold.add(comment); return comment; };
 let nextCommentId = 900000;
 
@@ -55,6 +56,13 @@ let nextCommentId = 900000;
  * steps take it. The calls' rate limit is cleared, as a test's clock stands still between them.
  */
 export async function tellAccepts(env: Env, standin: Standin): Promise<void> {
+  // The stand-in's own seeded states hold accept comments too: each is one `accept` posted.
+  for (const issue of standin.issues) {
+    if (issue.id !== STATE_IDS.merged && issue.id !== STATE_IDS.owed) continue;
+    for (const comment of issue.comments ?? []) {
+      if (!seeded.has(comment) && comment.body.startsWith('omakase accept')) { seeded.add(comment); byCommand(comment); }
+    }
+  }
   const { STRIPE_SECRET_KEY: _key, defer: _defer, ...noPayment } = env;
   for (const issue of standin.issues) {
     for (const comment of issue.comments ?? []) {

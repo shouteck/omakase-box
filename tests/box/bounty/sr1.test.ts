@@ -76,7 +76,7 @@ describe('edit, close and submit tell the website, and it changes nothing they s
     for (const [how, result] of seen) expect(result, how).toEqual(seen.get('up'));
   });
 
-  it('close: the same whatever the website answers', () => {
+  it('close: the same whatever the website answers to being told; with no website there, it refuses', () => {
     const seen = new Map<string, unknown>();
     for (const how of Object.keys(ANSWERS)) postedFixture(g => {
       website(how);
@@ -86,7 +86,10 @@ describe('edit, close and submit tell the website, and it changes nothing they s
       if (how !== 'down') expect(requests().at(-1)!.path).toBe(`/api/bounties/${g.id}/changed`);
     });
     expect(seen.get('up')).toMatchObject({ status: 0 });
-    for (const [how, result] of seen) expect(result, how).toEqual(seen.get('up'));
+    // Only the website's record says what is accepted: with nothing at its address, the bounty is left open.
+    expect(seen.get('down')).toMatchObject({ stderr: expect.stringContaining('Omakase Box could not be reached; nothing changed') });
+    expect((seen.get('down') as { status: number }).status).not.toBe(0);
+    for (const [how, result] of seen) if (how !== 'down') expect(result, how).toEqual(seen.get('up'));
   });
 
   // `submit` reads the bounty from the website first, so here only the call of the change goes unanswered.

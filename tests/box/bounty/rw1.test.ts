@@ -54,8 +54,9 @@ async function answersFor(id: string, base: string, head: string, mark: number |
 }
 
 /** The website now answers this; null: it does not list the bounty. */
-function serve(id: string, answer: Record<string, unknown> | null): void {
-  writeFileSync(join(folder, 'routes.json'), JSON.stringify(answer === null ? {} : { [`/bounties/${id}.json`]: { status: 200, body: answer } }));
+function serve(id: string, answer: Record<string, unknown> | null, onAccept?: Record<string, unknown>): void {
+  writeFileSync(join(folder, 'routes.json'), JSON.stringify(answer === null ? {} : { [`/bounties/${id}.json`]: { status: 200, body: answer },
+    ...onAccept === undefined ? {} : { [`/api/bounties/${id}/accepted`]: { status: 200, body: onAccept } } }));
   setBoardAddress(board);
 }
 
@@ -98,8 +99,11 @@ describe.each([
       expect(() => again(String(edited))).toThrow(`${id} is already open for $45`);
       expect(again('45')).toMatchObject({ outcome: 'already-open', found: { reward: 45 } });
 
+      // Told of the accept, the website answers with its record: accepted, and owed.
+      serve(id, answers.listed, answers.owed);
       const accepted = acceptBounty(repo, id, 1, waitingPr);
       expect(accepted.amount).toBe(45);
+      serve(id, answers.owed);
       expect(paymentLines(accepted.lines.join('\n'))).toEqual([expect.stringContaining('$45')]);
       if (when === 'after') edit(state, update, edited);
       // For the solver's own `status`, the pull request as GitHub lists it: with its address and its head branch.
@@ -132,7 +136,9 @@ describe('RW1: without the website\'s answer the issue\'s reward is used', () =>
   it.each(['not listed', 'no website set'] as const)('%s', { timeout: 180000 }, how => postedFixture(({ repo, id, waitingPr, state, update }) => {
     if (how === 'not listed') serve(id, null); else setBoardAddress('');
     edit(state, update, 3);
-    expect(acceptBounty(repo, id, 1, waitingPr).amount).toBe(3);
+    // A website that does not list the bounty records no acceptance, so the accept is refused; with none set it goes on.
+    if (how === 'not listed') expect(() => acceptBounty(repo, id, 1, waitingPr)).toThrow(`Not accepted: Omakase Box does not list ${id}`);
+    else expect(acceptBounty(repo, id, 1, waitingPr).amount).toBe(3);
     expect((statusDocument(repo, { id }, () => {}) as any).bounties[0].reward).toBe(3);
   }, posted));
 });
