@@ -9,7 +9,6 @@ import { api, apiOnce, invalid, isObject, recoverIssue, remoteBranchSha, remoteG
 import { gitOutcome } from './git.js';
 import { mainBranch, notYours } from './github-bounty.js';
 import { loadRecord, saveRecord, type Acceptance, type BountyRecord } from './record.js';
-import { removeWebhook } from './webhook.js';
 
 // The shipped waits, in seconds, after a push before the mark is read.
 export const MARK_WAITS = [1, 2, 3, 4];
@@ -144,15 +143,6 @@ function closeUnposted(root: string, record: BountyRecord): CloseResult {
 
 export function closeBounty(root: string, id: string): CloseResult {
   const record = loadRecord(root, id);
-  const result = closeOne(root, record);
-  // Last, however the close came out. A post that never finished has its issue filled in on this record by now.
-  const { repository, issue } = record.github;
-  const removed = removeWebhook(root, repository, issue?.number ?? null);
-  return removed === null ? result : { ...result, lines: [...result.lines, removed] };
-}
-
-function closeOne(root: string, record: BountyRecord): CloseResult {
-  const { id } = record;
   const publication = record.github;
   const account = signedAccount(root);
   if (record.stage === 'posting') {

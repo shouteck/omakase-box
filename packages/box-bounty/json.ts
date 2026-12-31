@@ -253,8 +253,7 @@ export function postDocument(result: PostResult, lines: readonly string[], notic
     issue: { number: issue.number, url: issue.url },
     reward: result.outcome === 'already-open' ? result.found.reward : result.outcome === 'finished' ? rewardOf(result.record) : boundAmount(result.record) ?? null,
     notIncluded: result.outcome === 'already-open' ? null : result.notIncluded,
-    next: `omakase-box status ${id}`,
-    ...(result.outcome === 'already-open' || result.webhook === null ? {} : { webhook: result.webhook.has })
+    next: `omakase-box status ${id}`
   }, lines, notices);
 }
 

@@ -252,8 +252,6 @@ export function api(root: string, endpoint: string, payload?: object, method?: s
       args.push('--method', method ?? 'POST', '--input', path);
     }
     const output = splitResponse(payload === undefined ? readGitHub(root, args) : gh(root, args)).body;
-    // A delete is answered with no body.
-    if (method === 'DELETE' && output.trim() === '') return null;
     try { return JSON.parse(output); }
     catch { return invalid('github-response-invalid', 'GitHub returned unreadable data; next: check gh and rerun the same command'); }
   } finally { rmSync(work, { recursive: true, force: true }); }

@@ -24,6 +24,8 @@ const server = createServer((request, response) => {
     }
     // A silent route takes the request and never answers it.
     if (route.silent) return;
+    // A drop route closes the connection with no answer.
+    if (route.drop) return request.socket.destroy();
     // A route may make a folder and a file before it answers: a test uses it to make the checkout folder between the board read and the take's mkdir.
     if (route.makes) {
       mkdirSync(route.makes.folder, { recursive: true });
