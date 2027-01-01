@@ -100,11 +100,11 @@ describe('a posted call lists a bounty', () => {
   it('d. posts have limits of their own, and use up nothing of the accept call\'s', async () => {
     r.standin.issues = [issue()];
     await posted();
-    for (let n = 2; n <= 5; n += 1) expect((await posted(OTHER_ID, REPOSITORY, n)).status).toBe(404);
-    const over = await posted(OTHER_ID, REPOSITORY, 6);
+    for (let n = 2; n <= 10; n += 1) expect((await posted(OTHER_ID, REPOSITORY, n)).status).toBe(404);
+    const over = await posted(OTHER_ID, REPOSITORY, 11);
     expect(over.status).toBe(202);
     const before = await used();
-    expect((await posted(OTHER_ID, REPOSITORY, 7)).status).toBe(202);
+    expect((await posted(OTHER_ID, REPOSITORY, 12)).status).toBe(202);
     expect(await used()).toBe(before);
     // The accept call still reads GitHub: a comment that is not there is its 409, not its 202.
     expect((await call(`/api/bounties/${ID}/accepted`, { comment: 12345 })).status).toBe(409);
@@ -140,7 +140,7 @@ describe('whether a reward may be posted', () => {
   const answer = async (reward: number, env: Rig['env'], poster = POSTER): Promise<boolean> => {
     asked += 1;
     const hex = String(asked).padStart(64, '0');
-    const response = await handle(new Request(`${ORIGIN}/api/posting-allowed`, { method: 'POST', body: JSON.stringify({ poster, reward, repository: REPOSITORY, task: hex, run: hex }) }), env);
+    const response = await handle(new Request(`${ORIGIN}/api/posting-allowed?${new URLSearchParams({ poster: String(poster), reward: String(reward), repository: REPOSITORY, task: hex })}`), env);
     const body = await response.json() as { allowed: boolean; reason?: string };
     if (!body.allowed) expect(body).toEqual({ allowed: false, reason: 'above-maximum' });
     return body.allowed;
@@ -157,7 +157,7 @@ describe('whether a reward may be posted', () => {
 
   it('agrees with the listing for the same amounts', async () => {
     const env = { ...r.env, DEFAULT_MAXIMUM_FOR_TESTING: '45' };
-    r.standin.issues = [44, 45, 46].map((amount, n) => issue({ id: `bt-00000000001${n}`, number: n + 1, amount }));
+    r.standin.issues = [44, 45, 46].map((amount, n) => issue({ id: `bt-00000000001${n}`, number: n + 1, amount, task: `Task ${n}.` }));
     for (const one of r.standin.issues) {
       const allowed = await answer(one.amount, env, r.standin.idOf(one.poster));
       const listed = await posted(one.id, REPOSITORY, one.number, env);

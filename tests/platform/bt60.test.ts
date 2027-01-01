@@ -13,7 +13,7 @@ import { MINUTE, NOW, refreshUntilDone, rig, type Rig } from './support.js';
 const ZERO = 'bt-000000000000';
 const FIVE = 'bt-555555555555';
 const issue = (id: string, number: number, amount: number, over: Partial<StandinIssue> = {}): StandinIssue => ({
-  id, repository: 'example-tidepool/ledger', number, title: `Bounty ${number}`, task: 'Fix the 31st.', poster: 'example-mara', amount,
+  id, repository: 'example-tidepool/ledger', number, title: `Bounty ${number}`, task: `Fix the 31st. (${number})`, poster: 'example-mara', amount,
   createdAt: new Date(NOW - 4 * 86400000).toISOString(), ...over
 });
 const text = async (r: Rig, path: string, init?: RequestInit): Promise<{ status: number; text: string }> => {

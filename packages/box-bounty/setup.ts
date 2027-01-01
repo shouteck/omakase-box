@@ -133,7 +133,7 @@ export const SETUP_USAGE: readonly string[] = [
 /** BT65: `setup` acts on exactly nothing after it (the setup) or exactly `--remove`; `--help` and `-h` print the usage and
     write nothing; anything else is a usage error and writes nothing (exit 2). */
 export function runSetupCommand(args: readonly string[]): { readonly lines: string[]; readonly code: 0 | 2; readonly document?: object } {
-  // BT61: --json asks for one document (box-bounty/setup@1, or box-bounty/refusal@3 for a usage error) instead of lines.
+  // BT61: --json asks for one document (box-bounty/setup@1, or box-bounty/refusal@4 for a usage error) instead of lines.
   const json = args.includes('--json');
   const rest = args.filter(arg => arg !== '--json');
   const answer = (action: 'setup' | 'remove' | 'help', lines: string[]): { readonly lines: string[]; readonly code: 0 | 2; readonly document?: object } =>

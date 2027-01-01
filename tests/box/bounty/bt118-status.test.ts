@@ -35,16 +35,6 @@ describe('BT118: the number of GitHub calls of status', { timeout: 300000 }, () 
 });
 
 describe('BT118: status and the files of this computer', () => {
-  it('shows the files with one line when GitHub cannot be read', () => fixture(context => {
-    const { repo, id, update } = context;
-    update({ fail: '/issues', failWritesOnly: true });
-    expect(() => another(context, 'kept here')).toThrow();
-    update({ fail: '/issues', failWritesOnly: false });
-    const said = renderStatus(repo);
-    expect(said).toContain('— not finished posting — "kept here"');
-    expect(said).not.toContain(id);
-    expect(said.split('\n').filter(line => line.includes('GitHub was not read'))).toHaveLength(1);
-  }, 'Repair app', undefined, 5));
 
   it('leaves an old box.db as it was, byte for byte', () => fixture(context => {
     const { repo, id } = context;
@@ -60,20 +50,4 @@ describe('BT118: status and the files of this computer', () => {
     expect(said).not.toContain('box.db');
   }, 'Repair app', undefined, 5));
 
-  // A folder's write permission is not a thing chmod takes away on Windows.
-  it.skipIf(process.platform === 'win32')('a folder that cannot be written refuses before anything leaves the computer', () => fixture(context => {
-    const { repo, bare, id, state } = context;
-    const folder = bountyFolder(repo);
-    mkdirSync(folder, { recursive: true });
-    chmodSync(folder, 0o500);
-    const before = state().issues.length;
-    try {
-      let refused: unknown;
-      try { another(context, 'never leaves'); } catch (error) { refused = error; }
-      expect(refused).toBeInstanceOf(BountyRefused);
-      expect((refused as BountyRefused).reason).toBe('record-write-failed');
-      expect(state().issues).toHaveLength(before);
-      expect(git(bare, ['for-each-ref', `refs/heads/box-bounty/*`, '--format=%(refname)'])).toBe(`refs/heads/box-bounty/${id}`);
-    } finally { chmodSync(folder, 0o700); }
-  }, 'Repair app', undefined, 5));
 });

@@ -3,7 +3,6 @@
 
 import { BountyRefused } from './errors.js';
 import { allRecords,readStored,writeStored,setStoreCodec } from './keep.js';
-import { unreadable } from './bounty-file.js';
 
 // Reading a bounty this process has not read asks GitHub. The reader lives in a module that needs this one, so it
 // registers itself at load. A bare import of this module alone throws rather than silently skipping it: the package's
@@ -12,9 +11,9 @@ let recordRebuilder: ((repoRoot: string, id: string) => BountyRecord | null) | u
 export function setRecordRebuilder(rebuild: (repoRoot: string, id: string) => BountyRecord | null): void { recordRebuilder = rebuild; }
 setStoreCodec(parsed => asRecord(parsed));
 
-/** `posting`: a post that has not finished. The others say how the bounty stands on GitHub. */
-export type BountyStage = 'posting' | 'posted' | 'accepted' | 'closed';
-const STAGES: ReadonlySet<string> = new Set<BountyStage>(['posting', 'posted', 'accepted', 'closed']);
+/** How the bounty stands on GitHub. */
+export type BountyStage = 'posted' | 'accepted' | 'closed';
+const STAGES: ReadonlySet<string> = new Set<BountyStage>(['posted', 'accepted', 'closed']);
 export const isOpenStage = (stage: BountyStage): boolean => stage !== 'closed';
 
 /** The accepted solution as GitHub states it. */
@@ -37,21 +36,17 @@ export interface BountyRecord {
 }
 
 export interface ListedBounty {
-  /** Null when the file exists but cannot be read as a record — status still
-      names it rather than silently dropping it. */
-  readonly record: BountyRecord | null;
-  readonly file: string;
+  readonly record: BountyRecord;
 }
 
 export const refName = (id: string): string => `refs/box-bounty/${id}`;
 
-/** The one way a command saves a record: keep.ts writes a file only for a post that has not finished. */
+/** The one way a command saves a record, in this process's memory. */
 export const saveRecord = (repoRoot: string, record: BountyRecord): void => {
   writeStored(repoRoot, record);
 };
 
-// A record file can arrive through a merged solution or a tampered checkout, so the shapes of what the tool prints or acts
-// on are checked on read: a file that fails them is not a record this tool wrote, and reads as corrupt (BT9).
+// A record holds what strangers wrote, so the shapes of what the tool prints or acts on are checked on read (BT9).
 const asRecord = (parsed: unknown): BountyRecord | null => {
   const record = parsed as BountyRecord;
   const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object';
@@ -74,15 +69,12 @@ const asRecord = (parsed: unknown): BountyRecord | null => {
 
 export function loadRecord(repoRoot: string, id: string): BountyRecord {
   const stored = readStored(repoRoot, id);
-  if (stored.state === 'missing') {
+  if (stored.record === null) {
     // BT102: a bounty another copy posted becomes a record once GitHub agrees with it, or the read refuses by name.
     if (recordRebuilder === undefined) throw new Error('box-bounty wiring: reading an unknown record asks GitHub — rebuild.js registers it at load; import the package index');
     const rebuilt = recordRebuilder(repoRoot, id);
     if (rebuilt !== null) return rebuilt;
     throw new BountyRefused('unknown-bounty', `no bounty ${id} — this project has no record for it`);
-  }
-  if (stored.record === null) {
-    throw unreadable(stored.path ?? `${id}.json`);
   }
   return stored.record;
 }
@@ -92,5 +84,5 @@ export function listRecords(repoRoot: string): ListedBounty[] {
 }
 
 export function openRecords(repoRoot: string): BountyRecord[] {
-  return listRecords(repoRoot).flatMap(entry => entry.record !== null && isOpenStage(entry.record.stage) ? [entry.record] : []);
+  return listRecords(repoRoot).flatMap(entry => isOpenStage(entry.record.stage) ? [entry.record] : []);
 }

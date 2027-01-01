@@ -3,12 +3,14 @@
 // lists its files and says so, under --full and --json alike; no part of a
 // diff ever passes for the whole.
 import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BountyRefused, LOOK_BYTES_MAX, lookBounty, postBounty } from '../../../packages/box-bounty/index.js';
 import { ISSUE_BODY_MAX } from '../../../packages/box-bounty/issue.js';
 import { postedFixture, unpostedFixture } from './github-fixture.js';
-import { CLI_DIST, git, ownerSays, unfinishedId, write } from './support.js';
+import { CLI_DIST, git, ownerSays, write } from './support.js';
+import { bountyFolder } from '../../../packages/box-bounty/index.js';
 
 const refusal = (action: () => unknown): BountyRefused => {
   try { action(); }
@@ -31,7 +33,7 @@ const bodyAround = (): number => {
 
 describe('BT49 an issue over GitHub\'s size is refused before anything goes out', () => {
   const unchanged = (repo: string, bare: string, issues: number) => {
-    expect(unfinishedId(repo)).toBeUndefined();
+    expect(existsSync(bountyFolder(repo))).toBe(false);
     expect(git(bare, ['for-each-ref', 'refs/heads/box-bounty'])).toBe('');
     expect(issues).toBe(0);
   };

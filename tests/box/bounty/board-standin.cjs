@@ -16,7 +16,10 @@ const server = createServer((request, response) => {
     try { routes = JSON.parse(readFileSync(join(folder, 'routes.json'), 'utf8')); } catch { routes = {}; }
     // A route named with `*` for the bounty id answers any id; `$ID`, `$REPOSITORY` and `$ISSUE` in its answer are the call's.
     const asked = /bt-[a-f\d]{12}/.exec(request.url)?.[0];
-    let route = routes[request.url] ?? (asked === undefined ? undefined : routes[request.url.replace(asked, '*')]) ?? (request.url.startsWith('/api/posting-allowed?') ? routes['/api/posting-allowed'] ?? { status: 200, body: { allowed: true } } : { status: 404, body: { error: 'no' } });
+    let route = routes[request.url] ?? (asked === undefined ? undefined : routes[request.url.replace(asked, '*')]) ?? (request.url.startsWith('/api/posting-allowed?') ? routes['/api/posting-allowed'] ?? { status: 200, body: { allowed: true } }
+      // A new issue the website is told of is listed, unless a test says otherwise.
+      : request.url.endsWith('/posted') ? { status: 200, body: { bounty: { id: '$ID', repository: { name: '$REPOSITORY' }, links: { issue: 'https://github.com/$REPOSITORY/issues/$ISSUE' } } } }
+      : { status: 404, body: { error: 'no' } });
     if (asked !== undefined && !route.silent && route.body !== undefined && typeof route.body !== 'string') {
       let sent = {};
       try { sent = JSON.parse(body); } catch { sent = {}; }

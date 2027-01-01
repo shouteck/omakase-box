@@ -1,18 +1,19 @@
 // BT60: every bounty pays: none is posted at $0. `post` refuses a reward under the minimum, by name, before anything
 // reaches GitHub or this computer. No environment variable and no settings entry stands in for --reward.
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { boundAmount, loadRecord, postBounty } from '../../../packages/box-bounty/index.js';
 import { MINIMUM_REWARD_USD, readFormat } from '../../../packages/box-bounty/format.js';
 import { refused, unpostedFixture, type GithubFixture } from './github-fixture.js';
-import { git, unfinishedId } from './support.js';
+import { git } from './support.js';
+import { bountyFolder } from '../../../packages/box-bounty/index.js';
 
 const asked = (world: GithubFixture, reward?: string) => ({ root: world.repo, taskPath: join(world.repo, 'TASK.md'), ...(reward === undefined ? {} : { reward }) });
 const nothingReached = (world: GithubFixture): void => {
   expect(world.state().issues, 'an issue reached GitHub').toEqual([]);
   expect(git(world.bare, ['for-each-ref', '--format=%(refname)']).split('\n').filter(ref => ref.includes('box-bounty')), 'a ref reached the remote').toEqual([]);
-  expect(unfinishedId(world.repo), 'a file was written').toBeUndefined();
+  expect(existsSync(bountyFolder(world.repo)), 'a file was written').toBe(false);
 };
 
 describe('BT60: no bounty is posted without a reward', () => {

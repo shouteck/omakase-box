@@ -1,17 +1,17 @@
 // BT119: how a bounty stands is read from GitHub alone, and `accept` refuses before it writes anything.
 // Against the GitHub stand-in and real Git repositories.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { acceptText } from '../../../packages/box-bounty/accept.js';
-import { FORMAT_MARKER, readFormat } from '../../../packages/box-bounty/format.js';
+import { readFormat } from '../../../packages/box-bounty/format.js';
 import { acceptBounty, closeBounty, loadRecord, postBounty, renderStatus, statusDocument } from '../../../packages/box-bounty/index.js';
 import { renderBountyIssue } from '../../../packages/box-bounty/issue.js';
 import { setMarkPauseForTests } from '../../../packages/box-bounty/close.js';
 import { forgetRecords } from '../../../packages/box-bounty/keep.js';
 import { answerGhInProcess, fixture, refused, unpostedFixture, type GithubFixture } from './github-fixture.js';
 import { mergeAndAccept } from './finish.js';
-import { git, recordFilePath } from './support.js';
+import { git } from './support.js';
 
 answerGhInProcess(true);
 setMarkPauseForTests(() => {});
@@ -78,38 +78,6 @@ describe('BT119 — accept refuses before it writes, and finishes the branch', {
     expect(closed.branchKept).toBeNull();
     expect(hasBranch(g)).toBe(false);
     expect(comments(g)).toHaveLength(1);
-  }));
-});
-
-// What master 1d860cfb kept of a post that stopped: events, kind `history` and a version 2 block.
-describe('BT119 — a post stopped by the earlier version still finishes', { timeout: 120000 }, () => {
-  it.each([['before the branch push', 'preparing'], ['after the branch push', 'branch-pushed']] as const)('stopped %s', (_when, state) => unpostedFixture(g => {
-    const id = 'bt-0123456789ab';
-    const branch = `box-bounty/${id}`;
-    const work = head(g);
-    const createdAt = '2026-12-20T10:00:00.000Z';
-    const text = readFileSync(join(g.repo, 'TASK.md'), 'utf8');
-    const reward = { amount: 5, currency: 'USD' as const };
-    const made = renderBountyIssue({ format: { schemaVersion: 4, kind: 'box-bounty', id, repository: 'owner/project', branch, workCommit: work, createdAt, reward }, title: 'Repair app', task: text, board: '' });
-    const old = { schemaVersion: 2, kind: 'box-bounty', id, repository: 'owner/project', workCommit: work, branch, withChanges: false, createdAt, state: { kind: 'open' }, reward, terms: 'merged-solution-earns-whole' };
-    const body = `${made.body.slice(0, made.body.indexOf(FORMAT_MARKER))}${FORMAT_MARKER}\n${JSON.stringify(old)}\n-->\n`;
-    const record = {
-      schemaVersion: 1, kind: 'box-bounty-record', id, title: 'Repair app', createdAt, reward: { amount: 5 }, stage: 'posting',
-      content: { task: { file: 'TASK.md', text }, tool: 'omakase-box@0.0.0' }, events: [{ stage: 'posting', at: createdAt }],
-      github: { repository: 'owner/project', account: 'owner', kind: 'history', branch, title: made.title, body, commit: work, base: work, pushed: [], state, issue: null, pending: `post-incomplete: ${state}; issue not recorded` }
-    };
-    git(g.repo, ['update-ref', `refs/box-bounty/${id}`, work]);
-    if (state === 'branch-pushed') git(g.repo, ['push', '-q', g.bare, `${work}:refs/heads/${branch}`]);
-    const file = recordFilePath(g.repo, id);
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, `${JSON.stringify(record, null, 2)}\n`);
-
-    expect(postBounty({ root: g.repo, taskPath: join(g.repo, 'TASK.md'), reward: '5' })).toMatchObject({ outcome: 'finished', record: { id } });
-    expect(g.state().issues).toHaveLength(1);
-    const read = readFormat(g.state().issues[0]!.body);
-    expect(read.kind === 'present' && [read.value.schemaVersion, read.value.id, read.value.workCommit, read.value.reward.amount]).toEqual([4, id, work, 5]);
-    expect(git(g.bare, ['rev-parse', `refs/heads/${branch}`])).toBe(work);
-    expect(existsSync(file)).toBe(false);
   }));
 });
 

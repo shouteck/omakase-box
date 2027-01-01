@@ -241,7 +241,7 @@ export interface Solution {
 // branch; its tree holds a link, a submodule or an unsafe name; it changes nothing at all.
 export function checkedSolution(root: string, record: BountyRecord, pr: number): Solution {
   const publication = record.github;
-  if (record.stage === 'posting' || publication.state !== 'posted') return invalid('not-github-posted', 'this bounty is not posted to GitHub');
+  if (publication.state !== 'posted') return invalid('not-github-posted', 'this bounty is not posted to GitHub');
   if (!Number.isSafeInteger(pr) || pr < 1) return invalid('github-pr-missing', 'that is not a pull request number');
   const { repository, branch } = publication;
   let data: unknown;

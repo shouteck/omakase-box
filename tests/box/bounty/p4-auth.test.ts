@@ -10,7 +10,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closeStores, postBounty, submitTaken, takeBounty } from '../../../packages/box-bounty/index.js';
 import { gitCredentialEnvironment } from '../../../packages/box-bounty/github-auth.js';
 import { unpostedFixture, withoutGh } from './github-fixture.js';
-import { git, makeRepo, runRoot, testHome, unfinishedId, write } from './support.js';
+import { git, makeRepo, runRoot, testHome, write } from './support.js';
+import { bountyFolder } from '../../../packages/box-bounty/index.js';
 import { scratchHomePerTest } from './scratch-home.js';
 import { setBoardAddress } from './test-env.js';
 scratchHomePerTest('p4-auth');
@@ -88,7 +89,7 @@ describe('P4: the GitHub CLI is required', { timeout: 120000 }, () => {
     expect(state().calls.length).toBe(calls);
     expect(state().issues).toEqual([]);
     expect(git(bare, ['for-each-ref', 'refs/heads/box-bounty'])).toBe('');
-    expect(unfinishedId(repo)).toBeUndefined();
+    expect(existsSync(bountyFolder(repo))).toBe(false);
   }));
 
   // @guards PL7

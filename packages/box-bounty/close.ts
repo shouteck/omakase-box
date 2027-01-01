@@ -6,7 +6,7 @@ import { acceptanceFor, acceptedLines, checkAccept, recordAcceptance, setIssueSt
 import { checkSolutionTree } from './collect.js';
 import { BountyRefused } from './errors.js';
 import { boardAddress, boardUnreachable, rewardOf, websiteDown } from './board.js';
-import { api, apiOnce, invalid, isObject, recoverIssue, remoteBranchSha, remoteGit, signedAccount } from './gh.js';
+import { api, apiOnce, invalid, isObject, remoteBranchSha, remoteGit, signedAccount } from './gh.js';
 import { gitOutcome } from './git.js';
 import { mainBranch, notYours } from './github-bounty.js';
 import { loadRecord, saveRecord, type Acceptance, type BountyRecord } from './record.js';
@@ -127,28 +127,10 @@ const closed = (id: string, outcome: 'closed' | 'already-closed', branchKept: st
   lines: [outcome === 'closed' ? `Closed: ${id}. Nothing was accepted.` : `Closed already: ${id}.`, ...(branchKept === null ? [] : [branchKept])]
 });
 
-/** A post that never finished: the issue it may have made is closed and the branch removed; then its file goes. */
-function closeUnposted(root: string, record: BountyRecord): CloseResult {
-  const publication = record.github;
-  publication.issue ??= recoverIssue(root, publication);
-  if (publication.issue !== null) setIssueState(root, publication.repository, publication.issue.number, 'closed');
-  const kept = finishBranch(root, record, undefined);
-  // With no issue on GitHub, the file is the only way back to a branch that was kept.
-  if (kept === null || publication.issue !== null) {
-    record.stage = 'closed';
-    saveRecord(root, record);
-  }
-  return closed(record.id, 'closed', kept);
-}
-
 export function closeBounty(root: string, id: string): CloseResult {
   const record = loadRecord(root, id);
   const publication = record.github;
   const account = signedAccount(root);
-  if (record.stage === 'posting') {
-    if (account !== publication.account) return invalid('github-account-changed', 'the account that started this post must finish outside work');
-    return closeUnposted(root, record);
-  }
   if (account !== publication.account) notYours(id, publication.issue?.number ?? 0, account);
   const { repository } = publication;
   const number = publication.issue!.number;

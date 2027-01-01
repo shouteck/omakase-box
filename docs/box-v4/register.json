@@ -217,15 +217,7 @@
    "surface",
    "exit-sites"
   ],
-  "packages/box-bounty/reconcile.ts": [
-   "surface",
-   "exit-sites"
-  ],
   "packages/box-bounty/record.ts": [
-   "surface",
-   "exit-sites"
-  ],
-  "packages/box-bounty/refs.ts": [
    "surface",
    "exit-sites"
   ],

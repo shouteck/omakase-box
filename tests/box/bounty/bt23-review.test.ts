@@ -36,11 +36,4 @@ const refused = (fn: () => unknown, reason: string): BountyRefused => {
 
 
 describe('pass probes — old shapes live', () => {
-  it('a stage of expired fails to load as an unknown stage — nothing converts it', () => {
-    const repo = makeRepo({ 'TASK.md': 'x\n' });
-    const made = created(repo);
-    writeRaw(repo, made.id, raw => { raw['stage'] = 'expired'; });
-    refused(() => loadRecord(repo, made.id), 'record-corrupt');
-    expect(renderStatus(repo)).toContain(`${made.id}.json — not a readable record`);
-  });
 });

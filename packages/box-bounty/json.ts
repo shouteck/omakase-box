@@ -18,7 +18,6 @@
 // so the document stays the only thing on standard output.
 
 import type { EditResult } from './edit.js';
-import { basename } from 'node:path';
 import { boundAmount } from './format.js';
 import type { GitHubPublication } from './gh.js';
 import type { CloseResult } from './close.js';
@@ -97,29 +96,9 @@ const bountyEntry = (repoRoot: string, record: BountyRecord): JsonObject => {
       record_payment: null,
       note: 'The tool records no payment. Payment shown here is Omakase Box’s word, not provider verification.'
     },
-    github: githubEntry(record.github),
-    corrupt: false
+    github: githubEntry(record.github)
   };
 };
-
-// A file whose JSON no longer reads as a record: status names it rather than
-// dropping it — the full key set stays, every fact null, `corrupt` says why.
-const corruptEntry = (file: string): JsonObject => ({
-  id: basename(file, '.json'),
-  title: null,
-  stage: null,
-  createdAt: null,
-  openedAt: null,
-  lastActivityAt: null,
-  baseCommit: null,
-  reward: null,
-  accepted: null,
-  payment: null,
-  board: null,
-  owed_now: null,
-  github: null,
-  corrupt: true
-});
 
 // ---- status --------------------------------------------------------------
 
@@ -132,14 +111,13 @@ export interface StatusDocumentOptions {
 export function statusDocument(repoRoot: string, options: StatusDocumentOptions, notice: (line: string) => void): JsonObject {
   const account = options.id === undefined ? readAccountBounties(repoRoot) : undefined;
   account?.lines.forEach(notice);
-  const listed = options.id === undefined ? listRecords(repoRoot) : [{ record: loadRecord(repoRoot, options.id), file: `${options.id}.json` }];
+  const listed = options.id === undefined ? listRecords(repoRoot) : [{ record: loadRecord(repoRoot, options.id) }];
   // The website first: its record of an acceptance is what the GitHub read goes by.
   const keepBoardFacts = readBoardFacts(repoRoot, options.id, onTheWebsite(listed));
-  for (const entry of listed) if (entry.record !== null && entry.record.stage !== 'posting') refreshGitHubStatus(repoRoot, entry.record);
+  for (const { record } of listed) refreshGitHubStatus(repoRoot, record);
   keepBoardFacts();
-  const records = listed.flatMap(entry => entry.record ?? []);
+  const records = listed.map(entry => entry.record);
   const bounties: JsonObject[] = records.map(record => bountyEntry(repoRoot, record));
-  for (const entry of listed) if (entry.record === null) bounties.push(corruptEntry(entry.file));
 
   let repository: string | null = null;
   try { repository = repositoryIdentity(repoRoot); } catch { /* an unreadable remote set is null, not a refusal — the decision above already read what it could */ }
@@ -148,7 +126,7 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
   const down = paying.down || records.some(record => dealUnknown(repoRoot, record));
   const asked = boardAddress() !== '' && (onTheWebsite(listed).length > 0 || closed.length > 0);
   return {
-    schema: 'box-bounty/status@12',
+    schema: 'box-bounty/status@13',
     repository,
     acting: actingOn(repoRoot),
     // PF5: the board's address, and what it has not been told yet and why.
@@ -207,12 +185,12 @@ export function lookDocument(result: LookResult): JsonObject {
 
 // ---- BT61: one document for every refusal and usage error -----------------
 
-/** `box-bounty/refusal@3`: what a refusal or a usage error is under --json. `message` is the whole message, as the text view prints it.
+/** `box-bounty/refusal@4`: what a refusal or a usage error is under --json. `message` is the whole message, as the text view prints it.
     `refused` is the name the text view prints
     (`<command> refused (<name>)`), or "usage" for a usage error (exit 2) and "failed" for an unexpected failure (exit 1);
     `usage` holds the usage lines of a usage error and is null otherwise. */
 export function refusalDocument(command: string, refused: string, message: string, exitCode: number, usage: readonly string[] | null = null): JsonObject {
-  return { schema: 'box-bounty/refusal@3', command, refused, message, exitCode, usage: usage === null ? null : [...usage] };
+  return { schema: 'box-bounty/refusal@4', command, refused, message, exitCode, usage: usage === null ? null : [...usage] };
 }
 
 // ---- BT61: one document per command ---------------------------------------
@@ -224,8 +202,8 @@ export function refusalDocument(command: string, refused: string, message: strin
 // which under --json go here and never to standard output. Text a stranger wrote appears nowhere in
 // these: a solution's pull request text is `look --json`'s `fromOthers`, and these documents hold only the tool's own words.
 
-// post is @3; take, close and accept are @2; every other command's is @1.
-const VERSIONS: Readonly<Record<string, number>> = { post: 3, take: 2, close: 2, accept: 2 };
+// post is @4; take, close and accept are @2; every other command's is @1.
+const VERSIONS: Readonly<Record<string, number>> = { post: 4, take: 2, close: 2, accept: 2 };
 const commandDocument = (command: string, facts: JsonObject, lines: readonly string[], notices: readonly string[], foreign: readonly ForeignField[] = []): JsonObject =>
   ({ schema: `box-bounty/${command}@${VERSIONS[command] ?? 1}`, ...facts, lines: [...lines], notices: [...notices], foreignFields: [...foreign] });
 
@@ -239,7 +217,7 @@ export function postDocument(result: PostResult, lines: readonly string[], notic
     repository: result.outcome === 'already-open' ? result.repository : result.record.github.repository, branch: `box-bounty/${id}`,
     base: record?.github.base ?? null, commit: record?.github.commit ?? (result.outcome === 'already-open' ? result.found.commit : null),
     issue: { number: issue.number, url: issue.url },
-    reward: result.outcome === 'already-open' ? result.found.reward : result.outcome === 'finished' ? rewardOf(result.record) : boundAmount(result.record) ?? null,
+    reward: result.outcome === 'already-open' ? result.found.reward : boundAmount(result.record) ?? null,
     notIncluded: result.outcome === 'already-open' ? null : result.notIncluded
   }, lines, notices);
 }

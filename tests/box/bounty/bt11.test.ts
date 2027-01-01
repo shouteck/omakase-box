@@ -92,14 +92,6 @@ describe('BT11a — the agent is asked nothing about money', () => {
     expect(run.stderr.trim().split('\n')).toHaveLength(1);
   });
 
-  it('a record carrying a malformed reward reads as corrupt, not as an amount', () => {
-    const repo = makeRepo({ 'TASK.md': 'task\n' });
-    ownerSays(repo, 'allowed');
-    const { id } = postToGitHub(repo, { reward: '5' });
-    onGitHub(repo, () => readRecordRaw(repo, id));
-    rewriteRecordRaw(repo, id, raw => { raw['reward'] = { amount: 0.5 }; });
-    refused(() => loadRecord(repo, id), 'record-corrupt');
-  });
 });
 
 describe('BT11a fix round — the record file is never a render source', () => {

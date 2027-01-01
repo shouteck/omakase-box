@@ -27,7 +27,7 @@ function ownRecord(root: string, id: string): BountyRecord {
 export function editBounty(root: string, id: string, taskPath: string): EditResult {
   const task = readTaskFile(root, taskPath).text;
   const { stage, github } = ownRecord(root, id);
-  if (stage === 'posting' || github.issue === null) throw new BountyRefused('not-github-posted', `${id} is not posted to GitHub; nothing was sent`);
+  if (github.issue === null) throw new BountyRefused('not-github-posted', `${id} is not posted to GitHub; nothing was sent`);
   const { repository, account } = github;
   const { number, url } = github.issue;
   if (signedAccount(root) !== account) notYours(id, number, account);

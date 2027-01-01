@@ -34,15 +34,3 @@ const refused = (fn: () => unknown, reason: string): BountyRefused => {
 
 const TODAY_STAGES = new Set(['posting', 'posted', 'taken', 'answered', 'applied', 'rejected', 'withdrawn', 'undone']);
 
-describe('a stage this tool never wrote', () => {
-  it('a stage that never existed — `expired` or any other unknown word — fails to load as corrupt', () => {
-    const repo = makeRepo({ 'TASK.md': 'x\n' });
-    const made = created(repo);
-    for (const stage of ['expired', 'something-else-entirely']) {
-      writeRaw(repo, made.id, raw => { raw['stage'] = stage; });
-      refused(() => loadRecord(repo, made.id), 'record-corrupt');
-      expect(renderStatus(repo)).toContain(`${made.id}.json — not a readable record`);
-    }
-  });
-});
-

@@ -6,7 +6,6 @@ import { describe, expect, it } from 'vitest';
 import { BountyRefused, loadRecord, postBounty } from '../../../packages/box-bounty/index.js';
 import { api, classifyGitHubFailure, pages, splitResponse } from '../../../packages/box-bounty/gh.js';
 import { fixture, leakCanary, unpostedFixture } from './github-fixture.js';
-import { unfinishedId } from './support.js';
 
 const FAKE_PATH = 'C:/Users/somebody/.config/gh/hosts.yml';
 const planted = `${leakCanary} at ${FAKE_PATH}`;
@@ -125,17 +124,14 @@ describe('BT50 through a stand-in gh', () => {
     expect(state().labels.map(label => label.name)).toContain('box-bounty');
   }));
 
-  it('a rate limit at the issue create names the cause inside the incomplete post', () => unpostedFixture(({ repo, update, state }) => {
+  it('a rate limit at the issue create names the cause, and nothing is open', () => unpostedFixture(({ repo, update, state }) => {
     update({ ghFailure: { on: '/labels', ...RATE } });
     const refusal = refusalOf(() => postBounty(asked(repo)));
-    const id = unfinishedId(repo)!;
-    expect(refusal.reason).toBe('github-post-incomplete');
-    expect(refusal.message).toContain('github-rate-limited');
+    expect(refusal.reason).toBe('github-rate-limited');
     expect(refusal.message).toContain(RESET_TIME);
     expect(refusal.message).not.toContain('next: ');
-    expect(refusal.message).toContain(`post-incomplete: branch-pushed; issue`);
+    expect(refusal.message).toMatch(/; nothing is open$/);
     expect(refusal.message).not.toContain(leakCanary);
-    expect(JSON.stringify(loadRecord(repo, id))).not.toContain(leakCanary);
     expect(state().issues).toEqual([]);
   }));
 

@@ -120,13 +120,12 @@ explicitly unavailable rather than an older timestamp shown as the newest.
 Nothing happens automatically: the
 tool never closes, expires or changes a bounty on its own.
 
-`status` shows the unfinished posts kept here, then the signed-in
+`status` shows the signed-in
 account's open bounties read from GitHub, then the five bounties most recently
 closed, each on one short line from that same listing (`--full` lists all); no
 comments are read for those. `status <id>` reads any one of them, and for a
 closed one says `accepted: #<n> by @<solver>` with the payment line, or `closed,
-nothing accepted`. When GitHub cannot be read, the files are still shown with one
-line saying GitHub was not read. Any clone of the project signed in as the poster
+nothing accepted`. Any clone of the project signed in as the poster
 works the same way.
 
 The read is refused unless the issue names this copy's own repository and
@@ -170,10 +169,10 @@ later without breaking `@1`.
 - `box-bounty/close@2`: `outcome`
 - `box-bounty/look@4`: `files[].change`, `tooLarge.reason`
 - `box-bounty/look@5`: `kind`
-- `box-bounty/post@3`: `outcome`
-- `box-bounty/refusal@3`: `refused`
+- `box-bounty/post@4`: `outcome`
+- `box-bounty/refusal@4`: `refused`
 - `box-bounty/setup@1`: `action`
-- `box-bounty/status@12`: `bounties[].board.kind`, `bounties[].board.payment`, `bounties[].github.lifecycle`, `bounties[].github.state`, `bounties[].github.unavailable.reason`, `bounties[].stage`, `bounties[].waiting.for`, `bounties[].waiting.reason`
+- `box-bounty/status@13`: `bounties[].board.kind`, `bounties[].board.payment`, `bounties[].github.lifecycle`, `bounties[].github.state`, `bounties[].github.unavailable.reason`, `bounties[].stage`, `bounties[].waiting.for`, `bounties[].waiting.reason`
 - `box-bounty/submit@1`: `outcome`
 - `box-bounty/take@2`: `outcome`
 
@@ -182,7 +181,7 @@ later without breaking `@1`.
 What the text view prints as lines — an acting-on notice, a merge
 recognised, an explanation — goes to standard error under
 `--json` for those four, unchanged; standard output carries the document alone. A refusal
-is one document, `box-bounty/refusal@3` (below), with the exit code it always had. `--full` adds
+is one document, `box-bounty/refusal@4` (below), with the exit code it always had. `--full` adds
 nothing to a document — it already carries the full facts.
 
 ### Every command, and a refusal, as data (BT61)
@@ -190,7 +189,7 @@ nothing to a document — it already carries the full facts.
 Since BT61 every command takes `--json` and prints exactly one document on standard output and nothing else there. Without `--json` not one
 character of any command's output changes (a snapshot test pins it). Exit codes are unchanged.
 
-**A refusal or a usage error is a document too**, `box-bounty/refusal@3`, with standard error empty:
+**A refusal or a usage error is a document too**, `box-bounty/refusal@4`, with standard error empty:
 `{schema, command, refused, message, exitCode, usage}`. `refused` is the name the text view prints
 (`<command> refused (<name>)`), `"usage"` for a usage error (exit 2) or `"failed"` for an unexpected failure (exit 1).
 `message` is the whole message, as the text view prints it: it says what is wrong and, where the refusal changed nothing, that it did not. `usage` holds a usage error's usage lines and is `null` otherwise.
@@ -204,7 +203,7 @@ these go here and not to standard output) and `foreignFields` (as above):
 
 | Command | Document | What it carries |
 |---|---|---|
-| `post` | `post@3` | `id`, `outcome` (`posted`, `finished` or `already-open`), `destination`, `repository`, `branch`, `base`, `commit`, `issue {number, url}`, `reward`, `notIncluded` |
+| `post` | `post@4` | `id`, `outcome` (`posted` or `already-open`), `destination`, `repository`, `branch`, `base`, `commit`, `issue {number, url}`, `reward`, `notIncluded` |
 | `edit` | `edit@1` | `id`, `outcome` (`changed` or `unchanged`), `url` |
 | `close` | `close@2` | `id`, `outcome` (`closed`, `already-closed` or `accepted`), `accepted`, `branchKept` |
 | `accept` | `accept@2` | `id`, `n`, `commit`, `solver`, `posted`, `amount`, `recorded` |
@@ -219,18 +218,17 @@ quote, a newline, a control character, a bidi override and a forged-schema fragm
 text appears only under a listed field. A test (`bt61-agreement.test.ts`) maps every labelled line a mutating command prints
 (`github:`, `reward:` ...) to a field the same document carries, and fails when one is missing.
 
-`status --json` (`status@12`) prints `{schema, repository, acting, board,
+`status --json` (`status@13`) prints `{schema, repository, acting, board,
 bounties, closed}` and each bounty carries `id, title, stage, createdAt,
 openedAt, lastActivityAt, baseCommit, reward, payment, board, owed_now,
-github, accepted, corrupt`.
-`bounties` holds the unfinished posts kept here and the open ones read
+github, accepted`.
+`bounties` holds the open ones read
 from GitHub (with an id, that bounty, open or closed). `closed` lists the closed
 ones by `id, title, closedAt, issue, payment` from one listing, `payment` being
 the website's line while money is owed on one of the five most recent.
 `reward` is `null` when neither the website nor the issue states one.
 `payment` on a bounty is `{owed, solver}` on an accepted bounty whose bound
-reward is above $0, or `null`. A file that no longer reads is listed with
-`corrupt: true` and every fact `null`. `github`, when present, names the
+reward is above $0, or `null`. `github`, when present, names the
 repository, branch, bound commit, issue number and URL, the issue's `state`
 beside the publication's own `lifecycle`, its `pullRequests` (every solution that waits for the choice) and any owed `pending` action.
 `look <id> <n> --json` (`look@4`, `kind: "solution"`) prints `{schema, kind, id, n, pullRequest, author,
@@ -431,26 +429,27 @@ website decides about the deal (the reward, who is accepted, what is owed and pa
 The tool needs no account or credential for any of this:
 
 - **`post` asks before it creates anything.** After the refusals that need only this
-  computer and the check for the same task already open, it calls
-  `GET /api/posting-allowed?poster=<GitHub account id>&reward=<dollars>`, which answers
-  exactly `{"allowed":true}` or `{"allowed":false}` by the listing's maximum and writes
-  nothing. Anything but a clear yes within 10 seconds refuses, with nothing written:
-  `Not posted: above your maximum per bounty. Change it: omakasebox.dev/me` or
-  `Not posted: Omakase Box could not be reached`. A stopped post asks again while its
-  issue does not exist, and is finished without asking once it does.
-- **`post` tells the website of the bounty.** Once the issue exists, also when it
-  finishes a stopped post and when the task is already open, it calls `POST /api/bounties/<id>/posted` once with
-  `{"repository", "issue"}` and a 10 second deadline. This call alone lists a bounty.
-  The website believes nothing in the call: it reads the issue from GitHub and lists it,
-  so the amount is the one of that reading and a listed bounty keeps it. A call makes
-  at most 3 GitHub reads, one for an issue in 5 seconds and 5 a minute for the whole
-  site, counted apart from the accept call's. It answers 200 with the bounty, 404
-  (with `not_listed` above the owner's maximum), or 202 when it cannot finish:
-  nothing else lists the bounty, and running `post` again tells the website again.
-  `post` prints nothing more when it is
-  listed, else `Not listed: above your maximum per bounty. Change it: omakasebox.dev/me`
-  or `Omakase Box: not listed yet; run post again`. It never fails
-  because of this call.
+  computer, it calls
+  `GET /api/posting-allowed?poster=<GitHub account id>&reward=<dollars>&repository=<owner/name>&task=<fingerprint>`,
+  which writes nothing. The fingerprint is the SHA-256 of the task as the issue holds it.
+  It answers `{"allowed":true}`; `{"allowed":false,"reason":"above-maximum"}`; or
+  `{"allowed":false,"reason":"already-open","bounty":{…}}` for an open bounty of the same
+  project, poster and task. Anything else within 10 seconds refuses, with nothing made:
+  `Not posted: above your maximum per bounty (omakasebox.dev/me)` or
+  `Not posted: Omakase Box could not be reached`.
+- **`post` tells the website of the bounty, until it is listed.** Once the issue exists it
+  calls `POST /api/bounties/<id>/posted` with `{"repository", "issue"}`. This call alone
+  lists a bounty. The website believes nothing in the call: it reads the issue from GitHub
+  and lists it, so the amount is the one of that reading and a listed bounty keeps it. A
+  call makes at most 3 GitHub reads, one for an issue in 5 seconds and 10 a minute for the
+  whole site, counted apart from the accept call's. It answers 200 with the bounty, 404
+  (with `not_listed` above the owner's maximum), 409 `already-open` with the other bounty,
+  or 202 when it cannot finish. With no answer or any other, `post` tells it again every 5
+  seconds, for at most 60 seconds in all.
+- **Two posts of one task.** The website saves a new open bounty only when no other open
+  bounty has the same project, poster and task; the statement that saves it decides. An
+  edit or a reopening on GitHub can still make two saved bounties equal. With no website
+  set there is no check for the same task, and nothing is told.
 - **`edit`, `close` and `submit` tell the website of a change.** As their last step,
   `edit` only when it changed something, they call `POST /api/bounties/<id>/changed`
   once, with no body and the same 10 second deadline. Whatever it answers, the
@@ -638,16 +637,14 @@ GitHub closes the open pull requests into a removed branch. The accepted solutio
 `accept` and `close` write no comment but the accept comment and never rewrite the
 issue.
 
-If a push succeeds but the issue cannot be opened, the refusal is
-`github-post-incomplete`. The record states the known outside state. Run the
-same `post` again to finish; it recovers an issue whose response was lost
-and never creates a second listing. To remove a partial post instead, run
-`close <id>`. Nothing here sends money or posts to a bounty site.
+A step of `post` that fails refuses by that step's own name, after what the run
+made was taken away (above). Nothing here sends money or posts to a bounty site.
 
 ## What this computer keeps
 
-The installed skill, a solver's work folder `<home>/omakase-box/<id>`, and the
-file of an interrupted step inside `.git/omakase-box/`. There is no settings
+The installed skill, a solver's work folder `<home>/omakase-box/<id>`, the take
+file and the lock of a command that is changing a bounty, both inside
+`.git/omakase-box/`. There is no settings
 folder. Posting, merging and closing need no approval: the tool is for an agent
 to use without asking.
 
@@ -669,46 +666,38 @@ code is included automatically. The title is made from the first non-empty
 line: a leading Markdown heading marker is removed, it stops at the first
 sentence and keeps at most 80 characters before the ellipsis.
 
-Running the same post twice never makes two bounties. "The same task text" is
-the text with `\r\n` read as `\n`, trimmed, and exactly equal.
+A post ends in one of two ways: posted and listed, or not posted. It pushes the
+branch, creates the issue and tells the website. When a step fails, or the
+website refuses the bounty or does not list it within a minute, what this run
+made is taken away: its issue is closed, the website is told of that, and its
+branch is removed. The command fails with the reason and `nothing is open`; if
+closing or removing failed too, it names the issue or the branch that is left.
+A post that stops is not remembered: running `post` again is a new post. If the
+command is killed, or GitHub's answer to creating the issue is lost, a branch or
+an unlisted issue can stay; the website does not list such an issue.
 
-- An unfinished post of the task on this computer, for the same repository and
-  account, is finished with its frozen commit, id, title, body and reward. A
-  different `--reward` refuses `post-unfinished`.
-- A task already open on GitHub (an open `box-bounty` issue of the signed-in
-  account, with a bounty marker or our title, holding exactly this text) is shown, nothing
-  is posted and the website is told of it again, when `--reward` is the one it states (or it states none that reads) and
-  nothing is accepted.
-  Another reward refuses `already-open`: `<id> is already open for $<n>`, then
-  ` with 2 solutions waiting` for its open pull requests (left out when it cannot
-  be read). With an accepted solution, whatever the reward, it refuses
-  `already-open`: `<id> has an accepted solution and is not closed yet`. A closed issue does not count. If the
-  list cannot be read, nothing is posted.
-- Otherwise the record is written, the branch pushed, the issue created and the
-  When posted, the file and its ref are removed. A first push GitHub
-  refuses removes both, so the next run starts from the new `HEAD`.
-
-Posts of one task on one computer run one at a time; a second one refuses
-`bounty-busy`.
+A task already open is shown and nothing is posted, when `--reward` is the one
+it has and nothing is accepted. Another reward refuses `already-open`: `<id> is
+already open for $<n>`, then ` with 2 solutions waiting` for its open solutions.
+With an accepted solution, whatever the reward, it refuses `already-open`: `<id>
+has an accepted solution and is not closed yet`. A closed bounty does not count.
+When another post of the task is saved first, this one is taken away and ends
+the same way.
 
 ## What is kept — the bounty outlives the agent
 
-A computer keeps a bounty only while its post is unfinished: one plain JSON file,
-`<git-common-dir>/omakase-box/<id>.json`, so every worktree of a clone sees the
-same. The command that finishes the post deletes it. A posted, accepted or closed
-bounty has no file: it is read from GitHub each time, and nothing read there is
-written to disk.
+A computer keeps nothing of a bounty: it is read from GitHub each time, and
+nothing read there is written to disk. Files an earlier version left are not read.
 
 A command that changes a bounty holds a lock for that id; a second one refuses at
-once (`bounty-busy`), and a lock whose process no longer runs is taken over. A
-file that cannot be read is named with its path (`record-corrupt`), never
-overwritten or deleted. A command that is stopped is finished by running it
-again.
+once (`bounty-busy`), and a lock whose process no longer runs is taken over.
+`post` takes none. A command on a bounty that is stopped is finished by running
+it again.
 
 Stages:
 
 ```
-posting → posted → accepted → closed
+posted → accepted → closed
 ```
 
 `status` lists open bounties first. A solution is named by its pull request
