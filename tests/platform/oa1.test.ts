@@ -307,8 +307,8 @@ describe('pf79.sql', () => {
   it('a board that still has pull_requests.pushed is read and paid, and the same after the column is dropped', async () => {
     await tearDown();
     await setUp(schemaFileAt('cafe35924119ebbf234f65f5e4c7cdee5e2a3c7f'));
-    // pf80.sql, pf81.sql and cr1.sql run before a deploy, so the code under test always finds what they add.
-    for (const file of ['pf80.sql', 'pf81.sql', 'cr1.sql']) {
+    // pf80.sql, pf81.sql, cr1.sql and dk1.sql run before a deploy, so the code under test always finds what they add.
+    for (const file of ['pf80.sql', 'pf81.sql', 'cr1.sql', 'dk1.sql']) {
       const added = readFileSync(new URL(`../../packages/box-platform/migrations/${file}`, import.meta.url), 'utf8').replace(/^--.*$/gm, '');
       for (const statement of added.split(';').filter(one => one.trim() !== '')) await run(statement);
     }

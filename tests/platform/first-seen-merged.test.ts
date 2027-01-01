@@ -36,7 +36,7 @@ async function minutes(count: number, until: () => boolean = () => false): Promi
   }
   return count;
 }
-const merged = (n: number, closed: boolean): StandinIssue => ({ id: idOf(n), repository: REPO, number: 20 + n, title: `Posted ${n}`, task: 'Do it', poster: 'owner', amount: 45, createdAt: at(1), state: closed ? 'closed' : 'open', ...(closed ? { closed_at: at(5) } : {}),
+const merged = (n: number, closed: boolean): StandinIssue => ({ id: idOf(n), repository: REPO, number: 20 + n, title: `Posted ${n}`, task: `Do it ${n}`, poster: 'owner', amount: 45, createdAt: at(1), state: closed ? 'closed' : 'open', ...(closed ? { closed_at: at(5) } : {}),
   pulls: [{ number: 40 + n, author: 'solver', state: 'closed', merged_at: at(5), created_at: at(2) }] });
 
 describe.each(['stripe'] as const)('a pull request first seen merged: %s', rail => {

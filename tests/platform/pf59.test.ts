@@ -87,7 +87,7 @@ const HIGHEST = 100000;
 async function merged(amount: number, over: Partial<StandinIssue> & { mergedAt?: number } = {}): Promise<string> {
   const { mergedAt = r.clock.at, ...rest } = over;
   const id = `bt-${String(next).padStart(12, '0')}`;
-  const closed = { id, repository: LEDGER, number: next, title: 'Fix it', task: 'Fix it.', poster: OWNER.login, amount, createdAt: at(-30), state: 'closed', closedAt: new Date(mergedAt).toISOString(),
+  const closed = { id, repository: LEDGER, number: next, title: 'Fix it', task: `Fix it. ${next}`, poster: OWNER.login, amount, createdAt: at(-30), state: 'closed', closedAt: new Date(mergedAt).toISOString(),
     pulls: [{ number: 100 + next, author: SOLVER.login, state: 'closed', merged_at: new Date(mergedAt).toISOString(), created_at: at(-20) }], ...rest } as StandinIssue;
   next += 1;
   const listedOpen: StandinIssue = closed.state === 'closed' ? { ...closed, state: 'open', closedAt: undefined, pulls: closed.pulls?.map(pull => ({ ...pull, state: 'open', merged_at: undefined })) } as unknown as StandinIssue : closed;

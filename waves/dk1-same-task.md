@@ -26,6 +26,9 @@ Base: `f85b7c51` (`origin/master`) · Branch: `wave/dk1-same-task`
 - A bounty whose listing answers were all lost is closed by the tool; the website is told, and reads it.
 - A bounty the website no longer asks about (paid or disputed) keeps an empty `task_key`.
 - With no website set there is no check for the same task.
+- The website's answer can trail GitHub. It reads one bounty once in five seconds (and ten `changed` calls a minute), so a
+  `close` told sooner is read at its next scheduled run, and until then posting the same task is answered as open.
+  `scripts/sandbox-runs.mjs` therefore has the website read after it closes.
 
 ## Changed expectations
 - bt11.test.ts::a record carrying a malformed reward reads as corrupt, not as an amount — a bounty has no file any more, so there is nothing to keep, read or finish

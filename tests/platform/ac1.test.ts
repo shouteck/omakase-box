@@ -14,7 +14,7 @@ const SHA = 'a'.repeat(40);
 const idOf = (n: number) => `bt-${String(n).padStart(12, '0')}`;
 const before = (ms: number) => new Date(NOW - ms).toISOString();
 const bounty = (n: number): StandinIssue => ({
-  id: idOf(n), repository: REPOSITORY, number: n, title: 't', task: 't', poster: OWNER, amount: 45, createdAt: before(DAY), comments: [],
+  id: idOf(n), repository: REPOSITORY, number: n, title: 't', task: `t ${n}`, poster: OWNER, amount: 45, createdAt: before(DAY), comments: [],
   pulls: [{ number: 100 + n, author: 'example-fern', state: 'open', created_at: before(DAY), commits: [SHA] }]
 });
 

@@ -11,7 +11,8 @@ const REPOSITORY = 'example-tidepool/ledger';
 const OTHER = 'example-tidepool/charts';
 const DAY = 24 * 60 * MINUTE;
 const issue = (over: Partial<StandinIssue> = {}): StandinIssue => ({
-  id: A, repository: REPOSITORY, number: 44, title: 'Skip no months', task: 'Fix the 31st.',
+  id: A, repository: REPOSITORY, number: 44, title: 'Skip no months', // Two open bounties of one poster cannot have one task (DK1).
+  task: over.number === undefined ? 'Fix the 31st.' : `Fix the 31st. (${over.number})`,
   poster: 'example-mara', amount: 45, createdAt: new Date(NOW - 4 * DAY).toISOString(), pulls: [], ...over
 });
 const iso = (at: number) => new Date(at).toISOString();

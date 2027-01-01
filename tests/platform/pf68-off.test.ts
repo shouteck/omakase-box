@@ -60,7 +60,7 @@ const toolSays = async (id: string) => checkedPaying(await get(`/bounties/${id}.
 async function posted(amount: number): Promise<string> {
   const number = next; next += 1;
   const id = `bt-${String(number).padStart(12, '0')}`;
-  r.standin.issues.push({ id, repository: LEDGER, number, title: 'Fix it', task: 'Fix it.', poster: OWNER.login, amount, createdAt: at(-30), state: 'open',
+  r.standin.issues.push({ id, repository: LEDGER, number, title: 'Fix it', task: `Fix it. ${number}`, poster: OWNER.login, amount, createdAt: at(-30), state: 'open',
     pulls: [{ number: 100 + number, author: SOLVER.login, state: 'open', created_at: at(-20) }] } as unknown as StandinIssue);
   await read();
   return id;
