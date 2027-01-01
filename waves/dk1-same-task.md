@@ -77,6 +77,7 @@ Base: `f85b7c51` (`origin/master`) · Branch: `wave/dk1-same-task`
 - wp1.test.ts::below, at and above the maximum; a poster not known has the default; the answer holds nothing else — the question now names project and task, and a no says its reason
 - wp1.test.ts::a value of the wrong shape is 400, and nothing is read from GitHub or written — retitled; tests/platform/dk1.test.ts checks each value of the new question
 - bt18.test.ts::3. post --task=TASK.md --reward=1 is the same as the spaced form — with no website set nothing says the task is open, so the second form posts again
+- tests/box/bounty/bt23.test.ts — its one test read a planted record file, and a bounty has no file any more
 - tests/box/bounty/bt23-review.test.ts — its last test read a planted record file, and a bounty has no file any more
 - bt62.test.ts::the static surface is not empty: the walkers found the table, the codes and the refusals — the refusals of kept files and unfinished posts are removed: 76
 - fx1.test.ts::refuses, saying how many solutions wait, and writes nothing to GitHub; the same reward shows the bounty — the website answers whether the task is open; tests/box/bounty/dk1.test.ts, found by the first question
