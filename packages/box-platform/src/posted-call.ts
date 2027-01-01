@@ -8,7 +8,7 @@ import { defaultMaximum } from './automatic.js';
 import { BudgetSpent, type Env, GitHub, GitHubUnavailable } from './github.js';
 import { makePictures } from './picture.js';
 import { listNamedIssue, mayPost } from './refresh.js';
-import { log } from './store.js';
+import { IS_OPEN, log, SOLUTION } from './store.js';
 
 /** The issue, the repository when it is not held, and a member's branch. */
 const READS = 3;
@@ -65,4 +65,37 @@ export async function allowedCall(env: Env, query: URLSearchParams): Promise<Res
   const reward = query.get('reward');
   if (poster === null || reward === null || !WHOLE.test(poster) || !WHOLE.test(reward)) return json(400, { error: 'Send ?poster=<GitHub account id>&reward=<whole dollars>.' });
   return json(200, { allowed: await mayPost(env.DB, Number(poster), Number(reward), defaultMaximum(env)) });
+}
+
+const HASH = /^[a-f\d]{64}$/;
+const ASK_KEYS = 'poster,repository,reward,task';
+
+const whole = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 1 && (value as number) < 1e15;
+
+interface Open { id: string; issue: number; reward: number; commit: string; accepted: number; solutions: number }
+
+/**
+ * POST /api/posting-allowed, with exactly {"poster": <GitHub id>, "reward": <dollars>, "repository": "owner/name",
+ * "task": <fingerprint>}. The same task already open is answered with that bounty, the newest issue when there are several,
+ * and its solutions that are not the poster's own; else a reward above the poster's maximum is refused, never saying the
+ * maximum; else yes. Nothing is read from GitHub and nothing is written.
+ */
+export async function sameTaskCall(request: Request, env: Env): Promise<Response> {
+  const malformedAsk = (): Response => json(400, { error: 'Send {"poster":<GitHub account id>,"reward":<whole dollars>,"repository":"owner/name","task":"<64 hex>"}. Nothing changed.' });
+  let body: Record<string, unknown> | null;
+  try { body = JSON.parse(await request.text()) as typeof body; } catch { return malformedAsk(); }
+  if (body === null || typeof body !== 'object' || Object.keys(body).sort().join() !== ASK_KEYS) return malformedAsk();
+  const { poster, reward, repository, task } = body;
+  if (!whole(poster) || !whole(reward) || typeof repository !== 'string' || !REPOSITORY.test(repository)
+    || typeof task !== 'string' || !HASH.test(task)) return malformedAsk();
+
+  const found = await env.DB.prepare(`SELECT b.id AS id, b.issue_number AS issue, b.amount AS reward, b.work_commit AS "commit",
+      EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id) AS accepted,
+      (SELECT COUNT(*) FROM pull_requests p WHERE p.bounty_id = b.id AND ${SOLUTION} AND ${IS_OPEN}
+        AND CASE WHEN p.author_id IS NOT NULL AND b.poster_id IS NOT NULL THEN p.author_id != b.poster_id ELSE p.author != b.poster COLLATE NOCASE END) AS solutions
+    FROM bounties b WHERE b.repository = ? AND b.poster_id = ? AND b.task_key = ? AND b.issue_state = 'open' AND b.gone_at IS NULL
+    ORDER BY b.issue_number DESC, b.id LIMIT 1`).bind(repository, poster, task).first<Open>();
+  if (found !== null) return json(200, { allowed: false, reason: 'already-open', bounty: { ...found, accepted: found.accepted === 1 } });
+  if (!await mayPost(env.DB, poster, reward, defaultMaximum(env))) return json(200, { allowed: false, reason: 'above-maximum' });
+  return json(200, { allowed: true });
 }

@@ -3,10 +3,10 @@
 import { RepositoryUnanswered } from './github.js';
 import { type FormatRead, MINIMUM_REWARD_USD, readFormat } from '../../box-bounty/format.js';
 import { samePerson } from '../../box-bounty/decisions.js';
-import { markedTask, titleId, titleIn, visibleText } from '../../box-bounty/task-text.js';
+import { markedTask, taskKeyText, titleId, titleIn, visibleText } from '../../box-bounty/task-text.js';
 import { BudgetSpent, type Env, GitHub, GitHubUnavailable, isPublicRepository } from './github.js';
 import { defaultMaximum } from './automatic.js';
-import { aboveMaximumKey, claimedBefore, claimText, type Db, getMeta, getMetas, log, metaStatement, promiseKey, purgeRepository, removeBounty, runAll, setMeta, type Statement, isGone, isOwed, OWED } from './store.js';
+import { aboveMaximumKey, claimedBefore, claimText, type Db, digestOf, getMeta, getMetas, log, metaStatement, promiseKey, purgeRepository, removeBounty, runAll, setMeta, type Statement, isGone, isOwed, OWED } from './store.js';
 import { REWARD_REMOVED } from './charge.js';
 import { DAY_MS, fillToDo, PASS_KEY, payLine, pictureLine, pictureLineForPulls, pictureLineOnChange } from './to-do.js';
 import { circle } from './circle.js';
@@ -130,7 +130,7 @@ async function admittedPoster(env: Env, github: GitHub, listed: Listed, held: He
   return false;
 }
 
-function issueStatements(db: Db, listed: Listed, now: number): Statement[] {
+async function issueStatements(db: Db, listed: Listed, now: number): Promise<Statement[]> {
   const { issue } = listed;
   const body = issue['body'] as string;
   const { format } = listed;
@@ -138,12 +138,14 @@ function issueStatements(db: Db, listed: Listed, now: number): Statement[] {
   const posterId = (issue['user'] as Record<string, unknown>)['id'];
   // PF63: amount is written once. A bounty that left the board and came back takes the reward it was first listed at.
   const state = issue['state'] === 'closed' ? 'closed' : 'open';
-  return [pictureLineOnChange(db, value.id, state, now), db.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, closed_at, amount, created_at, work_commit, mark)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT CAST(value AS INTEGER) FROM meta WHERE key = ?), ?), ?, ?, '')
-    ON CONFLICT (id) DO UPDATE SET title = excluded.title, task = excluded.task, poster = excluded.poster, poster_id = excluded.poster_id, issue_state = excluded.issue_state, closed_at = excluded.closed_at, work_commit = excluded.work_commit`)
-    .bind(value.id, listed.repository, issue['number'] as number, titleOf(issue['title'] as string, value.id, body), taskOf(body, format.start),
+  const task = taskOf(body, format.start);
+  const key = await digestOf(taskKeyText(task));
+  return [pictureLineOnChange(db, value.id, state, now), db.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, closed_at, amount, created_at, work_commit, mark, task_key)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT CAST(value AS INTEGER) FROM meta WHERE key = ?), ?), ?, ?, '', ?)
+    ON CONFLICT (id) DO UPDATE SET title = excluded.title, task = excluded.task, poster = excluded.poster, poster_id = excluded.poster_id, issue_state = excluded.issue_state, closed_at = excluded.closed_at, work_commit = excluded.work_commit, task_key = excluded.task_key`)
+    .bind(value.id, listed.repository, issue['number'] as number, titleOf(issue['title'] as string, value.id, body), task,
       (issue['user'] as Record<string, string>)['login']!, Number.isSafeInteger(posterId) ? posterId as number : null, state,
-      typeof issue['closed_at'] === 'string' ? issue['closed_at'] : null, promiseKey(listed.repository, value.id), value.reward.amount, value.createdAt, value.workCommit),
+      typeof issue['closed_at'] === 'string' ? issue['closed_at'] : null, promiseKey(listed.repository, value.id), value.reward.amount, value.createdAt, value.workCommit, key),
   // The poster's id is what the card and the switch hang on, and a returning bounty may hold an acceptance already.
   payLine(db, now, 'b.id = ?', [value.id])];
 }
@@ -233,7 +235,7 @@ async function storeIssue(env: Env, github: GitHub, listed: Listed, now: number)
     await runAll(db, aboveMaximumStatements(db, listed, now));
     return false;
   }
-  const statements = issueStatements(db, listed, now);
+  const statements = await issueStatements(db, listed, now);
   await runAll(db, [...back, ...statements, ...(held === null ? [aboveMaximumForget(db, listed)] : [])]);
   return true;
 }

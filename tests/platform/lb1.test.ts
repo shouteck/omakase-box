@@ -142,6 +142,7 @@ function live(): DatabaseSync {
   const files = readdirSync(fileURLToPath(new URL('../../packages/box-platform/migrations/', import.meta.url))).sort();
   for (const name of files.filter(name => name.startsWith('pf') && !held.has(name) && !OLDER.includes(name))) db.exec(read(name));
   db.exec(read('cr1.sql'));
+  db.exec(read('dk1.sql'));
   for (const [id, posterId] of [['by-id', 8001], ['by-name', null]] as const) {
     db.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, amount, created_at, work_commit, seen_at) VALUES (?, 'a/b', 1, 't', 't', 'Owner', ?, 'open', 45, '2026', 'c', 1)`).run(id, posterId);
   }
