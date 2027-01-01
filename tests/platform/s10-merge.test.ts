@@ -66,8 +66,8 @@ async function seed(id: string, issueNumber: number, pulls: Seed[], accepted: nu
   await run(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, amount, created_at, work_commit) VALUES (?, ?, ?, 't', 't', 'owner', 8001, 'closed', 45, ?, ?)`, id, REPO, issueNumber, at(-10), 'e'.repeat(40));
   if (charging) await run("INSERT INTO charges (bounty_id, state, at) VALUES (?, 'charging', 0)", id);
   for (const one of pulls) {
-    await run(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, head_sha) VALUES (?, ?, ?, ?, 'merged', ?, ?, ?)`,
-      id, one.number, one.who.login, one.authorId === undefined ? one.who.github_id : one.authorId, at(1), at(5), 'a'.repeat(40));
+    await run(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, head_sha) VALUES (?, ?, ?, ?, 'open', ?, ?)`,
+      id, one.number, one.who.login, one.authorId === undefined ? one.who.github_id : one.authorId, at(1), 'a'.repeat(40));
   }
   if (accepted !== null) await run('INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at) VALUES (?, ?, ?, 1, ?)', id, accepted, 'a'.repeat(40), at(20));
 }
@@ -181,7 +181,7 @@ describe('read from GitHub', () => {
     await settle();
     expect(stripe.charged()).toHaveLength(1);
     expect(await charge()).toMatchObject({ state: 'paid', pull_number: 41 });
-    expect((await facts()).solutions[0].state).toBe('merged');
+    expect((await facts()).solutions[0].state).toBe('open');
   });
 
   it.each([
@@ -256,6 +256,7 @@ describe('pf73 on a filled database', () => {
     await paying();
     await run('ALTER TABLE pull_requests ADD COLUMN head_on_default_at_sight INTEGER');
     await run('ALTER TABLE pull_requests ADD COLUMN on_default INTEGER');
+    await run('ALTER TABLE pull_requests ADD COLUMN merged_at TEXT');
     await run("DELETE FROM migrations WHERE name = 'pf73.sql'");
     await run('INSERT INTO repositories (name, default_branch, read_at) VALUES (?, ?, ?)', REPO, 'main', NOW);
     for (const [index, entry] of old.entries()) {
@@ -295,6 +296,8 @@ describe('checks/pf76.sql', () => {
     const check = () => db.prepare(read('checks/pf76.sql').replace(/^--.*$/gm, '')).all();
     // The older table needs seen_at; the schema no longer has it.
     const seen = db.prepare("SELECT 1 FROM pragma_table_info('bounties') WHERE name = 'seen_at'").get() === undefined ? ['', ''] : [', seen_at', ', 1'];
+    // The read is of the older table, which kept a merge as a state of its own.
+    if (db.prepare("SELECT 1 FROM pragma_table_info('pull_requests') WHERE name = 'merged_at'").get() === undefined) db.exec('ALTER TABLE pull_requests ADD COLUMN merged_at TEXT');
     db.exec(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, amount, created_at, work_commit${seen[0]}) VALUES ('bt-1', 'a/b', 1, 't', 't', 'owner', 8001, 'closed', 45, '2026-01-01', 'c'${seen[1]});
       INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at) VALUES ('bt-1', 1, 'owner', 8001, 'merged', '2026-01-01', '2026-01-02')`);
     expect(check()).toEqual([]);

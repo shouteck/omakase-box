@@ -1,6 +1,6 @@
 import { parseNameStatus } from './publish-plan.js';
 import { titleId } from './task-text.js';
-import { bountyPulls, isMergedOnGitHub, posterOf, readStanding } from './accept.js';
+import { bountyPulls, posterOf, readStanding } from './accept.js';
 import { samePerson } from './decisions.js';
 import { boardAddress, dealUnknown } from './board.js';
 import { invalid,isObject,type GitHubPublication,remoteGit,api,pages,number,redact,login,namesGitHubCause,remoteBranchSha } from './gh.js';
@@ -23,7 +23,7 @@ export function readWaitingPullRequests(root: string, publication: Pick<GitHubPu
   // per-request `pulls/<n>/files` reads do not run. Any new, re-pushed or
   // collected request — or a moved base — changes the key and pays the
   // full read.
-  const facts: { entry: unknown; n: number; commit: string; author: string; at: string; merged: boolean }[] = [];
+  const facts: { entry: unknown; n: number; commit: string; author: string; at: string }[] = [];
   for (const entry of data) {
     if (!isObject(entry) || !isObject(entry['user'])) return invalid('github-response-invalid', 'GitHub returned an unreadable pull request');
     if (entry['draft'] === true) continue;
@@ -33,7 +33,7 @@ export function readWaitingPullRequests(root: string, publication: Pick<GitHubPu
     if (merged && samePerson({ login: author, id: typeof entry['user']['id'] === 'number' ? entry['user']['id'] : null }, posterOf(publication))) continue;
     const n = number(entry['number']);
     if (!isObject(entry['head']) || typeof entry['head']['sha'] !== 'string' || !/^[a-f\d]{40}$/.test(entry['head']['sha'])) return invalid('github-response-invalid', 'GitHub returned an unreadable solution commit');
-    facts.push({ entry, n, commit: entry['head']['sha'], author, at: typeof entry['created_at'] === 'string' ? entry['created_at'] : '', merged });
+    facts.push({ entry, n, commit: entry['head']['sha'], author, at: typeof entry['created_at'] === 'string' ? entry['created_at'] : '' });
   }
   return facts;
 }
@@ -44,16 +44,15 @@ export function listGitHubAnswers(root: string, id: string, record = loadRecord(
   const { repository, branch } = record.github;
   const facts = readWaitingPullRequests(root, record.github, {});
   const lines = [`GitHub answers for ${id} against ${branch}:`];
-  for (const { n, commit, author, merged } of facts) {
+  for (const { n, commit, author } of facts) {
     const files = pages(root, `repos/${repository}/pulls/${n}/files`);
     const names = files.map(file => isObject(file) && typeof file['filename'] === 'string' ? redact(quoteForeign(file['filename'])) : invalid('github-response-invalid', 'GitHub returned unreadable changed files'));
     const changed = names.length === 0 ? '' : `: ${names.join(', ')}`;
-    lines.push(`  #${n} by ${author}${merged ? ', merged' : ''}${changed}; commit ${commit.slice(0, 7)}`);
+    lines.push(`  #${n} by ${author}${changed}; commit ${commit.slice(0, 7)}`);
   }
   if (facts.length === 0) lines.push(NONE_OPEN);
-  record.github.availablePullRequests = facts.filter(fact => !fact.merged).map(({ n, commit, at, author }) => ({ n, commit, at, author }));
+  record.github.availablePullRequests = facts.map(({ n, commit, at, author }) => ({ n, commit, at, author }));
   saveRecord(root, record);
-  record.merged = facts.filter(fact => fact.merged).map(({ n, commit, author }) => ({ n, head: commit.toLowerCase(), author }));
   return lines.join('\n');
 }
 
@@ -68,21 +67,18 @@ export function refreshGitHubStatus(root: string, record: BountyRecord): void {
     if (!publication.body.includes(`<!-- box-bounty:${record.id} -->`) && titleId(publication.title) !== record.id) return invalid('github-issue-mismatch', `the issue is not this bounty's; nothing was read from it`);
     const answers = listGitHubAnswers(root, record.id, record);
     publication.answers = { at: new Date().toISOString(), text: answers };
-    const merged = record.merged ?? [];
     // With a website set only its record says what is accepted; with no usable answer from it, that is not worked out here.
-    // With no website, the comments are read only when they can matter: a closed issue, a merged pull request, or an issue
-    // with comments.
+    // With no website, the comments are read only when they can matter: a closed issue, or an issue with comments.
     const unknown = dealUnknown(root, record);
     const board = boardAddress() !== '';
     if (unknown || board) {
       delete record.accepted;
       if (record.stage === 'accepted') record.stage = closed ? 'closed' : 'posted';
     }
-    if (!unknown && (board || closed || merged.length > 0 || publication.comments !== 0)) readStanding(root, record);
+    if (!unknown && (board || closed || publication.comments !== 0)) readStanding(root, record);
     const accepted = record.accepted;
     // AC1: with a solution accepted, or when that is not known, the listing says nothing of waiting.
     if (unknown || accepted !== undefined) publication.answers = { ...publication.answers, text: withoutNoneOpen(publication.answers.text) };
-    record.landed = accepted !== undefined && (merged.some(solution => solution.n === accepted.n) || isMergedOnGitHub(root, publication.repository, accepted.n));
     publication.unavailableAt = null;
     publication.unavailableReason = null;
   } catch (error) {

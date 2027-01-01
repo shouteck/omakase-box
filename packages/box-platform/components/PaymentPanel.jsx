@@ -110,8 +110,8 @@ export default function PaymentCard({ id, b, amount, state, issue, onView }) {
   // A payment on its way (the run will charge it, no one clicks): no Pay button, and the amount says so.
   const coming = view?.needs === 'coming';
   const note = coming ? null : chargeNote(view);
-  // The solver's answer to a payment owed to them (or one the owner recorded by hand): one window, "I got paid".
-  const gotPaid = view?.can_answer && view.receipt?.says !== 'received' && (side.kind === 'owed' || side.kind === 'marked-solver');
+  // The solver's answer to a payment owed to them: one window, "I got paid".
+  const gotPaid = view?.can_answer && view.receipt?.says !== 'received' && side.kind === 'owed';
   // The prompt names this bounty's own address on the board. Its wording is approved by the owner.
   const copy = `Solve this bounty with Omakase Box: ${typeof window === 'undefined' ? '' : window.location.origin}/b/${b.id}/`;
 

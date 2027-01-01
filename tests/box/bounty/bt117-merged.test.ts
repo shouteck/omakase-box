@@ -42,7 +42,7 @@ const WAYS: [string, (g: GithubFixture, n: number) => void][] = [
 
 const solve = (g: GithubFixture, author: string, file = `${author}.txt`) => g.pr(author, { [file]: `${author}\n` });
 const posted = (run: (g: GithubFixture) => void, reward = 0) => () => fixture(g => { run(g); }, undefined, undefined, reward);
-const entry = (g: GithubFixture) => (statusDocument(g.repo, { id: g.id }, () => {})['bounties'] as { notAccepted: { n: number; state: string }[] }[])[0]!;
+const entry = (g: GithubFixture) => (statusDocument(g.repo, { id: g.id }, () => {})['bounties'] as { github: { pullRequests: { n: number }[] } }[])[0]!;
 const texts = (g: GithubFixture) => [renderStatus(g.repo), renderStatus(g.repo, { id: g.id })];
 const writes = (g: GithubFixture) => ({ comments: g.state().comments.length, body: g.state().issues[0]!.body, state: g.state().issues[0]!.state, tip: tipOf(g) });
 const short = (g: GithubFixture, n: number) => headOfPull(g, n)!.slice(0, 12);
@@ -51,15 +51,17 @@ describe('BT117: the rule table', { timeout: 180000 }, () => {
   it.each(WAYS)('merged by %s and not accepted: status names it with its commit, and accept takes it', (_way, merge) => posted(g => {
     solve(g, 'solver1'); merge(g, 1);
     for (const text of texts(g)) {
-      expect(text).toContain('#1 by solver1, merged: "app.txt", "solver1.txt"');
+      expect(text).toContain('#1 by solver1: "app.txt", "solver1.txt"');
+      expect(text).not.toMatch(/\bmerged\b/i);
       expect(text).toContain(`; commit ${String(headOfPull(g, 1)).slice(0, 7)}`);
       expect(text).not.toContain('accepted: #1');
     }
-    expect(entry(g)).toMatchObject({ notAccepted: [{ n: 1, state: 'merged' }] });
+    expect(entry(g)).toMatchObject({ github: { pullRequests: [{ n: 1 }] } });
+    expect(entry(g)).not.toHaveProperty('notAccepted');
     expect(g.state().comments).toEqual([]);
     expect(acceptBounty(g.repo, g.id, 1, headOfPull(g, 1)!).posted).toBe(true);
     expect(renderStatus(g.repo, { id: g.id })).toContain('accepted: #1 by');
-    expect(renderStatus(g.repo, { id: g.id })).toContain(', merged on GitHub');
+    expect(renderStatus(g.repo, { id: g.id })).not.toMatch(/\bmerged\b/i);
     expect(closeBounty(g.repo, g.id).outcome).toBe('accepted');
   })());
 
@@ -70,7 +72,8 @@ describe('BT117: the rule table', { timeout: 180000 }, () => {
     expect(g.state().comments).toEqual([]);
     expect(g.state().issues[0]!.state).toBe('closed');
     expect(tipOf(g)).toBe(tip);
-    expect(renderStatus(g.repo, { id: g.id })).toContain('#1 by solver1, merged, not accepted');
+    expect(renderStatus(g.repo, { id: g.id })).toContain('closed, nothing accepted');
+    expect(renderStatus(g.repo, { id: g.id })).not.toMatch(/\bmerged\b|#1 by/i);
   })());
 
   it('with one merged, another solution can be accepted', posted(g => {
@@ -82,10 +85,11 @@ describe('BT117: the rule table', { timeout: 180000 }, () => {
   it('two merged: both are listed and either can be accepted; once one is, no other', posted(g => {
     solve(g, 'solver1'); solve(g, 'solver2'); mergeA(g, 1); mergeA(g, 2);
     for (const text of texts(g)) {
-      expect(text).toContain('#1 by solver1, merged');
-      expect(text).toContain('#2 by solver2, merged');
+      expect(text).toContain('#1 by solver1: ');
+      expect(text).toContain('#2 by solver2: ');
+      expect(text).not.toMatch(/\bmerged\b/i);
     }
-    expect(entry(g).notAccepted).toEqual([expect.objectContaining({ n: 1, state: 'merged' }), expect.objectContaining({ n: 2, state: 'merged' })]);
+    expect(entry(g).github.pullRequests).toEqual([expect.objectContaining({ n: 1 }), expect.objectContaining({ n: 2 })]);
     expect(acceptBounty(g.repo, g.id, 2, headOfPull(g, 2)!).posted).toBe(true);
     const before = writes(g);
     refused(() => acceptBounty(g.repo, g.id, 1, headOfPull(g, 1)!), 'already-accepted');
@@ -94,8 +98,8 @@ describe('BT117: the rule table', { timeout: 180000 }, () => {
 
   it('the poster\'s own merged pull request is no solution', posted(g => {
     solve(g, 'owner'); mergeA(g, 1);
-    for (const text of texts(g)) expect(text).not.toMatch(/accepted: #|, merged/);
-    expect(entry(g).notAccepted).toEqual([]);
+    for (const text of texts(g)) expect(text).not.toMatch(/accepted: #|#1 by|\bmerged\b/i);
+    expect(entry(g).github.pullRequests).toEqual([]);
     expect(closeBounty(g.repo, g.id).outcome).toBe('closed');
   }));
 
@@ -105,14 +109,14 @@ describe('BT117: the rule table', { timeout: 180000 }, () => {
     git(g.repo, ['-c', 'user.name=poster', '-c', 'user.email=poster@test.invalid', 'merge', '-q', '--no-ff', '-m', 'by hand', sha]);
     const before = writes(g);
     for (const text of texts(g)) expect(text).not.toContain('not accepted');
-    expect(entry(g).notAccepted).toEqual([]);
+    expect(entry(g).github.pullRequests).toEqual([expect.objectContaining({ n: 1 })]);
     expect(writes(g)).toEqual(before);
     expect(loadRecord(g.repo, g.id).stage).toBe('posted');
   }));
 });
 
 describe('BT117: accepted on the posting copy, merged on GitHub, closed on another', { timeout: 180000 }, () => {
-  it('B shows it accepted and merged, and its close settles it; A then finds it closed and sends nothing', posted(g => {
+  it('B shows it accepted, and its close settles it; A then finds it closed and sends nothing', posted(g => {
     solve(g, 'solver1'); acceptBounty(g.repo, g.id, 1, headOfPull(g, 1)!); mergeA(g, 1);
     git(g.bare, ['symbolic-ref', 'HEAD', 'refs/heads/main']);
     const repo = join(runRoot('bt117-other'), 'repo');

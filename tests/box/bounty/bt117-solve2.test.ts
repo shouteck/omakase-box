@@ -156,7 +156,7 @@ describe('status of a taken bounty with nothing submitted (BT117)', { timeout: 1
     serve(id, await websiteAnswer(id, async (run: Run) => { await postedRow(run, id, base); }));
     const ended = await websiteAnswer(id, async (run: Run) => {
       await postedRow(run, id, base);
-      await pullRow(run, id, 3, 'someone', 'merged', '2026-11-05T00:00:00.000Z');
+      await pullRow(run, id, 3, 'someone', 'open');
       await run('INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at) VALUES (?, 3, ?, 1, ?)', id, SHA, '2026-11-05T01:00:00.000Z');
     });
     withBoard(({ state, update }) => {
@@ -268,12 +268,12 @@ describe('submit reads the issue on GitHub before anything is pushed (BT117)', {
 });
 
 describe('the payment line for each ending (BT117)', { timeout: 120000 }, () => {
-  it('merged into the bounty branch and not accepted: "merged, not accepted yet" once the website says nothing-owed', async () => {
+  it('merged into the bounty branch and not accepted: it still reads "waiting" once the website says nothing-owed', async () => {
     const { id, base } = postedWorld();
     serve(id, await websiteAnswer(id, async (run: Run) => { await postedRow(run, id, base); }));
     const ended = await websiteAnswer(id, async (run: Run) => {
       await postedRow(run, id, base);
-      await pullRow(run, id, 2, 'solver', 'merged', '2026-11-05T00:00:00.000Z');
+      await pullRow(run, id, 2, 'solver', 'open');
     });
     withBoard(({ bare, state, update }) => {
       update({ account: 'solver' });
@@ -285,7 +285,7 @@ describe('the payment line for each ending (BT117)', { timeout: 120000 }, () => 
       git(bare, ['update-ref', `refs/heads/box-bounty/${id}`, `refs/heads/box-solve/${id}-solver`]);
       expect(number).toBeGreaterThan(0);
       serve(id, ended);
-      expect(attemptStatus(id)).toBe(`${id} submitted #${number}, merged, not accepted yet; waiting for @owner`);
+      expect(attemptStatus(id)).toBe(`${id} submitted #${number}, waiting for @owner`);
     });
   });
 
@@ -295,7 +295,7 @@ describe('the payment line for each ending (BT117)', { timeout: 120000 }, () => 
     serve(id, await websiteAnswer(id, async (run: Run) => { await postedRow(run, id, base); }));
     const ended = await websiteAnswer(id, async (run: Run) => {
       await postedRow(run, id, base);
-      await pullRow(run, id, 2, 'solver', 'merged', '2026-11-05T00:00:00.000Z');
+      await pullRow(run, id, 2, 'solver', 'open');
       await run('INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at) VALUES (?, 2, ?, 1, ?)', id, SHA, '2026-11-05T01:00:00.000Z');
     });
     withBoard(({ bare, state, update }) => {
@@ -312,7 +312,7 @@ describe('the payment line for each ending (BT117)', { timeout: 120000 }, () => 
     serve(id, await websiteAnswer(id, async (run: Run) => { await postedRow(run, id, base); }));
     const ended = await websiteAnswer(id, async (run: Run) => {
       await postedRow(run, id, base);
-      await pullRow(run, id, 2, 'solver', 'merged', '2026-11-05T00:00:00.000Z');
+      await pullRow(run, id, 2, 'solver', 'open');
       await run('INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at) VALUES (?, 2, ?, 1, ?)', id, SHA, '2026-11-05T01:00:00.000Z');
       await run(`INSERT INTO charges (bounty_id, state, pull_number, solver, account_id, amount, payment_method, payment_intent, at, provider, origin) VALUES (?, 'paid', 2, 'solver', 'acct_1', 45, 'card', 'pi_1', ?, NULL, 'merge')`, id, Date.parse('2026-11-06T00:00:00Z'));
     });
@@ -330,7 +330,7 @@ describe('the payment line for each ending (BT117)', { timeout: 120000 }, () => 
     serve(id, await websiteAnswer(id, async (run: Run) => { await postedRow(run, id, base); }));
     const ended = await websiteAnswer(id, async (run: Run) => {
       await postedRow(run, id, base);
-      await pullRow(run, id, 2, 'solver', 'merged', '2026-11-05T00:00:00.000Z');
+      await pullRow(run, id, 2, 'solver', 'open');
       await run('INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at) VALUES (?, 2, ?, 1, ?)', id, SHA, '2026-11-05T01:00:00.000Z');
       await run(`INSERT INTO paid_clicks (bounty_id, by_login, to_login, amount, withdrawn, at) VALUES (?, 'solver', 'solver', 45, 0, '2026-11-06T00:00:00.000Z')`, id);
       await run(`INSERT INTO receipts (bounty_id, payee, says, record_at, at) VALUES (?, 'solver', 'received', '2026-11-06T00:00:00.000Z', '2026-11-07T00:00:00.000Z')`, id);

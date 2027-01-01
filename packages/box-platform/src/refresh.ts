@@ -2,6 +2,7 @@
 // (circle.ts): the run lists nothing, so a bounty is listed only when a call names it (posted-call.ts).
 import { RepositoryUnanswered } from './github.js';
 import { type FormatRead, MINIMUM_REWARD_USD, readFormat } from '../../box-bounty/format.js';
+import { samePerson } from '../../box-bounty/decisions.js';
 import { markedTask, titleId, titleIn, visibleText } from '../../box-bounty/task-text.js';
 import { BudgetSpent, type Env, GitHub, GitHubUnavailable, isPublicRepository } from './github.js';
 import { defaultMaximum } from './automatic.js';
@@ -280,7 +281,6 @@ function trimmed(pull: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = Object.fromEntries(PULL_FIELDS.flatMap(name => name in pull ? [[name, pull[name]]] : []));
   if (record(pull['user'])) out['user'] = { login: pull['user']['login'], id: pull['user']['id'] };
   if (record(pull['head'])) out['head'] = { sha: pull['head']['sha'] };
-  if (record(pull['pull_request'])) out['pull_request'] = { merged_at: pull['pull_request']['merged_at'] };
   return out;
 }
 
@@ -317,19 +317,23 @@ export async function readPullRequests(env: Env, github: GitHub, id: string, rep
 export async function savePullRequests(env: Env, id: string, pulls: readonly unknown[], also: readonly Statement[] = []): Promise<void> {
   const writes: Statement[] = [];
   const authors: [number, string][] = [];
+  const bounty = await env.DB.prepare('SELECT poster, poster_id FROM bounties WHERE id = ?').bind(id).first<{ poster: string; poster_id: number | null }>();
+  const posters = (login: string, authorId: number | null): boolean => bounty !== null && samePerson({ login, id: authorId }, { login: bounty.poster, id: bounty.poster_id });
   for (const pull of pulls) {
     if (!record(pull) || !Number.isSafeInteger(pull['number']) || typeof pull['created_at'] !== 'string' || !record(pull['user'])) continue;
     const author = pull['user']['login'];
     if (typeof author !== 'string' || !LOGIN.test(author)) continue;
-    const merged = typeof pull['merged_at'] === 'string' ? pull['merged_at'] : null;
+    const merged = typeof pull['merged_at'] === 'string';
     const head = record(pull['head']) && typeof pull['head']['sha'] === 'string' && /^[a-f\d]{40}$/.test(pull['head']['sha']) ? pull['head']['sha'] : null;
     const authorId = pull['user']['id'];
     // A draft is not a solution yet: it is kept under its own state, so no list shows it.
-    const state = merged !== null ? 'merged' : pull['state'] === 'closed' ? 'closed' : pull['draft'] === true ? 'draft' : 'open';
+    // A merge is not a state of a solution: a merged one is open, and the poster's own is closed.
+    const state = merged ? (posters(author, Number.isSafeInteger(authorId) ? authorId as number : null) ? 'closed' : 'open')
+      : pull['state'] === 'closed' ? 'closed' : pull['draft'] === true ? 'draft' : 'open';
     authors.push([pull['number'] as number, author]);
-    writes.push(env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, head_sha) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT (bounty_id, number) DO UPDATE SET author = excluded.author, author_id = excluded.author_id, state = excluded.state, merged_at = excluded.merged_at, head_sha = excluded.head_sha`)
-      .bind(id, pull['number'] as number, author, Number.isSafeInteger(authorId) ? authorId as number : null, state, pull['created_at'], merged, head));
+    writes.push(env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, head_sha) VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (bounty_id, number) DO UPDATE SET author = excluded.author, author_id = excluded.author_id, state = excluded.state, head_sha = excluded.head_sha`)
+      .bind(id, pull['number'] as number, author, Number.isSafeInteger(authorId) ? authorId as number : null, state, pull['created_at'], head));
   }
   const at = env.now?.() ?? Date.now();
   await runAll(env.DB, [...(writes.length === 0 ? [] : [pictureLineForPulls(env.DB, id, authors, at), ...writes, payLine(env.DB, at, 'b.id = ?', [id])]), ...also]);

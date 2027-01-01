@@ -30,7 +30,7 @@ The script runs its own board on this computer and reads the stand-in itself, by
 
 The script prints the CLI commands as it runs them. The poster posts a $10 sample bounty. Open the printed `/bounties/<id>.json` URL to see the post. The solver discovers it, takes it, commits and pushes a one-line fix, and submits the pull request. The poster merges it with their own Git, accepts it (which tells the board), pushes `main`, and the board shows the acceptance. The rehearsal stops there, with the reward owed.
 
-Add `--squash` to rehearse a pull request squash merged on GitHub instead: the script squashes it onto the bounty branch in the bare repository and records GitHub's `merge_commit_sha`, the poster fast-forwards `main` to that commit, and the board and CLI recognise the solver from GitHub's merge facts, as they would after a real squash or rebase merge.
+Add `--squash` to rehearse a pull request squash merged on GitHub instead: the script squashes it onto the bounty branch in the bare repository and records GitHub's `merge_commit_sha`, the poster fast-forwards `main` to that commit, and the script goes on to the accept, as after a real squash or rebase merge: the merge itself accepts nothing.
 
 The poster and solver have separate temporary CLI settings. The GitHub URL is a stand-in identity: Git uses a bare repository in the scratch directory and the CLI's GitHub calls use the local stand-in, not a GitHub login. No money moves. Stop it with Ctrl+C and discard the scratch directory when done.
 

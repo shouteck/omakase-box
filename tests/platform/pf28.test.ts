@@ -14,7 +14,7 @@ const idOf = (n: number) => `bt-${String(n).padStart(12, '0')}`;
 const before = (ms: number) => new Date(NOW - ms).toISOString();
 const bounty = (n: number, over: Partial<StandinIssue> = {}): StandinIssue => ({
   id: idOf(n), repository: REPOSITORY, number: n, title: 't', task: 't', poster: OWNER, amount: 45, createdAt: before(DAY), comments: [],
-  pulls: [{ number: 100 + n, author: 'example-fern', state: 'open', created_at: before(DAY), commits: [SHA] }], ...over
+  pulls: [{ number: 100 + n, author: OWNER, state: 'open', created_at: before(DAY), commits: [SHA] }], ...over
 });
 
 describe('a minute\'s run at 6 reads', { timeout: 120000 }, () => {
@@ -51,7 +51,8 @@ describe('a minute\'s run at 6 reads', { timeout: 120000 }, () => {
   const holds = async (n: number) => await r.env.DB.prepare('SELECT 1 AS yes FROM pull_requests WHERE bounty_id = ? AND number = ?').bind(idOf(n), 200 + n).first() !== null;
   const merge = (pull: StandinPull) => Object.assign(pull, { state: 'closed', merged_at: new Date(r.clock.at).toISOString() });
   const row = (n: number) => r.env.DB.prepare('SELECT * FROM bounties WHERE id = ?').bind(idOf(n)).first<Record<string, unknown>>();
-  const merged = async () => (await r.env.DB.prepare(`SELECT COUNT(*) AS n FROM pull_requests WHERE state = 'merged'`).first<{ n: number }>())!.n;
+  /** Pull requests saved as closed: each bounty's one is its poster's own, so only a merge closes it here. */
+  const merged = async () => (await r.env.DB.prepare(`SELECT COUNT(*) AS n FROM pull_requests WHERE state = 'closed'`).first<{ n: number }>())!.n;
   const listed = async () => (await askJson(r, handle, '/api/board')).body.open_total as number;
 
   // @guards BD3

@@ -407,7 +407,7 @@ describe('PF71: an accepted solution closed without merging stays owed', () => {
     expect(solver.solutions.list).toMatchObject([{ id: ID, stage: 'due' }]);
     expect(solver.owed_to_you).toMatchObject([{ id: ID, to: SOLVER }]);
     const poster = await get('/api/me', await signIn(OWNER_ID, OWNER));
-    expect(poster.bounties.list).toMatchObject([{ id: ID, stage: 'due', merged: SOLVER }]);
+    expect(poster.bounties.list).toMatchObject([{ id: ID, stage: 'due', solver: SOLVER }]);
     expect(poster.you_owe).toMatchObject([{ id: ID, to: SOLVER }]);
   });
 

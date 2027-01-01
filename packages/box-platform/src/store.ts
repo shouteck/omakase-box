@@ -49,8 +49,10 @@ export async function log(db: Db, at: number, reason: string, issue: string | nu
 
 /** A pull request row, as `p`, is a solution: not a draft, unless the owner already accepted it. */
 export const SOLUTION = `(p.state != 'draft' OR EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = p.bounty_id AND a.pull_number = p.number))`;
-/** A pull request row, as `p` of bounty `b`, is a merged solution: merged on GitHub and not the poster's own. */
-export const MERGED_SOLUTION = `(p.state = 'merged' AND NOT (COALESCE(p.author_id = b.poster_id, 0) OR p.author = b.poster COLLATE NOCASE))`;
+/** A pull request row, as `p`, is open. A row holding 'merged' is open too: lb1.sql rewrites those, after the deploy. */
+export const IS_OPEN = `p.state IN ('open', 'merged')`;
+/** The state of a pull request row, as `p`, as it is shown: open or closed. */
+export const SHOWN_STATE = `CASE p.state WHEN 'closed' THEN 'closed' ELSE 'open' END`;
 
 /**
  * Taking bounties off the board. Records of money outlive them: charges, paid_clicks and receipts, kept by bounty id and
@@ -90,8 +92,11 @@ const hidden = (db: Db, where: string, value: string, now: number): Statement[] 
   // A bounty kept hidden is neither read nor paid by the run. A refund of what was paid is still looked for.
   db.prepare(`DELETE FROM to_do WHERE what NOT IN ('picture', 'refund') AND bounty_id IN (SELECT b.id FROM bounties b WHERE ${where} AND ${OWED})`).bind(value),
   db.prepare(`UPDATE bounties AS b SET gone_at = ?, title = '', task = '', repository = '', issue_number = 0, work_commit = '', issue_state = 'closed', closed_at = NULL WHERE ${where} AND b.gone_at IS NULL AND ${OWED}`).bind(new Date(now).toISOString(), value),
-  db.prepare(`DELETE FROM pull_requests WHERE bounty_id IN (SELECT id FROM bounties WHERE gone_at IS NOT NULL) AND state != 'merged'
-    AND NOT EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = pull_requests.bounty_id AND a.pull_number = pull_requests.number)`),
+  // Of its pull requests, what paying needs: the accepted one and any a payment record points to.
+  db.prepare(`DELETE FROM pull_requests WHERE bounty_id IN (SELECT id FROM bounties WHERE gone_at IS NOT NULL)
+    AND NOT EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = pull_requests.bounty_id AND a.pull_number = pull_requests.number)
+    AND NOT EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = pull_requests.bounty_id AND c.pull_number = pull_requests.number)
+    AND NOT EXISTS (SELECT 1 FROM paid_clicks k WHERE k.bounty_id = pull_requests.bounty_id AND k.to_login = pull_requests.author COLLATE NOCASE AND ${SOLVER_SAID('k')})`),
   db.prepare(`UPDATE pull_requests SET head_sha = NULL WHERE bounty_id IN (SELECT id FROM bounties WHERE gone_at IS NOT NULL)`)
 ];
 

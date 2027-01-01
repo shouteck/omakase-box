@@ -318,7 +318,7 @@ describe('the pages', () => {
     // Restated to the design's words (3c): the side card's small line and under-line, and the solutions' rows.
     ['open', STATE_IDS.open, ['Reward', 'For the solution that is accepted.', 'Copy prompt', 'Paste it into your coding agent to solve this.'], 1],
     ['solutions waiting', STATE_IDS.waiting, ['Reward', 'For the solution that is accepted.', '#61', 'by example-fern', '#62', 'by example-quill'], 1],
-    ['merged', STATE_IDS.merged, ['Paid by hand', 'example-quill hasn\'t confirmed it yet.', '#63', '#64', 'by example-quill'], 0],
+    ['merged', STATE_IDS.merged, ['Paid to example-quill', 'example-quill confirmed it arrived.', '#63', '#64', 'by example-quill'], 0],
     ['two merged, none accepted', STATE_IDS.moreThanOne, ['Reward', '#65', '#66', 'Closed. Nothing is owed.'], 0],
     ['closed without a merge', STATE_IDS.closed, ['Reward', 'Closed. Nothing is owed.'], 0],
     ['no reward', STATE_IDS.noReward, ['No reward'], 1]
@@ -339,6 +339,22 @@ describe('the pages', () => {
     expect(text.includes(`box-bounty/${id}`)).toBe(false);
     expect(text.includes('How to answer')).toBe(false);
     expect(typeof open).toBe('number');
+    await close();
+  });
+
+  // LB1: a solution is Accepted, Open while it and the bounty are, else Closed.
+  it.each([
+    ['waiting', STATE_IDS.waiting, ['#61 Open', '#62 Open']],
+    ['closed with nothing accepted', STATE_IDS.moreThanOne, ['#65 Closed', '#66 Closed']],
+    ['paid with no accept, on a closed issue', STATE_IDS.merged, ['#63 Closed', '#64 Closed']],
+    ['accepted', STATE_IDS.owed, ['#68 Accepted']],
+    ['closed on GitHub', STATE_IDS.closed, ['#67 Closed']]
+  ])('the labels of the solutions on a bounty that is %s', async (_name, id, labels) => {
+    const { page, close } = await fresh();
+    await visit(page, `/b/${id}/`);
+    const rows = page.locator('a.ln.go:has(.chip)');
+    await expect.poll(async () => await rows.evaluateAll(all => all.map(row => `${row.querySelector('.b')!.textContent} ${row.querySelector('.chip')!.textContent}`))).toEqual(labels);
+    expect(await page.locator('main').innerText()).not.toMatch(/merged/i);
     await close();
   });
 
@@ -608,7 +624,7 @@ describe('the pages', () => {
     await db.prepare(`INSERT INTO charges (bounty_id, state, pull_number, solver, account_id, amount, payment_method, payment_intent, at, provider) VALUES (?, 'paid', 68, 'example-quill', 'acct_sample', 45, 'pm_saved', 'pi_sample', ?, NULL)`).bind(STATE_IDS.owed, clock).run();
     await db.prepare(`UPDATE charges SET origin = 'merge' WHERE bounty_id = ?`).bind(STATE_IDS.owed).run();
     const beforeIssue = (await db.prepare('SELECT issue_state, closed_at FROM bounties WHERE id = ?').bind(STATE_IDS.owed).first<{ issue_state: string; closed_at: string | null }>())!;
-    const beforePull = (await db.prepare('SELECT state, merged_at FROM pull_requests WHERE bounty_id = ? AND number = 68').bind(STATE_IDS.owed).first<{ state: string; merged_at: string | null }>())!;
+    const beforePull = (await db.prepare('SELECT state FROM pull_requests WHERE bounty_id = ? AND number = 68').bind(STATE_IDS.owed).first<{ state: string }>())!;
     const stranger = await fresh();
     try {
       await visit(stranger.page, `/b/${STATE_IDS.owed}/`);
@@ -619,7 +635,7 @@ describe('the pages', () => {
       await visit(stranger.page, `/b/${STATE_IDS.owed}/`);
       await expect.poll(() => stranger.page.locator('[data-payment]').innerText()).toContain('through Stripe.');
       await db.prepare(`UPDATE bounties SET issue_state = 'open', closed_at = NULL WHERE id = ?`).bind(STATE_IDS.owed).run();
-      await db.prepare(`UPDATE pull_requests SET state = 'open', merged_at = NULL WHERE bounty_id = ? AND number = 68`).bind(STATE_IDS.owed).run();
+      await db.prepare(`UPDATE pull_requests SET state = 'open' WHERE bounty_id = ? AND number = 68`).bind(STATE_IDS.owed).run();
       for (const provider of [null, 'paypal']) {
         await db.prepare(`UPDATE charges SET origin = 'owner', provider = ? WHERE bounty_id = ?`).bind(provider, STATE_IDS.owed).run();
         await visit(stranger.page, `/b/${STATE_IDS.owed}/`);
@@ -637,10 +653,9 @@ describe('the pages', () => {
       expect(await stranger.page.locator(`a[href*="${STATE_IDS.owed}"]`).count()).toBe(0);
       await stranger.page.screenshot({ path: join(SHOTS, 'pf52-recorded-open-feed.png'), fullPage: true });
       await visit(stranger.page, `/b/${STATE_IDS.owed}/`);
-      // Restated (3c): a payment recorded by hand is "Paid by hand" until the solver confirms it, never "Paid".
-      await expect.poll(() => stranger.page.locator('[data-payment]').innerText()).toContain('Paid by hand');
-      expect(await stranger.page.locator('[data-payment]').innerText()).toContain('example-quill hasn\'t confirmed it yet.');
-      expect(await stranger.page.locator('[data-payment]').innerText()).not.toMatch(/Paid to/);
+      // Only the solver records a payment made without a provider, so the record is their word that it arrived.
+      await expect.poll(() => stranger.page.locator('[data-payment]').innerText()).toContain('Paid to example-quill');
+      expect(await stranger.page.locator('[data-payment]').innerText()).toContain('example-quill confirmed it arrived.');
       await stranger.page.screenshot({ path: join(SHOTS, 'pf52-recorded-open-detail.png'), fullPage: true });
       // One way to GitHub on every bounty, and no bounty-branch button.
       expect(await stranger.page.locator('[data-issue]').getAttribute('href')).toContain('/issues/');
@@ -650,14 +665,14 @@ describe('the pages', () => {
       await db.prepare('DELETE FROM charges WHERE bounty_id = ?').bind(STATE_IDS.owed).run();
       await db.prepare('DELETE FROM paid_clicks WHERE bounty_id = ?').bind(STATE_IDS.owed).run();
       await db.prepare('UPDATE bounties SET issue_state = ?, closed_at = ? WHERE id = ?').bind(beforeIssue.issue_state, beforeIssue.closed_at, STATE_IDS.owed).run();
-      await db.prepare('UPDATE pull_requests SET state = ?, merged_at = ? WHERE bounty_id = ? AND number = 68').bind(beforePull.state, beforePull.merged_at, STATE_IDS.owed).run();
+      await db.prepare('UPDATE pull_requests SET state = ? WHERE bounty_id = ? AND number = 68').bind(beforePull.state, STATE_IDS.owed).run();
       await stranger.close();
     }
   });
 
   // PF31b (owner, 4 November 2026): only a payment made by hand asks the solver to confirm; Stripe's or PayPal's word is
   // the record. A by-hand payment still asks (the test above).
-  it('a merged solution that is not accepted: Your page names it to the poster, and nothing is owed', async () => {
+  it('a solution merged on GitHub and not accepted: the closed bounty is Closed on Your page, and nothing is owed', async () => {
     const db = board.env.DB;
     const clicks = (await db.prepare('SELECT * FROM paid_clicks WHERE bounty_id = ?').bind(STATE_IDS.owed).all<Record<string, string | number>>()).results;
     const acceptance = (await db.prepare('SELECT * FROM acceptances WHERE bounty_id = ?').bind(STATE_IDS.owed).first<Record<string, string | number>>())!;
@@ -670,7 +685,10 @@ describe('the pages', () => {
       await visit(owner.page, '/me/');
       await owner.page.getByRole('link', { name: 'Sign in with GitHub' }).click();
       await owner.page.waitForURL(/\/me\//);
-      await expect.poll(() => owner.page.locator('main').innerText()).toContain('#68 is merged, not accepted.');
+      const row = owner.page.locator(`[data-bounty="${STATE_IDS.owed}"]`);
+      await expect.poll(() => row.getAttribute('data-stage')).toBe('closed');
+      expect(await row.innerText()).toContain('Closed');
+      expect(await owner.page.locator('main').innerText()).not.toMatch(/merged/i);
       await visit(owner.page, `/b/${STATE_IDS.owed}/`);
       await expect.poll(() => owner.page.locator('main').innerText()).toContain('Closed. Nothing is owed.');
       expect(await owner.page.locator('[data-pay]').count()).toBe(0);

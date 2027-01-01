@@ -8,7 +8,7 @@ import { CHARGE_WORDS, endedWords, type ChargeState } from './charge-words.js';
 import { BudgetSpent, type Env, GitHub, GitHubUnavailable } from './github.js';
 import { notCounted, type AcceptedPull } from './payments.js';
 import { accountGone, errorCode, errorWords, isCardError, stripe, StripeUnavailable, stripeOn } from './stripe.js';
-import { getMeta, isGone, log, runAll, setMeta, SOLVER_SAID, type Statement } from './store.js';
+import { getMeta, IS_OPEN, isGone, log, runAll, setMeta, SOLVER_SAID, type Statement } from './store.js';
 import { acceptedOf } from './accept.js';
 import { DUE_CONDITIONS, DUE_STATES, LOOK_AGAIN_MS, payLine, pictureLine } from './to-do.js';
 
@@ -924,7 +924,7 @@ export async function automaticTo(env: Env, id: string, now: number): Promise<st
   const held = await env.DB.prepare('SELECT state, payment_method, provider, at, solver FROM charges WHERE bounty_id = ?').bind(id).first<ChargeRow & { solver: string | null }>();
   const solutions = (await env.DB.prepare(`SELECT p.author, p.author_id, p.number, t.account_id, t.ready, t.ready_at FROM pull_requests p
     JOIN stripe_accounts t ON t.github_id = p.author_id
-    WHERE p.bounty_id = ? AND (p.state IN ('open', 'merged') OR EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = p.bounty_id AND a.pull_number = p.number))
+    WHERE p.bounty_id = ? AND (${IS_OPEN} OR EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = p.bounty_id AND a.pull_number = p.number))
     ORDER BY p.author, p.number`).bind(id).all<{ author: string; author_id: number; number: number; account_id: string; ready: number; ready_at: string | null }>()).results;
   const to = new Set<string>();
   for (const one of solutions) {

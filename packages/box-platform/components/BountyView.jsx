@@ -17,11 +17,10 @@ const ago = iso => {
   return days === 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
 };
 
-/** A solution's word: Accepted when it is the accepted pull request, even if open or closed; otherwise GitHub's state. */
-function solutionWord(s, acceptedNumber) {
+/** A solution's label: Accepted for the accepted pull request, else Open while it and the bounty are, else Closed. */
+function solutionWord(s, acceptedNumber, bountyClosed) {
   if (s.number === acceptedNumber) return ['Accepted', 'green'];
-  if (s.state === 'merged') return ['Merged', 'green'];
-  return s.state === 'open' ? ['Open', ''] : ['Closed', ''];
+  return s.state === 'open' && !bountyClosed ? ['Open', ''] : ['Closed', ''];
 }
 
 function View({ data }) {
@@ -86,7 +85,7 @@ function View({ data }) {
             {b.solutions.length === 0 ? <div className="box"><p className="soft">No solutions yet.</p></div> : (
               <div className="box">
                 {b.solutions.slice(0, SHOWN_SOLUTIONS).map(s => {
-                  const [word, tone] = solutionWord(s, acceptedNumber);
+                  const [word, tone] = solutionWord(s, acceptedNumber, b.state === 'closed-none');
                   return (
                     <a key={s.number} className="ln go" href={s.url} rel="nofollow noopener" title={`Open pull request #${s.number} on GitHub`}>
                       <Avatar name={s.author} />

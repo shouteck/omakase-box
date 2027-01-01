@@ -39,13 +39,14 @@ function markMerged(g: GithubFixture, n: number, mergeCommit: string): void {
 }
 
 describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000 }, () => {
-  it.each(['merge', 'squash', 'rebase'] as const)('one solution merged as a %s, nothing accepted: status says merged with its commit, writes nothing, and look explains the branch tip', how => fixture(g => {
+  it.each(['merge', 'squash', 'rebase'] as const)('one solution merged as a %s, nothing accepted: status lists it with its commit, writes nothing, and look explains the branch tip', how => fixture(g => {
     const { repo, id } = g;
     const sha = g.pr('solver');
     markMerged(g, 1, landOn(g, sha, how));
     const before = commentsOf(g);
     const out = status(repo, id);
-    expect(out.stdout).toContain('#1 by solver, merged');
+    expect(out.stdout).toContain('#1 by solver: ');
+    expect(out.stdout).not.toMatch(/\bmerged\b/i);
     expect(out.stdout).toContain(`; commit ${String(sha).slice(0, 7)}`);
     expect(out.stdout).not.toContain('accepted: #1');
     expect(out.stdout).not.toContain('no solution yet');
@@ -89,8 +90,8 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
     markMerged(g, 1, landOn(g, first, 'merge'));
     markMerged(g, 2, landOn(g, second, 'merge'));
     const out = status(repo, id).stdout;
-    expect(out).toContain('#1 by solver, merged');
-    expect(out).toContain('#2 by other, merged');
+    expect(out).toContain('#1 by solver: ');
+    expect(out).toContain('#2 by other: ');
     expect(out).toContain(`; commit ${String(second).slice(0, 7)}`);
     expect(commentsOf(g)).toEqual([]);
     acceptBounty(repo, id, 2, second);
@@ -129,7 +130,7 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
     markMerged(g, 1, landOn(g, sha, 'merge'));
     onBare(g, ['update-ref', 'refs/heads/main', tipOf(g)]);
     const out = status(repo, id);
-    expect(out.stdout).toContain('#1 by solver, merged');
+    expect(out.stdout).toContain('#1 by solver: ');
     expect(out.stdout).not.toContain('no payee');
   }));
 
@@ -177,7 +178,7 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
     const sha = g.pr('solver');
     onBare(g, ['update-ref', `refs/heads/${bountyBranch(g)}`, sha]);
     markMerged(g, 1, sha);
-    expect(status(repo, id).stdout).toContain('#1 by solver, merged');
+    expect(status(repo, id).stdout).toContain('#1 by solver: ');
     expect(commentsOf(g)).toEqual([]);
     acceptBounty(repo, id, 1, sha);
     expect(closeBounty(repo, id).outcome).toBe('accepted');
@@ -208,7 +209,7 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
     onBare(g, ['update-ref', `refs/heads/${bountyBranch(g)}`, sha]);
     markMerged(g, 1, sha);
     onBare(g, ['update-ref', 'refs/heads/main', sha]);
-    expect(status(repo, id).stdout).toContain('#1 by solver, merged');
+    expect(status(repo, id).stdout).toContain('#1 by solver: ');
   }));
 
   it('several merged and GitHub unreadable at close: close refuses with nothing written, accept still takes the choice, and close then ends it accepted', () => fixture(g => {

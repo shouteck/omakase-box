@@ -99,12 +99,9 @@ describe('a bounty state from its facts', () => {
     ['open', [{ state: 'open' }], 'solutions-waiting'],
     ['open', [{ state: 'closed' }], 'open'],
     ['closed', [{ state: 'closed' }], 'closed-none'],
-    // A merged solution nobody accepted waits like an open one, while the issue is open.
-    ['open', [{ state: 'merged', merged_solution: 1 }], 'solutions-waiting'],
-    ['open', [{ state: 'merged', merged_solution: 1 }, { state: 'merged', merged_solution: 1 }], 'solutions-waiting'],
-    ['closed', [{ state: 'merged', merged_solution: 1 }, { state: 'open' }], 'closed-none'],
-    // The poster's own merged pull request is not a solution.
-    ['open', [{ state: 'merged', merged_solution: 0 }], 'open']
+    ['open', [{ state: 'open' }, { state: 'open' }], 'solutions-waiting'],
+    ['closed', [{ state: 'closed' }, { state: 'open' }], 'closed-none'],
+    ['open', [{ state: 'draft' }], 'open']
   ])('issue %s, pulls %j: %s', (issue, pulls, expected) => {
     expect(stateOf(issue, pulls)).toBe(expected);
   });

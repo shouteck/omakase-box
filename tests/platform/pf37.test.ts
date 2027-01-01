@@ -21,8 +21,9 @@ const temp = () => { const dir = mkdtempSync(join(tmpdir(), 'kitchen-pf37-')); t
 afterAll(() => { for (const dir of temps) rmSync(dir, { recursive: true, force: true }); });
 
 const files = () => readdirSync(MIGRATIONS).filter(name => name.endsWith('.sql')).sort();
-/** The order they run in (migrate.mjs): by name, but cr1.sql after the pf files it builds on and cr1-after.sql after it. */
-const inOrder = (names: readonly string[]) => [...names].sort((a, b) => Number(a.startsWith('cr1')) - Number(b.startsWith('cr1')) || Number(a === 'cr1-after.sql') - Number(b === 'cr1-after.sql'));
+/** The order they run in (migrate.mjs): by name, but cr1.sql after the pf files it builds on, cr1-after.sql after it,
+ * then lb1.sql and, last, lb1-after.sql. */
+const inOrder = (names: readonly string[]) => [...names].sort((a, b) => Number(a.startsWith('lb1')) - Number(b.startsWith('lb1')) || Number(a === 'lb1-after.sql') - Number(b === 'lb1-after.sql') || Number(a.startsWith('cr1')) - Number(b.startsWith('cr1')) || Number(a === 'cr1-after.sql') - Number(b === 'cr1-after.sql'));
 const recorded = (db: DatabaseSync) => (db.prepare('SELECT name FROM migrations ORDER BY name').all() as { name: string }[]).map(row => row.name);
 // The shape is each object's type, name and CREATE text, with comments and all whitespace removed on both sides (a dropped
 // column leaves the comments around it in the stored text). A column added by ALTER
@@ -128,13 +129,13 @@ describe('RF1: migrate.mjs says which files run before the deploy and which afte
   };
   const holding = (missing: readonly string[]) => [{ results: files().filter(name => !missing.includes(name)).map(name => ({ name })), success: true }];
   const command = (name: string) => `  node node_modules/wrangler/bin/wrangler.js d1 execute open-bounty-board --remote --file migrations/${name}`;
-  const group = (when: 'Before' | 'After', names: readonly string[]) => [`${when} the deploy, in this order (${names.length}):`, ...names.map(command)];
+  const group = (when: 'Before' | 'After' | 'About a day after', names: readonly string[]) => [`${when} the deploy, in this order (${names.length}):`, ...names.map(command)];
   const AFTER = ['al1.sql', 'cr1-after.sql', 'pf75.sql', 'pf76.sql', 'pf77.sql', 'pf79.sql'];
 
   it('a board with no record yet: the same two groups', () => {
     const lines = printed({ error: { text: 'no such table: migrations' } });
     const newer = files().filter(name => name > 'pf37.sql' || !name.startsWith('pf'));
-    expect(lines.slice(1)).toEqual(['From packages/box-platform:', ...group('Before', ['pf37.sql', ...inOrder(newer.filter(name => !AFTER.includes(name)))]), ...group('After', ['pf74.sql', ...AFTER])]);
+    expect(lines.slice(1)).toEqual(['From packages/box-platform:', ...group('Before', ['pf37.sql', ...inOrder(newer.filter(name => !AFTER.includes(name) && !name.startsWith('lb1')))]), ...group('After', ['pf74.sql', 'lb1.sql', ...AFTER]), ...group('About a day after', ['lb1-after.sql'])]);
   });
 
   it('a board with nothing missing: one line saying so', () => {

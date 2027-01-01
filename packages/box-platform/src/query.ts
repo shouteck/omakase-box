@@ -4,7 +4,7 @@ import { type Env, GitHub, GitHubUnavailable, BudgetSpent } from './github.js';
 import { type BountyPayment, emptyPayment, landedOf, loadPayments, paymentOf } from './payments.js';
 import { CIRCLE_KEY, type Bookmark } from './circle.js';
 import { readRepository, unlisted } from './refresh.js';
-import { type Db, getMeta, MERGED_SOLUTION, ON_GITHUB, SOLUTION, SOLVER_SAID, UNSETTLED_WHERE } from './store.js';
+import { type Db, getMeta, IS_OPEN, ON_GITHUB, SHOWN_STATE, SOLUTION, SOLVER_SAID, UNSETTLED_WHERE } from './store.js';
 
 const MAX_QUERY = 100;
 const RENDER_RECHECK_MS = 5 * 60000;
@@ -54,7 +54,7 @@ const WHOLE = /^\d{1,9}$/;
 export { UNSETTLED_WHERE };
 /** PF73: an accepted bounty is not open: the owner chose its solution (acceptance), until it is paid. */
 export const OPEN_WHERE = [`b.issue_state = 'open'`, `NOT EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id)`, ...UNSETTLED_WHERE];
-export const OPEN_COUNT = `(SELECT COUNT(*) FROM pull_requests p WHERE p.bounty_id = b.id AND p.state = 'open')`;
+export const OPEN_COUNT = `(SELECT COUNT(*) FROM pull_requests p WHERE p.bounty_id = b.id AND ${IS_OPEN})`;
 export const FROM_LISTED = `FROM bounties b JOIN repositories r ON r.name = b.repository AND ${ON_GITHUB}`;
 
 /** S8: completed is accepted, or settled (a provider's paid or disputed, or the solver's "I got paid"). Disjoint from OPEN_WHERE. */
@@ -118,17 +118,17 @@ export function filterOf(q: URLSearchParams, wholes: readonly string[]): Filter 
 }
 
 export type BountyRow = { mark?: string | null; id: string; repository: string; issue_number: number; title: string; task: string; poster: string; issue_state: string; languages?: string | null; closed_at: string | null; amount: number; created_at: string; work_commit: string; language: string | null; read_at: number };
-/** `state`: GitHub's. `merged_solution`: merged and not the poster's own. */
-export type PullRow = { number: number; author: string; state: string; opened_at: string; merged_at: string | null; merged_solution?: number };
+/** `state`: open or closed. */
+export type PullRow = { number: number; author: string; state: string; opened_at: string };
 
 export type AcceptedRow = { pull_number: number; commit_sha: string; accepted_at: string; author: string | null };
 export type BountyState = 'accepted' | 'open' | 'solutions-waiting' | 'closed-none';
 
-/** PF73: an accepted bounty is `accepted` before any other state. A merged solution nobody accepted waits like an open one. */
-export function stateOf(issueState: string, pulls: readonly Pick<PullRow, 'state' | 'merged_solution'>[], accepted: Pick<AcceptedRow, 'pull_number'> | null = null): BountyState {
+/** PF73: an accepted bounty is `accepted` before any other state. */
+export function stateOf(issueState: string, pulls: readonly Pick<PullRow, 'state'>[], accepted: Pick<AcceptedRow, 'pull_number'> | null = null): BountyState {
   if (accepted !== null) return 'accepted';
   if (issueState === 'closed') return 'closed-none';
-  return pulls.some(pull => pull.state === 'open' || pull.merged_solution) ? 'solutions-waiting' : 'open';
+  return pulls.some(pull => pull.state === 'open') ? 'solutions-waiting' : 'open';
 }
 
 export type BountyFacts = { row: BountyRow; pulls: readonly PullRow[]; accepted: AcceptedRow | null };
@@ -161,7 +161,7 @@ export async function readBounty(env: Env, id: string, now: number): Promise<Bou
       if (!(error instanceof GitHubUnavailable || error instanceof BudgetSpent)) throw error;
     }
   }
-  const pulls = (await env.DB.prepare(`SELECT p.number, p.author, p.state, p.opened_at, p.merged_at, ${MERGED_SOLUTION} AS merged_solution FROM pull_requests p JOIN bounties b ON b.id = p.bounty_id WHERE p.bounty_id = ? AND ${SOLUTION} ORDER BY p.number`).bind(id).all<PullRow>()).results;
+  const pulls = (await env.DB.prepare(`SELECT p.number, p.author, ${SHOWN_STATE} AS state, p.opened_at FROM pull_requests p WHERE p.bounty_id = ? AND ${SOLUTION} ORDER BY p.number`).bind(id).all<PullRow>()).results;
   const accepted = await acceptedFact(env.DB, id);
   return { row, pulls, accepted };
 }

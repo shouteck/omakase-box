@@ -152,16 +152,23 @@ A migration is a file in `migrations/` that changes the database's shape. A file
    node migrate.mjs --applied ../../../applied.json
    ```
 
-   It prints one `wrangler d1 execute open-bounty-board --remote --file migrations/<name>` line per file the board does not hold yet, in two groups, **Before the deploy** and **After the deploy**, each in the order to run it, or "Nothing to apply". A board from before PF37 has no record; its first group starts with `migrations/pf37.sql`, which records the seven older files with that day's date (their real dates are unknown).
+   It prints one `wrangler d1 execute open-bounty-board --remote --file migrations/<name>` line per file the board does not hold yet, in groups, **Before the deploy**, **After the deploy** and **About a day after the deploy**, each in the order to run it, or "Nothing to apply". A board from before PF37 has no record; its first group starts with `migrations/pf37.sql`, which records the seven older files with that day's date (their real dates are unknown).
 3. Run each line of the first group, in order. Each answers "Executed … queries".
 4. Build and deploy as in step 4.
 5. Run each line of the second group, in order.
+6. About a day later, run each line of the third group.
 
-After the deploy go `al1.sql`, `cr1-after.sql`, `pf75.sql`, `pf76.sql`, `pf77.sql` and `pf79.sql`; the newer code works with and without them. `pf74.sql` goes before the deploy and once more right after it, so it is printed in both groups.
+After the deploy go `lb1.sql` (first), `al1.sql`, `cr1-after.sql`, `pf75.sql`, `pf76.sql`, `pf77.sql` and `pf79.sql`; the newer code works with and without them. `pf74.sql` goes before the deploy and once more right after it, so it is printed in both groups. `lb1-after.sql` goes about a day after the deploy.
 
 **`migrations/cr1.sql` goes before the deploy, last of that group.** It adds `bounties.mark`, which says which bounties the board asks GitHub about, marks those that belong (open, accepted or closed for at most 30 days, until paid), and lets a bounty be added without `seen_at`; the older code works with it. A second run stops at its first statement and changes nothing. Before this deploy, check the token (step 7).
 
 **`migrations/cr1-after.sql`** first marks a bounty that belongs and has no mark (one the older code listed after `cr1.sql`), then drops `bounties.seen_at` and `bounties.details_read_at`, the lines of the to-do list that said when to read a bounty, and the keys of the searches. The older code reads them. It runs before or after `pf75.sql` to `pf79.sql`.
+
+**`migrations/lb1.sql`** goes right after the deploy, before the other files of that group. A solution is open, closed or accepted: the file makes each row stored as `merged` `open`, or `closed` when its author is the bounty's poster. Until it has run, the board reads such a row as open. Running it again changes nothing.
+
+**`migrations/lb1-after.sql`** goes about a day after the deploy. It drops `pull_requests.merged_at`, which the older code reads.
+
+Both run before or after `pf75.sql` to `pf79.sql` and `cr1-after.sql`, and neither changes an acceptance, a charge or a payment.
 
 **`migrations/al1.sql`** deletes the rows of the comment list's saved place and of the edited-comment note.
 

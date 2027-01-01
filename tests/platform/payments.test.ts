@@ -180,7 +180,7 @@ describe('on the real routes', () => {
     // The bounty branch then reaches that head by hand, so GitHub marks the pull request merged.
     Object.assign(outsider, { state: 'closed', merged_at: ago(0), pushed: true });
     await reread();
-    expect(await r.env.DB.prepare('SELECT state FROM pull_requests WHERE bounty_id = ? AND number = 21').bind(OWN).first()).toEqual({ state: 'merged' });
+    expect(await r.env.DB.prepare('SELECT state FROM pull_requests WHERE bounty_id = ? AND number = 21').bind(OWN).first()).toEqual({ state: 'open' });
     const payment = await facts(OWN);
     expect(payment.owed).toBeNull();
     expect(payment.state).toBe('nothing-owed');

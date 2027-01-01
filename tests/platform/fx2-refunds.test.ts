@@ -161,7 +161,7 @@ describe('a refunded bounty is owed again', () => {
     const mine = (await send('GET', '/api/me', poster)).body;
     expect(mine.you_owe.map((row: any) => row.id)).toEqual([ID]);
     const own = mine.bounties.list.find((row: any) => row.id === ID);
-    expect(own).toMatchObject({ stage: 'due', merged: SOLVER, need: 'pay' });
+    expect(own).toMatchObject({ stage: 'due', solver: SOLVER, need: 'pay' });
     expect(own.note).toBeNull();
     const theirs = (await send('GET', '/api/me', solver)).body;
     expect(theirs.owed_to_you.map((row: any) => row.id)).toEqual([ID]);
@@ -584,12 +584,12 @@ describe('a disputed bounty', () => {
     expect((await send('GET', '/api/me/due', poster)).body).toEqual({ due: 0 });
     const mine = (await send('GET', '/api/me', poster)).body;
     expect(mine.you_owe).toEqual([]);
-    expect(mine.bounties.list[0]).toMatchObject({ stage: 'paid', settled: 'disputed', merged: SOLVER });
+    expect(mine.bounties.list[0]).toMatchObject({ stage: 'paid', settled: 'disputed', solver: SOLVER });
     const theirs = (await send('GET', '/api/me', solver)).body;
     expect(theirs.owed_to_you).toEqual([]);
     expect(theirs.solutions.list[0]).toMatchObject({ stage: 'paid', settled: 'disputed' });
     expect(await completedIds()).toContain(ID);
-    await env.DB.prepare(`UPDATE pull_requests SET state = 'open', merged_at = NULL`).run();
+    await env.DB.prepare(`UPDATE pull_requests SET state = 'open'`).run();
     await env.DB.prepare(`UPDATE bounties SET issue_state = 'open'`).run();
     expect(await completedIds()).toContain(ID);
     expect((await send('GET', '/bounties.json', null)).body.bounties.map((row: any) => row.id)).not.toContain(ID);

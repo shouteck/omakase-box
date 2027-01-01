@@ -4,9 +4,8 @@
 // it reads records — none of it is read BY the record store. Moved out of
 // record.ts unchanged (BT25).
 
-import { notAccepted } from './accept.js';
 import { CLOSE_WORDS } from './how-to.js';
-import { solverAccount, solverPayee } from './untrusted.js';
+import { solverPayee } from './untrusted.js';
 import { GIT_LEAST } from './git.js';
 import { GH_LEAST } from './gh.js';
 import { refreshGitHubStatus } from './collect.js';
@@ -90,8 +89,7 @@ const ageClause = (record: BountyRecord): string => {
   const { openedAt } = bountyAge(record);
   const open = openedAt === null ? 'age unavailable' : daysSince(openedAt, now) === 0 ? 'open today' : `open ${dayWord(daysSince(openedAt, now))}`;
   const waiting = waitingPullRequests(record).length;
-  const unchosen = notAccepted(record).length;
-  const last = record.accepted !== undefined ? 'one solution accepted' : waiting + unchosen > 0 ? `${waiting + unchosen} solution(s) waiting` : 'no solution yet';
+  const last = record.accepted !== undefined ? 'one solution accepted' : waiting > 0 ? `${waiting} solution(s) waiting` : 'no solution yet';
   return `${open}; ${unread(record) ? 'solutions not read' : last}`;
 };
 
@@ -138,7 +136,7 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
       lines.push(`  ${record.id}  ${record.stage}  "${record.title}"  — ${ageClause(record)}`);
       // What waits for the agent leads (BT14): each waiting solution with its pay fact.
       const accepted = record.accepted;
-      if (accepted !== undefined) lines.push(`      accepted: #${accepted.n} by ${solverPayee(accepted.solver)}${record.landed === true ? ', merged on GitHub' : ''}`);
+      if (accepted !== undefined) lines.push(`      accepted: #${accepted.n} by ${solverPayee(accepted.solver)}`);
       const unlisted = aboveMaximum(repoRoot, record);
       const answers = record.github.answers;
       if (answers !== undefined) {
@@ -177,7 +175,6 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
     }
     const accepted = record.accepted;
     lines.push(accepted === undefined ? '  closed, nothing accepted' : `  accepted: #${accepted.n} by ${solverPayee(accepted.solver)}`);
-    if (accepted === undefined) for (const { n, author } of record.merged ?? []) lines.push(`  #${n} by ${solverAccount(author)}, merged, not accepted`);
     const owed = payLine(repoRoot, record);
     if (owed !== null) lines.push(`  ${owed}`);
     lines.push(...unavailableLines(record));

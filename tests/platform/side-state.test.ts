@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 // The bounty page's side card, one row per state of the design's table (s3-spec.md, 3c). It reads the answer only.
-import { sideState } from '../../packages/box-platform/components/side-state.js';
+import { chipFor, sideState } from '../../packages/box-platform/components/side-state.js';
 
 const AT = '2026-12-25T00:00:00.000Z';
 const merged5000 = { number: 5000, state: 'merged', login: 'solver-a', methods: [] };
@@ -24,9 +24,8 @@ describe('the side card reads one state from the answer', () => {
     ['paid by Stripe, others', view('other', {}, { recorded_paid: { source: 'stripe', at: AT } }), 'paid', { label: 'Paid to solver-a', sub: '25 December, through Stripe.' }],
     ['paid by Stripe, solver', view('payee', {}, { recorded_paid: { source: 'stripe', at: AT } }), 'paid', { label: 'Paid to you', sub: '25 December, through Stripe.' }],
     ['confirmed, others', view('other', {}, { recorded_paid: { source: 'by-hand', at: AT }, solver_says: { word: 'received', by: 'solver-a' } }), 'confirmed', { label: 'Paid to solver-a', sub: 'solver-a confirmed it arrived.' }],
-    ['marked by hand, owner', view('owner', {}, { recorded_paid: { source: 'by-hand', at: AT } }), 'marked-owner', { label: 'Paid by hand', sub: 'Waiting for solver-a to confirm it arrived.' }],
-    ['marked by hand, solver', view('payee', {}, { recorded_paid: { source: 'by-hand', at: AT } }), 'marked-solver', { label: 'Paid by hand', sub: 'Did $45 arrive?' }],
-    ['marked by hand, others', view('other', {}, { recorded_paid: { source: 'by-hand', at: AT } }), 'marked', { label: 'Paid by hand', sub: "solver-a hasn't confirmed it yet." }],
+    ['paid without a provider, owner', view('owner', {}, { recorded_paid: { source: 'board', at: AT } }), 'confirmed', { label: 'Paid to solver-a', sub: 'solver-a confirmed it arrived.' }],
+    ['paid without a provider, solver', view('payee', {}, { recorded_paid: { source: 'board', at: AT } }), 'confirmed', { label: 'Paid to you', sub: 'You confirmed it arrived.' }],
     ['accepted but not merged, others', { ...view('other'), payees: [] }, 'owed', { label: 'Owed to solver-a', sub: 'Solution #5001 was accepted.' }, { accepted: { pull_request: 5001, commit: 'abc', author: 'poster-0', at: '2026-12-25T00:00:00.000Z' } }],
     ['closed, nothing accepted', view('other', {}, { owed: null, state: 'closed-none' }), 'closed', { label: 'Reward', sub: 'Closed. Nothing is owed.' }],
   ])('%s', (_name, answer, kind, words, extra: Record<string, unknown> = {}) => {
@@ -36,4 +35,11 @@ describe('the side card reads one state from the answer', () => {
     expect(side.kind).toBe(kind);
     expect(side).toMatchObject(words);
   });
+});
+
+describe("a bounty's label", () => {
+  it.each([
+    ['open', 'Open', 'green'], ['owe', 'Payment due', 'blue'], ['owed', 'Payment due', 'blue'], ['owed-unpayable', 'Payment due', 'blue'],
+    ['paid', 'Paid', 'green'], ['confirmed', 'Paid', 'green'], ['disputed', 'Disputed', ''], ['closed', 'Closed', '']
+  ])('%s is %s', (kind, text, tone) => { expect(chipFor(kind)).toEqual({ text, tone }); });
 });

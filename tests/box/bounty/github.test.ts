@@ -171,7 +171,7 @@ describe('GitHub bounty destination, entirely offline', () => {
     update({ prs: [{ ...open, files: [] }] });
     expect(listGitHubAnswers(repo, id).split('\n')[1]).toBe(`  #1 by solver${commitPart}`);
     update({ prs: [{ ...open, files: [], state: 'closed', merged: true, merged_at: '2026-12-25T10:00:00Z' }] });
-    expect(listGitHubAnswers(repo, id).split('\n')[1]).toBe(`  #1 by solver, merged${commitPart}`);
+    expect(listGitHubAnswers(repo, id).split('\n')[1]).toBe(`  #1 by solver${commitPart}`);
   }));
 
   it('lists facts, collects the answer, applies, closes and removes the branch', () => postedFixture(({ repo, bare, id, state }) => {

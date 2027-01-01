@@ -1,7 +1,7 @@
 'use client';
 // Your solutions (4d(i), as drawn in design/solver.html): four stages that filter the list (tap again shows all), with real
 // counts and sums. Each row says where it stands in one chip. A payment owed to this person has an "I got paid" button in
-// place of its chip, and that button opens the answer. Closed without a merge is at the end of "all" only. More than 20 rows: "Show more".
+// place of its chip, and that button opens the answer. Closed ones are at the end of "all" only. More than 20 rows: "Show more".
 import { useState } from 'react';
 import { fmtDate } from './ui.jsx';
 import { Avatar } from './icons.jsx';
@@ -9,7 +9,6 @@ import { ENDED } from './side-state.js';
 
 const COIN = <><circle cx="12" cy="12" r="10" /><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8" /><path d="M12 18V6" /></>;
 const CROSS = <><circle cx="12" cy="12" r="10" /><path d="m15 9-6 6M9 9l6 6" /></>;
-const TICK = <path d="M20 6 9 17l-5-5" />;
 const CODE = <><path d="m16 18 6-6-6-6" /><path d="m8 6-6 6 6 6" /></>;
 const INBOX = <><polyline points="22 12 16 12 14 15 10 15 8 12 2 12" /><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11" /></>;
 const STAGES = [
@@ -32,7 +31,6 @@ function Chip({ s }) {
   if (s.settled) return <span className="chip ended">{ENDED[s.settled]}</span>;
   if (s.stage === 'paid') return <span className="chip green"><Svg size={14}>{STAGES[2].icon}</Svg>Paid</span>;
   if (s.stage === 'closed') return <span className="chip"><Svg size={14}>{CROSS}</Svg>Not accepted</span>;
-  if (s.stage === 'progress' && s.pr_merged) return <span className="chip"><Svg size={14}>{TICK}</Svg>Merged</span>;
   return s.stage === 'progress' ? <span className="chip"><Svg size={14}>{CODE}</Svg>In progress</span> : null;
 }
 

@@ -3,7 +3,7 @@
 // purge. Each fact says whose word it is; none of this says who is right.
 import { chargeWords } from './charge-words.js';
 import { samePerson } from '../../box-bounty/decisions.js';
-import { type Db, SOLVER_SAID } from './store.js';
+import { type Db, SHOWN_STATE, SOLVER_SAID } from './store.js';
 import { currentReceipt, type PaidEvent, payeeOf, type PaymentFacts, type Receipt, same } from './visibility.js';
 
 export type Pull = { number: number; author: string; author_id?: number | null; state?: string };
@@ -104,7 +104,7 @@ export async function loadPayments(db: Db, where: string, ...values: readonly (s
   const rows = (await db.prepare(`SELECT b.id, b.title, b.repository, b.amount, b.poster, b.poster_id ${scope}`).bind(...values).all<Pick<BountyPayment, 'id' | 'title' | 'repository' | 'amount' | 'poster' | 'poster_id'>>()).results;
   if (rows.length === 0) return [];
   const within = `bounty_id IN (SELECT b.id ${scope})`;
-  const pulls = (await db.prepare(`SELECT bounty_id, number, author, author_id, state FROM pull_requests WHERE (EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = pull_requests.bounty_id AND c.pull_number = pull_requests.number AND c.state IN ('paid', 'disputed')) OR EXISTS (SELECT 1 FROM paid_clicks c WHERE c.bounty_id = pull_requests.bounty_id AND c.to_login = pull_requests.author COLLATE NOCASE AND ${SOLVER_SAID('c')}) OR EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = pull_requests.bounty_id AND a.pull_number = pull_requests.number)) AND ${within} ORDER BY number`).bind(...values).all<Pull & { bounty_id: string }>()).results;
+  const pulls = (await db.prepare(`SELECT bounty_id, number, author, author_id, ${SHOWN_STATE} AS state FROM pull_requests p WHERE (EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = p.bounty_id AND c.pull_number = p.number AND c.state IN ('paid', 'disputed')) OR EXISTS (SELECT 1 FROM paid_clicks c WHERE c.bounty_id = p.bounty_id AND c.to_login = p.author COLLATE NOCASE AND ${SOLVER_SAID('c')}) OR EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = p.bounty_id AND a.pull_number = p.number)) AND ${within} ORDER BY number`).bind(...values).all<Pull & { bounty_id: string }>()).results;
   const clicks = (await db.prepare(`SELECT bounty_id, by_login AS by, to_login AS "to", at, amount, withdrawn FROM paid_clicks WHERE ${SOLVER_SAID()} AND ${within}`).bind(...values).all<PaidEvent & { bounty_id: string; by: string }>()).results;
   const receipts = (await db.prepare(`SELECT bounty_id, payee, says, record_at, at FROM receipts WHERE ${within}`).bind(...values).all<Receipt & { bounty_id: string; payee: string }>()).results;
   const accepted = (await db.prepare(`SELECT bounty_id, pull_number AS number, accepted_at AS at FROM acceptances WHERE ${within}`).bind(...values).all<{ bounty_id: string; number: number; at: string }>()).results;

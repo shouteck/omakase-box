@@ -34,24 +34,20 @@ export function sideState(view, b, amount, state) {
   if (recorded.source === 'stripe' || recorded.source === 'paypal') {
     return { kind: 'paid', label: payee ? 'Paid to you' : `Paid to ${to}`, sub: `${dayMonth(recorded.at)}, through ${RAIL[recorded.source]}.` };
   }
-  if (says?.word === 'received') return { kind: 'confirmed', label: payee ? 'Paid to you' : `Paid to ${to}`, sub: payee ? 'You confirmed it arrived.' : `${says.by} confirmed it arrived.` };
-  if (payee) return { kind: 'marked-solver', label: 'Paid by hand', sub: `Did $${amount} arrive?` };
-  if (owner) return { kind: 'marked-owner', label: 'Paid by hand', sub: `Waiting for ${to} to confirm it arrived.` };
-  return { kind: 'marked', label: 'Paid by hand', sub: `${to} hasn't confirmed it yet.` };
+  // Only the solver records a payment made without a provider.
+  return { kind: 'confirmed', label: payee ? 'Paid to you' : `Paid to ${to}`, sub: payee ? 'You confirmed it arrived.' : `${says?.by ?? to} confirmed it arrived.` };
 }
 
-export const MARKED = ['marked', 'marked-owner', 'marked-solver'];
 export const DUE = ['owe', 'owed', 'owed-unpayable'];
 
 /**
- * The chip's words and colour for a side state, the one place they are written: the bounty page's chip and the board's completed
- * cards both read it. Null where a state has no chip (no reward; an open bounty on the board).
+ * A bounty's label and its tone for a side state, the one place they are decided: the bounty page's chip, the board's completed
+ * cards and the picture on the GitHub issue read it. Null where a state has no chip (no reward; an open bounty on the board).
  */
 export function chipFor(kind) {
   if (kind === 'closed') return { text: 'Closed', tone: '' };
   if (ENDED[kind] !== undefined) return { text: ENDED[kind], tone: '' };
   if (kind === 'paid' || kind === 'confirmed') return { text: 'Paid', tone: 'green' };
-  if (MARKED.includes(kind)) return { text: 'Paid by hand', tone: 'blue' };
   if (DUE.includes(kind)) return { text: 'Payment due', tone: 'blue' };
   if (kind === 'open') return { text: 'Open', tone: 'green' };
   return null;

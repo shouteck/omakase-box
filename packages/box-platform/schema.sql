@@ -31,7 +31,6 @@ CREATE TABLE IF NOT EXISTS pull_requests (
   author_id INTEGER,
   state TEXT NOT NULL,
   opened_at TEXT NOT NULL,
-  merged_at TEXT,
   head_sha TEXT,
   PRIMARY KEY (bounty_id, number)
 );
@@ -70,7 +69,7 @@ CREATE TABLE IF NOT EXISTS paid_clicks (
   withdrawn INTEGER NOT NULL,
   at TEXT NOT NULL
 );
--- Pay on merge (PF11). Stripe holds the card and the money; the board holds only Stripe's ids.
+-- Automatic payment (PF11). Stripe holds the card and the money; the board holds only Stripe's ids.
 -- A solver's own account, tied to the GitHub id that connected it.
 CREATE TABLE IF NOT EXISTS stripe_accounts (
   github_id INTEGER PRIMARY KEY,
@@ -91,14 +90,14 @@ CREATE TABLE IF NOT EXISTS pay_settings (
   card_label TEXT
 );
 -- PF59: the owner's one setup for automatic payment, on every bounty they post with the tool. No row: no maximum was
--- ever set, so nothing is paid automatically. on_at NULL: turned off. Nothing merged before on_at is paid.
+-- ever set, so nothing is paid automatically. on_at NULL: turned off. Nothing accepted before on_at is paid.
 CREATE TABLE IF NOT EXISTS automatic_payment (
   github_id INTEGER PRIMARY KEY,
   maximum INTEGER,
   on_at TEXT,
   CHECK (on_at IS NULL OR maximum IS NOT NULL)
 );
--- One row per bounty: merged takes all, so a bounty is charged at most once.
+-- One row per bounty: the accepted solution takes all, so a bounty is charged at most once.
 CREATE TABLE IF NOT EXISTS charges (
   bounty_id TEXT PRIMARY KEY,
   state TEXT NOT NULL,
@@ -189,4 +188,6 @@ INSERT OR IGNORE INTO migrations (name, applied_at, note) VALUES
   ('pf81.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
   ('al1.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
   ('cr1.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
-  ('cr1-after.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board');
+  ('cr1-after.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
+  ('lb1.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
+  ('lb1-after.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board');

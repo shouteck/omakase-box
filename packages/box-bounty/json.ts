@@ -29,7 +29,6 @@ import type { PostResult } from './post.js';
 import { readAccountBounties } from './rebuild.js';
 import { isOpenStage,listRecords,loadRecord } from './record.js';
 import { boardAddress,boardFact,closedPayLines,dealUnknown,paymentOf,payingOf,readBoardFacts,onTheWebsite,rewardOf } from './board.js';
-import { notAccepted } from './accept.js';
 import { bountyAge } from './render.js';
 import { CLOSE_FOREIGN_FIELDS,LOOK_FOREIGN_FIELDS,STATUS_FOREIGN_FIELDS,TAKE_FOREIGN_FIELDS,TASK_FOREIGN_FIELDS } from './untrusted.js';
 import type { ForeignField } from './untrusted.js';
@@ -99,7 +98,6 @@ const bountyEntry = (repoRoot: string, record: BountyRecord): JsonObject => {
       note: 'The tool records no payment. Payment shown here is Omakase Box’s word, not provider verification.'
     },
     github: githubEntry(record.github),
-    notAccepted: unknown ? null : notAccepted(record).map(waiting => ({ ...waiting })),
     corrupt: false
   };
 };
@@ -120,7 +118,6 @@ const corruptEntry = (file: string): JsonObject => ({
   board: null,
   owed_now: null,
   github: null,
-  notAccepted: [],
   corrupt: true
 });
 
@@ -151,7 +148,7 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
   const down = paying.down || records.some(record => dealUnknown(repoRoot, record));
   const asked = boardAddress() !== '' && (onTheWebsite(listed).length > 0 || closed.length > 0);
   return {
-    schema: 'box-bounty/status@11',
+    schema: 'box-bounty/status@12',
     repository,
     acting: actingOn(repoRoot),
     // PF5: the board's address, and what it has not been told yet and why.

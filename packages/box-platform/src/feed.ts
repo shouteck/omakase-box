@@ -6,7 +6,7 @@ import { FIND_BOUNTIES, LIMIT_DEFAULT, LIMIT_MAX } from './calls.js';
 import type { Env } from './github.js';
 import { emptyPayment, loadPayments, paymentOf } from './payments.js';
 import { type BountyRow, DAY, filterOf, freshness, FROM_LISTED, OPEN_COUNT, readBounty, stateOf } from './query.js';
-import { MERGED_SOLUTION, notListedIssues, SOLUTION } from './store.js';
+import { notListedIssues, SOLUTION } from './store.js';
 
 /** Stated bounds, tested on maximum-size bounties. MCP carries the same JSON twice, as the specification recommends. */
 export const PAGE_BYTES_MAX = 100_000;
@@ -77,15 +77,15 @@ export async function findBounties(env: Env, q: URLSearchParams, now: number, or
     else { where.push(newer); after.push(at.created_at, at.created_at, at.id); }
   }
   const order = sort === 'reward' ? 'b.amount DESC, b.created_at DESC, b.id' : 'b.created_at DESC, b.id';
-  const rows = (await env.DB.prepare(`SELECT b.id, b.title, b.amount, b.poster, b.repository, r.language, b.created_at, b.issue_number, ${OPEN_COUNT} AS open_pulls, (SELECT COUNT(*) FROM pull_requests p WHERE p.bounty_id = b.id AND ${SOLUTION}) AS all_pulls, EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND ${MERGED_SOLUTION}) AS merged_waiting ${FROM_LISTED} WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ?`)
-    .bind(...values, ...after, limit + 1).all<EntryRow & { open_pulls: number; all_pulls: number; merged_waiting: number }>()).results;
+  const rows = (await env.DB.prepare(`SELECT b.id, b.title, b.amount, b.poster, b.repository, r.language, b.created_at, b.issue_number, ${OPEN_COUNT} AS open_pulls, (SELECT COUNT(*) FROM pull_requests p WHERE p.bounty_id = b.id AND ${SOLUTION}) AS all_pulls ${FROM_LISTED} WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ?`)
+    .bind(...values, ...after, limit + 1).all<EntryRow & { open_pulls: number; all_pulls: number }>()).results;
   const shown = rows.slice(0, limit);
   const last = shown[shown.length - 1];
   const paying = await payingIds(env, shown.map(row => row.id));
   return {
     ...await facts(env), count: total,
     next_cursor: rows.length > limit && last !== undefined ? toCursor(sort, last) : null,
-    bounties: shown.map(row => entryOf(row, row.open_pulls > 0 || row.merged_waiting ? 'solutions-waiting' : 'open', { open: row.open_pulls, total: row.all_pulls }, origin, now, paying.has(row.id)))
+    bounties: shown.map(row => entryOf(row, row.open_pulls > 0 ? 'solutions-waiting' : 'open', { open: row.open_pulls, total: row.all_pulls }, origin, now, paying.has(row.id)))
   };
 }
 
@@ -106,7 +106,7 @@ export async function bountyDetail(env: Env, id: string, now: number, origin: st
       closed_at: row.closed_at,
       payment,
       automatic_payment_to: await automaticTo(env, id, now),
-      solution_list: pulls.slice(0, SOLUTIONS_MAX).map(pull => ({ number: pull.number, author: pull.author, state: pull.state, opened_at: pull.opened_at, merged_at: pull.merged_at, url: `${entry.repository.url}/pull/${pull.number}` })),
+      solution_list: pulls.slice(0, SOLUTIONS_MAX).map(pull => ({ number: pull.number, author: pull.author, state: pull.state, opened_at: pull.opened_at, url: `${entry.repository.url}/pull/${pull.number}` })),
       accepted: accepted === null ? null : { pull_request: accepted.pull_number, commit: accepted.commit_sha, author: accepted.author, at: accepted.accepted_at }
     }
   };
