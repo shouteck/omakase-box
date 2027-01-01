@@ -5,7 +5,7 @@
 //   github-write  `api(root, endpoint, payload, …)` — a payload makes `gh api` a POST/PATCH — except a GraphQL
 //                 query (endpoint 'graphql' whose query text, a literal or a same-file const, holds no `mutation`)
 //   graphql-read  that GraphQL exception, listed so the count shows what was set aside
-//   board-send    `boardCalls(…)` whose calls carry a `body` (the board's one POST, the telling of an accept)
+//   board-send    `boardCalls(…)` whose calls carry a `body` or a `method` (the tellings; a read carries neither)
 //   unknown       anything that could reach the network outside the known plumbing: a `fetch(` call, an import of
 //                 node:http/https/net/tls/dgram or undici, or a child process started with `-e` or a `gh`/`curl`
 //                 literal outside the files that are the plumbing — the test refuses any of these
@@ -109,7 +109,7 @@ export const collectExits = (): ExitSite[] => {
           } else {
             add(node, 'github-write', `api ${endpoint.getText(sf)}${args[3] !== undefined ? ` ${args[3].getText(sf)}` : ''}`);
           }
-        } else if (callee === 'boardCalls' && args.length >= 1 && /\bbody\s*:/.test(args[0]!.getText(sf))) {
+        } else if (callee === 'boardCalls' && args.length >= 1 && /\b(body|method)\s*:/.test(args[0]!.getText(sf))) {
           add(node, 'board-send', `boardCalls ${args[0]!.getText(sf)}`);
         } else if (callee === 'fetch' || callee.endsWith('.fetch')) {
           add(node, 'unknown', `fetch ${args[0]?.getText(sf) ?? ''}`);
