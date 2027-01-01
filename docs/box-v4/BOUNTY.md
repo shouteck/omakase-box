@@ -173,7 +173,7 @@ later without breaking `@1`.
 - `box-bounty/post@3`: `outcome`
 - `box-bounty/refusal@3`: `refused`
 - `box-bounty/setup@1`: `action`
-- `box-bounty/status@11`: `bounties[].board.kind`, `bounties[].board.payment`, `bounties[].github.lifecycle`, `bounties[].github.state`, `bounties[].github.unavailable.reason`, `bounties[].stage`, `bounties[].waiting.for`, `bounties[].waiting.reason`
+- `box-bounty/status@12`: `bounties[].board.kind`, `bounties[].board.payment`, `bounties[].github.lifecycle`, `bounties[].github.state`, `bounties[].github.unavailable.reason`, `bounties[].stage`, `bounties[].waiting.for`, `bounties[].waiting.reason`
 - `box-bounty/submit@1`: `outcome`
 - `box-bounty/take@2`: `outcome`
 
@@ -219,10 +219,10 @@ quote, a newline, a control character, a bidi override and a forged-schema fragm
 text appears only under a listed field. A test (`bt61-agreement.test.ts`) maps every labelled line a mutating command prints
 (`github:`, `reward:` ...) to a field the same document carries, and fails when one is missing.
 
-`status --json` (`status@11`) prints `{schema, repository, acting, board,
+`status --json` (`status@12`) prints `{schema, repository, acting, board,
 bounties, closed}` and each bounty carries `id, title, stage, createdAt,
 openedAt, lastActivityAt, baseCommit, reward, payment, board, owed_now,
-github, accepted, notAccepted, corrupt`.
+github, accepted, corrupt`.
 `bounties` holds the unfinished posts kept here and the open ones read
 from GitHub (with an id, that bounty, open or closed). `closed` lists the closed
 ones by `id, title, closedAt, issue, payment` from one listing, `payment` being
@@ -232,7 +232,7 @@ the website's line while money is owed on one of the five most recent.
 reward is above $0, or `null`. A file that no longer reads is listed with
 `corrupt: true` and every fact `null`. `github`, when present, names the
 repository, branch, bound commit, issue number and URL, the issue's `state`
-beside the publication's own `lifecycle`, waiting pull requests and any owed `pending` action.
+beside the publication's own `lifecycle`, its `pullRequests` (every solution that waits for the choice) and any owed `pending` action.
 `look <id> <n> --json` (`look@4`, `kind: "solution"`) prints `{schema, kind, id, n, pullRequest, author,
 commit, files, report, large, diff, tooLarge, fromOthers}` — `files` is
 `{path, change}` pairs in Git's name order, `diff` is the unified diff or `null`
@@ -483,7 +483,7 @@ The tool needs no account or credential for any of this:
   accepted). `status` then shows the title, issue, branch and solutions, leaves out
   reward, accepted solution, what is owed and payment, says once `Omakase Box could
   not be reached.`. `--json` holds null
-  for `reward`, `accepted`, `payment`, `owed_now` and `notAccepted`. A solver's
+  for `reward`, `accepted`, `payment` and `owed_now`. A solver's
   `status <id>` is one line saying how the pull request stands on GitHub. `post` of a
   task already open shows it with no amount and refuses no other reward. `look <id>
   <n>` offers the accept with no amount. `accept` and `close` refuse, with nothing
@@ -528,11 +528,14 @@ real folder) refuses `taken-record-unreadable`.
 
 GitHub is the only record of what was submitted: the signed-in account's pull
 request into `box-bounty/<id>` (an open one, else a merged one, else the newest
-closed one). `submit` pushes to an open one's head branch — in this repository
+closed one). A merged one reads as an open one does: `<id> submitted #<n>, waiting for @<poster>`, and on a closed bounty
+with nothing accepted `<id> closed, nothing accepted`. When the website cannot be reached the line says `pull request #<n>
+is open on GitHub`, `pull request #<n> is submitted` for a merged one, or `pull request #<n> is closed on GitHub`. `submit` pushes to an open one's head branch — in this repository
 or this account's fork of it, and never this repository's default branch or a
 bounty branch (`pull-request-head`) — and otherwise opens one from
 `box-solve/<id>` in the fork, or `box-solve/<id>-<login>` in the repository.
-A merged or closed one refuses `pull-request-closed`. Nothing is force-pushed.
+A merged or closed one refuses `pull-request-closed`: `pull request #<n> (<url>) is no longer open on GitHub, so nothing
+was pushed or opened; nothing changed`. Nothing is force-pushed.
 A solver may merge a newer bounty branch into the work: the commits and files
 `submit` counts start where the work left the bounty branch as the folder last
 fetched it, or at `baseCommit`, whichever is closer to `HEAD`.
@@ -553,7 +556,7 @@ node packages/box-cli/dist/cli.js bounty status <id>
 node packages/box-cli/dist/cli.js bounty look <id> <number>
 ```
 
-`status` lists open pull request numbers, authors and changed files, and
+`status` lists the pull request numbers, authors and changed files of the solutions that wait, and
 reads the current issue state too, so a later
 session learns about a new answer from the record alone. It saves the observed
 outside state and its time; the open-bounties line carries those answer facts.
@@ -588,10 +591,10 @@ flags, and the sentence that nothing was run.
 a fact — a GitHub-shaped login, nothing more. Accepting is a decision, not a consequence — `accept` is always the agent's
 call.
 
-A pull request into the bounty branch, not the poster's own, is a solution, open or merged. Merging, on GitHub or with
-Git, is the poster's own work with the code and decides nothing: `status` lists a merged solution that is not accepted
-like any other that waits for the choice, and says it is merged. One closed without a
-merge cannot be accepted. Accepting is final, and happens through `accept`: with a website set, the website's record is
+A pull request into the bounty branch, not the poster's own, is a solution: open, closed or accepted. Merging, on GitHub
+or with Git, is the poster's own work with the code and is no part of the bounty: a solution merged and not accepted
+counts as open, so `status` lists it with the others that wait for the choice, and it can be accepted. A closed one cannot
+be accepted (`#<n> is closed; nothing was sent`). The poster's own pull request is never a solution. Accepting is final, and happens through `accept`: with a website set, the website's record is
 the acceptance, and the accept told first counts. One case changes the record: after the payment for it is refunded in
 full, and before any other payment or a solver's "I got paid", an accept made after the refund that names another
 solution takes its place. With no website, the poster's accept comments are read in order, unedited ones only: the first
@@ -605,7 +608,11 @@ no website, when the accept comment stands),
 and closed when its issue is closed. An accepted bounty whose issue is still open stays in
 the `status` list with its accepted and payment lines. A bounty closed with nothing
 accepted can still be accepted, so a solution merged
-before the bounty was closed can still be accepted and paid. Every copy of the project reads the same
+before the bounty was closed can still be accepted and paid.
+
+**Labels.** The bounty page and the picture on the GitHub issue show one label: Open, Payment due, Paid, Disputed or
+Closed. The website decides it in one place (`chipFor`, `components/side-state.js`). The bounty page labels each
+solution Accepted, Open (while the solution is open and the bounty is not closed) or Closed. Every copy of the project reads the same
 record: the website's accepted solution, or with no website the issue,
 its pull requests and the poster's comments.
 

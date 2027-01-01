@@ -16,7 +16,7 @@ const tipOf = (g: GithubFixture): string => git(g.bare, ['for-each-ref', '--form
 const issueState = (g: GithubFixture) => g.state().issues[0]!.state;
 const comments = (g: GithubFixture) => g.state().comments.map(comment => comment.body);
 const lastLine = (text: string) => text.split('\n').at(-1);
-type Listed = { accepted: { n: number } | null; notAccepted: unknown[]; owed_now: { amount: number } | null };
+type Listed = { accepted: { n: number } | null; owed_now: { amount: number } | null };
 const listed = (g: GithubFixture) => (statusDocument(g.repo, {}, () => {}) as unknown as { bounties: Listed[] }).bounties;
 /** GitHub's merge button: a merge commit on the bounty branch, and the pull request marked merged with it; main has it too. */
 const mergeOnGitHub = (g: GithubFixture, sha: string): void => {
@@ -102,7 +102,7 @@ describe('AC1 — accept records the choice, close ends the bounty', { timeout: 
       expect(text).not.toContain('next:');
       expect(text).not.toMatch(/omakase-box (accept|close)|wait for|solution\(s\) waiting/);
     }
-    expect(listed(g)).toMatchObject([{ accepted: { n: 1 }, notAccepted: [], owed_now: { amount: 5 } }]);
+    expect(listed(g)).toMatchObject([{ accepted: { n: 1 }, owed_now: { amount: 5 } }]);
     expect(mergeMeaningLine(g.repo, loadRecord(g.repo, g.id), { n: 2, commit: sha }).split('\n')).toEqual(['#1 is accepted']);
     closeBounty(g.repo, g.id);
     expect(renderStatus(g.repo)).toContain('no open bounties');

@@ -527,7 +527,7 @@ describe('TD1 rule 7: no statement of a minute run reads a whole table that grow
         env.DB.prepare(`INSERT OR IGNORE INTO repositories (name, default_branch, read_at, languages) VALUES (?, 'main', ?, '[]')`).bind(repository, r.clock.at),
         env.DB.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, closed_at, amount, created_at, work_commit, mark) VALUES (?, ?, ?, 't', 't', ?, ?, 'closed', ?, 45, ?, 'c', NULL)`)
           .bind(id, repository, n, OWNER.login, OWNER.id, at(-5), at(-30)),
-        env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at) VALUES (?, 1, ?, ?, 'merged', ?, ?)`).bind(id, SOLVER.login, SOLVER.id, at(-20), at(1)),
+        env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at) VALUES (?, 1, ?, ?, 'open', ?)`).bind(id, SOLVER.login, SOLVER.id, at(-20)),
         env.DB.prepare(`INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at) VALUES (?, 1, 'c', 1, ?)`).bind(id, at(1)),
         env.DB.prepare(`INSERT INTO charges (bounty_id, state, pull_number, solver, account_id, amount, payment_intent, at, provider) VALUES (?, 'paid', 1, ?, 'acct_done', 45, ?, ?, ?)`)
           .bind(id, SOLVER.login, `done_${n}`, r.clock.at, n % 2 === 0 ? 'paypal' : null));
@@ -588,7 +588,7 @@ describe('TD1 rule 9: a database from before the list', () => {
     const bounty = (n: number, state: string, closed: string | null) => exec(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, closed_at, amount, created_at, work_commit, seen_at, details_read_at)
       VALUES (?, 'example-org/ledger', ?, 't', 't', 'example-mara', 8001, ?, ?, 45, ?, 'c', ?, ?)`, idOf(n), n, state, closed, at(-200), NOW, read);
     const merged = async (n: number) => {
-      await exec(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at) VALUES (?, 1, 'example-quill', 7001, 'merged', ?, ?)`, idOf(n), at(1), at(2));
+      await exec(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at) VALUES (?, 1, 'example-quill', 7001, 'open', ?)`, idOf(n), at(1));
       await exec(`INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at) VALUES (?, 1, 'c', 1, ?)`, idOf(n), at(2));
     };
     await bounty(1, 'open', null);                                    // open

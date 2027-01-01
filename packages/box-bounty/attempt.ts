@@ -140,10 +140,10 @@ export function ownPull(root: string, repository: string, id: string, login: str
   return mine.sort((a, b) => rank[b.state] - rank[a.state] || b.number - a.number)[0] ?? null;
 }
 
-/** A merged or closed one is never reopened, and nothing is pushed for it. */
+/** One that is no longer open on GitHub is never reopened, and nothing is pushed for it. */
 function openOrRefuse(pr: OwnPull | null): OwnPull | null {
   if (pr === null || pr.state === 'open') return pr;
-  throw new BountyRefused('pull-request-closed', `pull request #${pr.number}${pr.state === 'merged' ? '' : ` (${pr.url})`} from ${pr.headBranch} is ${pr.state} on GitHub, so nothing was pushed or opened; nothing changed`);
+  throw new BountyRefused('pull-request-closed', `pull request #${pr.number} (${pr.url}) is no longer open on GitHub, so nothing was pushed or opened; nothing changed`);
 }
 
 /** Where an open pull request is pushed to: the repository itself or this account's fork of it, and there never the default
@@ -375,32 +375,26 @@ function pullStatus(id: string, pull: OwnPull, view: BountyView | null, login: s
   const who = poster === null ? 'the poster' : `@${poster}`;
   if (websiteDown(id)) {
     const stands = pull.draft && pull.state === 'open' ? `draft #${pull.number}`
-      : `pull request #${pull.number} ${pull.state === 'open' ? 'is open on GitHub' : pull.state === 'merged' ? 'is merged on GitHub' : 'is closed on GitHub without a merge'}`;
+      : `pull request #${pull.number} ${pull.state === 'open' ? 'is open on GitHub' : pull.state === 'merged' ? 'is submitted' : 'is closed on GitHub'}`;
     return unanswered(`${id} ${stands}`);
   }
   if (view?.accepted === pull.number) return acceptedLine(id, view, poster, login);
-  if (pull.state === 'merged') return mergedStatus(id, pull.number, view, login, source, who);
+  // With no website set, the poster's accept comment says what is accepted, on an open issue too.
+  if (boardAddress() === '' && pull.state !== 'closed' && source !== null) {
+    let shown: Acceptance | null;
+    try { shown = acceptanceOf(source.root, source.place); }
+    catch (error) { if (error instanceof BountyRefused) return unreadStatus(id, error); throw error; }
+    if (shown !== null) return shown.solver.toLowerCase() === login.toLowerCase() ? acceptedLine(id, view, source.place.poster.login, login) : `${id} not accepted, #${shown.n} was`;
+  }
   // BT117: the issue is closed on GitHub, and the website names no accepted solution: GitHub says who, if anyone, was accepted.
   // `close` removes the branch, and GitHub then closes the pull request, so this comes before what the pull request says.
   const closed = view?.accepted == null && source !== null && closedOnGitHub(source) ? closedLine(source, view, login) : null;
   return closed !== null ? closed
     : view !== null && view.accepted !== null ? `${id} not accepted, #${view.accepted} was`
     : view?.state === 'closed' ? `${id} closed, nothing accepted`
-    : pull.state === 'closed' ? `${id} pull request #${pull.number} closed on GitHub without a merge; nothing accepted`
+    : pull.state === 'closed' ? `${id} pull request #${pull.number} closed on GitHub; nothing accepted`
     : pull.draft ? `${id} draft #${pull.number}`
     : `${id} submitted #${pull.number}, waiting for ${who}`;
-}
-
-/** A merged pull request the website's answer above does not name as accepted: the acceptance read for the bounty, if any,
-    then how it stands. */
-function mergedStatus(id: string, number: number, view: BountyView | null, login: string, source: Source | null, who: string): string {
-  if (view !== null && view.accepted !== null) return `${id} not accepted, #${view.accepted} was`;
-  let shown: Acceptance | null = null;
-  try { shown = source === null ? null : acceptanceOf(source.root, source.place); }
-  catch (error) { if (error instanceof BountyRefused) return unreadStatus(id, error); throw error; }
-  if (shown !== null) return shown.solver.toLowerCase() === login.toLowerCase() ? acceptedLine(id, view, source!.place.poster.login, login) : `${id} not accepted, #${shown.n} was`;
-  const closed = view?.state === 'closed' || (source !== null && closedOnGitHub(source));
-  return `${id} submitted #${number}, merged, not accepted yet; ${closed ? 'the bounty is closed' : `waiting for ${who}`}`;
 }
 
 /** `status <id>` with the work folder there (BT109): one line that says how it stands, read from GitHub and the website's

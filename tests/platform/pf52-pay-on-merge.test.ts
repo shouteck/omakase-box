@@ -128,7 +128,7 @@ describe('PF52: deployment cutoff and literal merge-time readiness', () => {
     const second = 'bt-00000000000b';
     r.standin.issues.push({ ...issue, id: second, number: 13, pulls: [] }); // Its comments are read before it is charged (PF66).
     await r.env.DB.prepare("INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, amount, created_at, work_commit) VALUES (?, ?, 13, 'Next merge', 'Next task', 'owner', 8001, 'closed', 45, ?, ?)").bind(second, REPO, at(0), 'e'.repeat(40)).run();
-    await r.env.DB.prepare("INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at) VALUES (?, 42, 'solver', 7001, 'merged', ?, ?)").bind(second, at(0), at(15)).run();
+    await r.env.DB.prepare("INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at) VALUES (?, 42, 'solver', 7001, 'open', ?)").bind(second, at(0)).run();
     await r.env.DB.prepare('INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at) VALUES (?, 42, ?, 1, ?)').bind(second, 'a'.repeat(40), at(15)).run();
     await fillToDo(r.env.DB, r.clock.at); // Rows written by hand have no line until the daily pass.
     r.clock.at += 3 * MINUTE; await settleCharges(r.env);
@@ -439,8 +439,8 @@ describe('PF52: a settled or claimed charge', () => {
     r.standin.issues.push({ ...issue, id: next, number: 13, pulls: [] }); // Its comments are read before it is charged (PF66).
     await r.env.DB.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, amount, created_at, work_commit)
       SELECT ?, repository, 13, title, task, poster, poster_id, issue_state, amount, created_at, work_commit FROM bounties WHERE id = ?`).bind(next, id).run();
-    await r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at)
-      VALUES (?, 42, 'solver', 7001, 'merged', ?, ?)`).bind(next, at(2), at(5)).run();
+    await r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at)
+      VALUES (?, 42, 'solver', 7001, 'open', ?)`).bind(next, at(2)).run();
     await r.env.DB.prepare('INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at) VALUES (?, 42, ?, 1, ?)').bind(next, 'a'.repeat(40), at(5)).run();
     await fillToDo(r.env.DB, r.clock.at); // Rows written by hand have no line until the daily pass.
     r.clock.at += 3 * MINUTE; await settleCharges(r.env);

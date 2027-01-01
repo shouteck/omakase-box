@@ -95,8 +95,8 @@ describe('status on a taken bounty', { timeout: 120000 }, () => {
     expect(attemptStatus(id)).toBe(`${id} submitted #${number}, waiting for @owner`);
     // The poster's tool lands the attempt on the bounty branch; GitHub then marks the pull request merged.
     git(bare, ['update-ref', `refs/heads/box-bounty/${id}`, `refs/heads/box-solve/${id}-solver`]);
-    // Merged is not accepted (OA1): the line says so.
-    expect(attemptStatus(id)).toBe(`${id} submitted #${number}, merged, not accepted yet; waiting for @owner`);
+    // A merged pull request reads like an open one.
+    expect(attemptStatus(id)).toBe(`${id} submitted #${number}, waiting for @owner`);
   }));
 
   it('each payment state reads from the board\'s public answer as its own line, from the solver\'s side; no board session is used', () => postedFixture(({ bare, id, state, update }) => {

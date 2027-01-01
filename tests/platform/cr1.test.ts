@@ -120,7 +120,7 @@ describe('a change made on GitHub by hand is found by the next round', () => {
     pull.state = 'closed';
     await seen('closed');
     pull.merged_at = ago(0);
-    await seen('merged');
+    await seen('open');
     expect(new Set(r.standin.requests)).toEqual(new Set(['/graphql']));
   });
 
@@ -460,7 +460,7 @@ describe('who is in the circle', () => {
     issue.comments = [{ login: issue.poster, association: 'OWNER', body: `omakase accept ${idOf(1)} #61 ${'a'.repeat(40)}`, created_at: ago(0) }];
     for (let turn = 0; turn < 3; turn++) await run();
     expect((await bounty(1))!['amount']).toBe(45);
-    expect((await pulls(1))[0]!.state).toBe('merged');
+    expect((await pulls(1))[0]!.state).toBe('open');
     expect(await all('SELECT * FROM acceptances')).toEqual([]);
     expect(await all('SELECT * FROM charges')).toEqual([]);
     expect(await all('SELECT * FROM paid_clicks')).toEqual([]);

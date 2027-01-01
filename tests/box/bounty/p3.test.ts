@@ -113,7 +113,7 @@ async function journey(after: (context: { id: string; workspace: string }) => vo
   const standInId = 'bt-000000000000';
   const answer = await websiteAnswer(standInId, async run => {
     await postedRow(run, standInId, 'a'.repeat(40));
-    await pullRow(run, standInId, 2, 'solver', 'merged', '2026-11-05T00:00:00.000Z');
+    await pullRow(run, standInId, 2, 'solver', 'open');
     await run('INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at) VALUES (?, 2, ?, 1, ?)', standInId, 'a'.repeat(40), '2026-11-05T01:00:00.000Z');
     await run(`INSERT INTO charges (bounty_id, state, pull_number, solver, account_id, amount, payment_method, payment_intent, at, provider, origin) VALUES (?, 'paid', 2, 'solver', 'acct_1', 45, 'card', 'pi_1', ?, NULL, 'merge')`, standInId, Date.parse('2026-11-06T00:00:00Z'));
   });

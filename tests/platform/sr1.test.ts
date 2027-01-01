@@ -47,7 +47,8 @@ describe('a change to a pull request', () => {
       [{ head: 'c'.repeat(40) }, 'open', 'c'.repeat(40)],
       [{ state: 'closed' }, 'closed', 'c'.repeat(40)],
       [{ state: 'open' }, 'open', 'c'.repeat(40)],
-      [{ state: 'closed', merged_at: iso(NOW + 5 * MINUTE) }, 'merged', 'c'.repeat(40)]
+      [{ state: 'closed' }, 'closed', 'c'.repeat(40)],
+      [{ state: 'closed', merged_at: iso(NOW + 5 * MINUTE) }, 'open', 'c'.repeat(40)]
     ];
     pull.head = 'b'.repeat(40);
     r.standin.issues[0]!.pulls!.push(pull);
@@ -85,14 +86,15 @@ describe('an accept comment the website was never told of', () => {
 
 describe('a change made while GitHub did not answer', () => {
   it.each([12, 40])('a pull request merged during an outage of %s minutes is found by the first run back', async minutes => {
-    await listed(issue({ pulls: [solution(45)] }));
+    // The poster's own pull request: its merge is what turns it from open to closed here.
+    await listed(issue({ pulls: [solution(45, { author: 'example-mara' })] }));
     r.standin.question = () => ({ status: 500 });
     Object.assign(r.standin.issues[0]!.pulls![0]!, { state: 'closed', merged_at: iso(NOW + 30000) });
     for (let n = 0; n < minutes; n++) expect((await tick()).state).toBe('github-unavailable');
     expect(await held()).toEqual([expect.objectContaining({ state: 'open' })]);
     r.standin.question = null;
     await tick();
-    expect(await held()).toEqual([expect.objectContaining({ state: 'merged' })]);
+    expect(await held()).toEqual([expect.objectContaining({ state: 'closed' })]);
   });
 });
 

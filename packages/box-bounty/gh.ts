@@ -34,7 +34,7 @@ export interface GitHubPublication {
   comments?: number | null;
   /** What an unfinished post still owes. */
   pending: string | null;
-  /** The issue's format block cannot be read, so nothing is merged or accepted. */
+  /** The issue's format block cannot be read, so nothing is accepted. */
   noBlock?: true;
   availablePullRequests?: { readonly n: number; readonly commit: string; readonly at: string; readonly author?: string }[];
   answers?: { readonly at: string; readonly text: string };

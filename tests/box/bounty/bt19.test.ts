@@ -66,7 +66,7 @@ describe('status --json', () => {
   it('reads the whole journey as one document that agrees with the text view — allowed, a pull request seen', () => journey.run(() => {
     // Nothing posted yet: the document is there and lists no bounty.
     const empty = document(box(repo, ['status', '--json']));
-    expect(empty['schema']).toBe('box-bounty/status@11');
+    expect(empty['schema']).toBe('box-bounty/status@12');
     expect(empty['repository']).toBe('owner/project');
     expect(empty['bounties']).toEqual([]);
     const posting = box(repo, ['post', '--task', 'TASK.md', '--reward', '10']);

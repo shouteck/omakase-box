@@ -139,7 +139,7 @@ export const rebuildOpen = (root: string): string[] => [...readAccountBounties(r
 
 /** A merge or an acceptance needs the terms the block states. */
 export function requireBlock(id: string, publication: GitHubPublication | undefined): void {
-  if (publication?.noBlock === true) invalid('github-bounty-mismatch', `the issue of ${id} carries no readable format block; nothing was merged or accepted`);
+  if (publication?.noBlock === true) invalid('github-bounty-mismatch', `the issue of ${id} carries no readable format block; nothing was accepted`);
 }
 
 setRecordRebuilder(rebuildFromGitHub);

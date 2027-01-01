@@ -3,6 +3,8 @@
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+// @ts-expect-error the type check reads no JSX; the test runner does. This is the bounty page's own label.
+import { chipOf } from '../../packages/box-platform/components/PaymentPanel.jsx';
 import { handle } from '../../packages/box-platform/src/api.js';
 import { applyEvent, settleCharges } from '../../packages/box-platform/src/charge.js';
 import { applyPayPalEvent } from '../../packages/box-platform/src/paypal-pay.js';
@@ -43,7 +45,14 @@ const all = async <T>(sql: string, ...values: (string | number)[]) => (await env
 const exec = (sql: string, ...values: (string | number | null)[]) => env.DB.prepare(sql).bind(...values).run();
 const line = async (id = ID) => (await env.DB.prepare(`SELECT due_at FROM to_do WHERE bounty_id = ? AND what = 'picture'`).bind(id).first<{ due_at: number }>())?.due_at ?? null;
 const file = (id = ID) => bucket.files.get(`${id}.svg`)?.body ?? null;
-const shows = (id = ID) => file(id) === null ? null : /, (Open|Accepted|Paid|Closed)"/.exec(file(id)!)![1];
+type Word = 'Open' | 'Payment due' | 'Paid' | 'Disputed' | 'Closed';
+const shows = (id = ID) => file(id) === null ? null : /, (Open|Payment due|Paid|Disputed|Closed)"/.exec(file(id)!)![1];
+/** The label the bounty page draws for this bounty, from its two answers, by the page's own function. */
+async function pageLabel(): Promise<string> {
+  const ask = async (path: string) => (await (await handle(new Request(`${ORIGIN}${path}`), env)).json()) as any;
+  const { bounty } = await ask(`/api/b/${ID}`);
+  return chipOf(await ask(`/api/b/${ID}/payment`), bounty, bounty.state)[0]!;
+}
 const chargeState = async () => (await env.DB.prepare('SELECT state FROM charges WHERE bounty_id = ?').bind(ID).first<{ state: string }>())?.state ?? null;
 
 async function signIn(who: { id: number; login: string }): Promise<string> {
@@ -77,7 +86,7 @@ async function listed(over: Partial<StandinIssue> = {}): Promise<void> {
  * One change, by the path that makes it: no line before, a line after it, and the file that line makes. This is how each
  * place on the list in to-do.ts is checked.
  */
-async function changes(change: () => unknown, expected: 'Open' | 'Accepted' | 'Paid' | 'Closed' | null): Promise<void> {
+async function changes(change: () => unknown, expected: Word | null): Promise<void> {
   expect(await line()).toBeNull();
   await change();
   expect(await line(), 'the change wrote a picture line').not.toBeNull();
@@ -120,6 +129,8 @@ afterEach(async () => { await s.stop(); await p.stop(); await r.close(); });
 
 // ---- a: the picture ----------------------------------------------------------------------------------------------------
 
+/** The tone chipFor gives each label. */
+const TONES = { Open: 'green', 'Payment due': 'blue', Paid: 'green', Disputed: '', Closed: '' } as const;
 const HEAD = (width: number, reward: string, state: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="32" viewBox="0 0 ${width} 32" role="img" aria-label="Omakase Box, ${reward}, ${state}"><rect x=".5" y=".5" width="${width - 1}" height="31" rx="8" fill="#1b1b18" stroke="#45443f"/>`;
 const MIDDLE = `<g transform="translate(11 6) scale(.8)" fill="none"><path d="M4.5 10v9.5h15V10" stroke="#f1f0ec" stroke-width="2" stroke-linecap="square"/><rect x="9" y="3.5" width="6" height="6" fill="#f1f0ec"/></g><g font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13"><text x="37" y="20.5" fill="#f1f0ec" textLength="86" lengthAdjust="spacingAndGlyphs" font-weight="500">Omakase Box</text><path d="M136 8v16" stroke="#45443f"/>`;
 const TAIL = (reward: string, rewardWide: string, dot: string, colour: string, x: string, wide: number, state: string) =>
@@ -128,18 +139,19 @@ const TAIL = (reward: string, rewardWide: string, dot: string, colour: string, x
 describe('PC1 a: the picture', () => {
   it.each([
     [5, 'Open', 241, '19.2', '184.2', '#8fd3a5', '194.2', 34],
-    [5, 'Accepted', 267, '19.2', '184.2', '#9dbfec', '194.2', 60],
+    [5, 'Payment due', 286, '19.2', '184.2', '#9dbfec', '194.2', 79],
+    [5, 'Disputed', 261, '19.2', '184.2', '#8b8a83', '194.2', 54],
     [120, 'Paid', 254, '38.4', '203.4', '#8fd3a5', '213.4', 28],
     [5, 'Closed', 250, '19.2', '184.2', '#8b8a83', '194.2', 43],
     [1, 'Open', 241, '19.2', '184.2', '#8fd3a5', '194.2', 34],
     [1000, 'Open', 269, '48', '213', '#8fd3a5', '223', 34]
   ] as const)('$%i %s is this, character for character', (amount, state, width, rewardWide, dot, colour, x, wide) => {
-    expect(pictureOf(amount, state)).toBe(HEAD(width, `$${amount}`, state) + MIDDLE + TAIL(`$${amount}`, rewardWide, dot, colour, x, wide, state));
+    expect(pictureOf(amount, { text: state, tone: TONES[state] })).toBe(HEAD(width, `$${amount}`, state) + MIDDLE + TAIL(`$${amount}`, rewardWide, dot, colour, x, wide, state));
   });
 
   it('is saved as <id>.svg with its content type and no-cache', async () => {
     await listed();
-    expect([...bucket.files]).toEqual([[`${ID}.svg`, { body: pictureOf(45, 'Open'), contentType: 'image/svg+xml', cacheControl: 'no-cache' }]]);
+    expect([...bucket.files]).toEqual([[`${ID}.svg`, { body: pictureOf(45, { text: 'Open', tone: 'green' }), contentType: 'image/svg+xml', cacheControl: 'no-cache' }]]);
   });
 });
 
@@ -151,7 +163,7 @@ describe('PC1 b: each change writes a line and the file follows it', () => {
     await changes(() => refreshUntilDone(r), 'Open');
     await changes(async () => { Object.assign(theIssue(), { state: 'closed', closedAt: new Date(r.clock.at).toISOString() }); await read(); }, 'Closed');
     await changes(async () => { theIssue().state = 'open'; delete theIssue().closedAt; await read(); }, 'Open');
-    await changes(async () => { accept(); await read(); }, 'Accepted');
+    await changes(async () => { accept(); await read(); }, 'Payment due');
   });
 
   it('paid automatically, disputed, the dispute won, refunded, and another solution accepted after it', async () => {
@@ -159,25 +171,26 @@ describe('PC1 b: each change writes a line and the file follows it', () => {
     await changes(() => settleCharges(env), 'Paid');
     const [paid] = s.charged();
     let dispute!: { status: string };
-    await changes(async () => { dispute = s.dispute(paid!.id); await stripeEvent('charge.dispute.created', { payment_intent: paid!.id }); }, 'Accepted');
+    await changes(async () => { dispute = s.dispute(paid!.id); await stripeEvent('charge.dispute.created', { payment_intent: paid!.id }); }, 'Disputed');
     await changes(async () => { dispute.status = 'won'; await stripeEvent('charge.dispute.closed', { payment_intent: paid!.id }); }, 'Paid');
-    await changes(async () => { s.refund(paid!.id); await stripeEvent('charge.refunded', { payment_intent: paid!.id }); }, 'Accepted');
+    await changes(async () => { s.refund(paid!.id); await stripeEvent('charge.refunded', { payment_intent: paid!.id }); }, 'Payment due');
     theIssue().pulls!.push({ number: 42, author: OTHER.login, state: 'open', created_at: new Date(r.clock.at).toISOString(), commits: [sha(42)] });
     await read(); await makePictures(env);
-    await changes(async () => { accept(42); await read(); }, 'Accepted');
+    // The label is the same word before and after: the line is what is checked.
+    await changes(async () => { accept(42); await read(); }, 'Payment due');
     expect((await all<{ pull_number: number }>('SELECT pull_number FROM acceptances'))[0]!.pull_number).toBe(42);
   });
 
-  it('a payment declined or on its way stays Accepted', async () => {
+  it('a payment declined or on its way stays Payment due', async () => {
     await automatic(); await solverConnected(); await listed(); await accepted();
     s.card = 'declined';
     await settleCharges(env); await makePictures(env);
-    expect([await chargeState(), shows()]).toEqual(['declined', 'Accepted']);
+    expect([await chargeState(), shows()]).toEqual(['declined', 'Payment due']);
     for (const state of ['charging', 'owner-paying']) {
       await exec('UPDATE charges SET state = ?', state);
       await exec(`INSERT INTO to_do (bounty_id, what, due_at) VALUES (?, 'picture', 0)`, ID);
       await makePictures(env);
-      expect(shows()).toBe('Accepted');
+      expect(shows()).toBe('Payment due');
     }
   });
 
@@ -214,19 +227,48 @@ describe('PC1 b: each change writes a line and the file follows it', () => {
     await changes(async () => { await handle(new Request(`${ORIGIN}/api/b/${ID}/payment`, { headers: { cookie: `__Host-board_session=${owner}` } }), env); }, 'Paid');
     const capture = p.orders[0]!.capture!.id;
     const disputed_transactions = [{ seller_transaction_id: capture }];
-    await changes(() => applyPayPalEvent(env, { event_type: 'CUSTOMER.DISPUTE.CREATED', resource: { disputed_transactions } }, r.clock.at), 'Accepted');
+    await changes(() => applyPayPalEvent(env, { event_type: 'CUSTOMER.DISPUTE.CREATED', resource: { disputed_transactions } }, r.clock.at), 'Disputed');
     await changes(() => applyPayPalEvent(env, { event_type: 'CUSTOMER.DISPUTE.RESOLVED', resource: { disputed_transactions, dispute_outcome: { outcome_code: 'RESOLVED_SELLER_FAVOUR' } } }, r.clock.at), 'Paid');
     await changes(async () => {
       p.orders[0]!.capture!.status = 'REFUNDED';
       await applyPayPalEvent(env, { event_type: 'PAYMENT.CAPTURE.REFUNDED', resource: { links: [{ rel: 'up', href: `https://api.paypal.test/v2/payments/captures/${capture}` }] } }, r.clock.at);
-    }, 'Accepted');
+    }, 'Payment due');
   });
 
   it('the solver says they were paid by hand, then takes it back', async () => {
     await listed(); await accepted();
     const solver = await signIn(SOLVER);
     await changes(async () => { expect((await post(`/api/b/${ID}/receipt`, solver, { says: 'received' })).status).toBe(200); }, 'Paid');
-    await changes(async () => { expect((await post(`/api/b/${ID}/receipt`, solver, { says: null })).status).toBe(200); }, 'Accepted');
+    await changes(async () => { expect((await post(`/api/b/${ID}/receipt`, solver, { says: null })).status).toBe(200); }, 'Payment due');
+  });
+});
+
+describe('PC1: the picture says what the bounty page says', () => {
+  it('in every state of a bounty', async () => {
+    const seen: string[] = [];
+    /** Both, after what happened since. */
+    const both = async (step: () => unknown, word: Word) => {
+      await step();
+      await makePictures(env);
+      expect([shows(), await pageLabel()]).toEqual([word, word]);
+      seen.push(word);
+    };
+    await automatic(); await solverConnected();
+    await both(() => listed({ pulls: [] }), 'Open');
+    await both(async () => { theIssue().pulls = issue().pulls!; await read(); }, 'Open');
+    await both(async () => { Object.assign(theIssue(), { state: 'closed', closedAt: new Date(r.clock.at).toISOString() }); await read(); }, 'Closed');
+    await both(async () => { theIssue().state = 'open'; delete theIssue().closedAt; await read(); }, 'Open');
+    await both(async () => { accept(); await read(); }, 'Payment due');
+    await both(() => settleCharges(env), 'Paid');
+    const [paid] = s.charged();
+    let dispute!: { status: string };
+    await both(async () => { dispute = s.dispute(paid!.id); await stripeEvent('charge.dispute.created', { payment_intent: paid!.id }); }, 'Disputed');
+    await both(async () => { dispute.status = 'won'; await stripeEvent('charge.dispute.closed', { payment_intent: paid!.id }); }, 'Paid');
+    await both(async () => { s.refund(paid!.id); await stripeEvent('charge.refunded', { payment_intent: paid!.id }); }, 'Payment due');
+    const solver = await signIn(SOLVER);
+    await both(async () => { expect((await post(`/api/b/${ID}/receipt`, solver, { says: 'received' })).status).toBe(200); }, 'Paid');
+    await both(async () => { expect((await post(`/api/b/${ID}/receipt`, solver, { says: null })).status).toBe(200); }, 'Payment due');
+    expect(new Set(seen)).toEqual(new Set(Object.keys(TONES)));
   });
 });
 
@@ -258,7 +300,7 @@ describe('PC1 f: leaving the website and coming back', () => {
     await read(); await makePictures(env);
     await changes(async () => { visibility('private'); await read(); }, null);
     expect(await all('SELECT 1 FROM bounties WHERE gone_at IS NOT NULL')).toHaveLength(1);
-    await changes(async () => { visibility('public'); await read(); }, 'Accepted');
+    await changes(async () => { visibility('public'); await read(); }, 'Payment due');
   });
 
   it('a paid bounty that returns reads Paid once its pull request is read again', async () => {

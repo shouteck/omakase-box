@@ -20,9 +20,10 @@ async function seed(r: Rig, { number, reward, closed = false }: Seed): Promise<s
     .bind(id, repository, number, `Issue #${number}`, `Task for issue #${number}`, closed ? 'closed' : 'open', closed ? ago(20) : null, reward, new Date(NOW).toISOString(), '0'.repeat(40)).run();
   return id;
 }
+/** A saved pull request. A merge on GitHub leaves it open, or closed when it is the poster's own. */
 const pull = (r: Rig, id: string, number: number, author: string, merged: string | null) =>
-  r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
-    .bind(id, number, author, 500 + number, merged === null ? 'open' : 'merged', ago(30), merged).run();
+  r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at) VALUES (?, ?, ?, ?, ?, ?)`)
+    .bind(id, number, author, 500 + number, merged !== null && author === 'owner' ? 'closed' : 'open', ago(30)).run();
 const accept = (r: Rig, id: string, number: number, at: string) =>
   r.env.DB.prepare(`INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at) VALUES (?, ?, ?, ?, ?)`).bind(id, number, 'c'.repeat(40), number, at).run();
 const charge = (r: Rig, id: string, state: string, solver: string, number: number, provider: string | null = null) =>
@@ -141,7 +142,7 @@ describe('the completed list: which bounties, in what order, with which words', 
   });
 
   it.each([
-    ['byHand', 'Paid by hand', 'blue'], ['paid', 'Paid', 'green'], ['refunded', 'Payment due', 'blue'],
+    ['byHand', 'Paid', 'green'], ['paid', 'Paid', 'green'], ['refunded', 'Payment due', 'blue'],
     ['disputed', 'Disputed', ''], ['charging', 'Payment due', 'blue'], ['accepted', 'Payment due', 'blue']
   ])('the chip of %s is %s (%s)', async (name, text, tone) => {
     const item = (await board(r, '?show=completed')).body.bounties.find((b: { id: string }) => b.id === id[name]);

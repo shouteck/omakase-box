@@ -96,13 +96,6 @@ export function readStanding(root: string, record: BountyRecord): void {
   record.stage = 'accepted';
 }
 
-/** The merged solutions that wait for the poster's choice, as `status` read them. */
-export interface NotAccepted { readonly n: number; readonly commit: string; readonly state: 'merged' }
-export function notAccepted(record: BountyRecord): NotAccepted[] {
-  if (record.accepted !== undefined) return [];
-  return (record.merged ?? []).map(solution => ({ n: solution.n, commit: solution.head, state: 'merged' as const }));
-}
-
 /** A posted bounty as a command that decides on a solution takes it. */
 function postedRecord(root: string, id: string): { record: BountyRecord; repository: string; number: number; poster: string; branch: string } {
   const record = loadRecord(root, id);
@@ -181,7 +174,7 @@ export function readSolution(root: string, id: string, record: BountyRecord, rep
   const author = { login: String(pull['user']['login']), id: typeof pull['user']['id'] === 'number' ? pull['user']['id'] : null };
   if (base['ref'] !== record.github.branch || !isObject(base['repo']) || base['repo']['full_name'] !== repository || samePerson(author, posterOf(record.github))) throw new BountyRefused('pull-request-not-on-bounty', `#${n} is not a solution to ${id}; nothing was sent`);
   const merged = pull['merged_at'] !== null && pull['merged_at'] !== undefined;
-  if (!merged && pull['state'] !== 'open') throw new BountyRefused('pull-request-not-open', `#${n} is closed without a merge; nothing was sent`);
+  if (!merged && pull['state'] !== 'open') throw new BountyRefused('pull-request-not-open', `#${n} is closed; nothing was sent`);
   return { head, solver: login(pull['user']['login']) };
 }
 
@@ -279,13 +272,3 @@ function closedUnmerged(root: string, repository: string, branch: string, n: num
   return bountyPulls(root, repository, branch).some(pull => isObject(pull) && pull['number'] === n && pull['state'] === 'closed' && typeof pull['merged_at'] !== 'string');
 }
 
-/** Whether GitHub marks pull request n merged. A pull request GitHub no longer has is not; any other failed read is no answer. */
-export function isMergedOnGitHub(root: string, repository: string, n: number): boolean {
-  try {
-    const pull = api(root, `repos/${repository}/pulls/${n}`);
-    return isObject(pull) && typeof pull['merged_at'] === 'string';
-  } catch (error) {
-    if (error instanceof BountyRefused && error.reason === 'github-pr-missing') return false;
-    throw error;
-  }
-}

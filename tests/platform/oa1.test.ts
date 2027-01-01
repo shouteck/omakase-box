@@ -126,8 +126,10 @@ describe('OA1 a: merged and never accepted', () => {
     expect(await payLines()).toEqual([]);
     expect(charged()).toBe(0);
     expect(await paid()).toBeNull();
-    expect((await send('/api/me', OWNER)).body.bounties.list[0]).toMatchObject({ stage: 'solutions', merged_unaccepted: 41 });
-    expect((await send('/api/me', SOLVER)).body.solutions.list[0]).toMatchObject({ stage: 'progress', note: 'Waiting for owner to accept it.' });
+    expect((await send('/api/me', OWNER)).body.bounties.list[0]).toMatchObject({ stage: 'solutions' });
+    const theirs = (await send('/api/me', SOLVER)).body.solutions.list[0];
+    expect(theirs).toMatchObject({ stage: 'progress' });
+    expect(theirs).not.toHaveProperty('note');
   });
 });
 

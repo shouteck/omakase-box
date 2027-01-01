@@ -196,7 +196,7 @@ describe('the pages', () => {
     await page.click('[data-primary]');
     await page.waitForSelector('[data-stage-tab]');
     const stages = await page.locator('[data-stage-tab]').allInnerTexts();
-    expect(stages.map(text => text.replace(/\s+/g, ' ').trim())).toEqual(['Waiting $90 3 bounties', 'Solutions in $90 2 bounties', 'Payment due $45 1 bounty', 'Paid $45 1 bounty']);
+    expect(stages.map(text => text.replace(/\s+/g, ' ').trim())).toEqual(['Waiting $90 3 bounties', 'Solutions in $45 1 bounty', 'Payment due $45 1 bounty', 'Paid $45 1 bounty']);
     const shown = async () => {
       await page.waitForSelector('[data-bounty]');
       return page.locator('[data-bounty]').evaluateAll(rows => rows.map(row => `${(row as HTMLElement).dataset['stage']} ${(row.querySelector('.b') as HTMLElement).innerText}`));
@@ -213,7 +213,7 @@ describe('the pages', () => {
     expect(all).toHaveLength(8);
     // Every bounty on the page is one example-mara opened; none of the 120 other posters' bounties is.
     expect(all.every(entry => !entry.includes('example-org'))).toBe(true);
-    expect(all.at(-1)).toBe('closed Export to a format nobody uses');
+    expect(all.slice(-2)).toEqual(['closed Export to a format nobody uses', 'closed Dates drift across time zones']);
     await close();
     // A person who posted nothing is told how bounties arrive.
     board.standin.signInAs = { id: 7001, login: 'example-quill' };

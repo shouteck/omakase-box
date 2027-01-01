@@ -471,9 +471,9 @@ describe('your bounties (PF21)', () => {
     expect(list.get(STATE_IDS.waiting)).toMatchObject({ stage: 'solutions', solutions: 2 });
     expect(list.get(STATE_IDS.closed)).toMatchObject({ stage: 'closed' });
     // On a board without pay on merge, a due bounty names whose work was merged, and nothing about pay on merge.
-    expect(list.get(STATE_IDS.owed)).toMatchObject({ stage: 'due', merged: PAYEE.login, card_failed: false, note: null });
-    expect(list.get(STATE_IDS.moreThanOne)).toMatchObject({ stage: 'solutions', merged_unaccepted: 65 });
-    expect(list.get(STATE_IDS.merged)).toMatchObject({ stage: 'paid', merged: PAYEE.login, paid_by: 'Recorded by you' });
+    expect(list.get(STATE_IDS.owed)).toMatchObject({ stage: 'due', solver: PAYEE.login, card_failed: false, note: null });
+    expect(list.get(STATE_IDS.moreThanOne)).toMatchObject({ stage: 'closed' });
+    expect(list.get(STATE_IDS.merged)).toMatchObject({ stage: 'paid', solver: PAYEE.login, paid_by: 'Recorded by you' });
     expect(list.has(STATE_IDS.private)).toBe(false);
     expect([...list.values()].map(b => b.created_at)).toEqual([...list.values()].map(b => b.created_at).sort().reverse());
     // A repository with nothing owed (so no other list reads it again) goes private: at the next look past the
@@ -519,7 +519,7 @@ describe('your bounties (PF21)', () => {
     expect(await owed()).toMatchObject({ stage: 'due', card_failed: false, note: 'A charge has been started and has not finished.' });
     await charge('paid', 'pm_saved');
     await r.env.DB.prepare(`UPDATE charges SET origin = 'merge' WHERE bounty_id = ?`).bind(STATE_IDS.owed).run();
-    expect(await owed()).toMatchObject({ stage: 'paid', paid_by: 'Stripe, automatic', merged: PAYEE.login });
+    expect(await owed()).toMatchObject({ stage: 'paid', paid_by: 'Stripe, automatic', solver: PAYEE.login });
     await charge('paid', null);
     await r.env.DB.prepare(`UPDATE charges SET origin = 'owner' WHERE bounty_id = ?`).bind(STATE_IDS.owed).run();
     expect(await owed()).toMatchObject({ stage: 'paid', paid_by: 'Stripe, one click' });

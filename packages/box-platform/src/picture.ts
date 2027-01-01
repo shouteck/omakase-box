@@ -1,7 +1,7 @@
 // The picture a bounty's GitHub issue shows: one SVG per listed bounty, <id>.svg in R2, at
 // https://pictures.omakasebox.dev/<id>.svg. It says the reward and the state, and is made again when a `picture` line says
 // so (to-do.ts). Opening the issue runs none of this code, and making a picture reads nothing of GitHub.
-import { DUE, ENDED, MARKED, sideState } from '../components/side-state.js';
+import { chipFor, sideState } from '../components/side-state.js';
 import type { Env } from './github.js';
 import { FROM_LISTED, paymentsOf, stateOf } from './query.js';
 import { unlisted } from './refresh.js';
@@ -14,35 +14,38 @@ export interface Bucket {
   delete(key: string): Promise<unknown>;
 }
 
-export type PictureState = 'Open' | 'Accepted' | 'Paid' | 'Closed';
-/** The width of each state's word, and the colour of its dot. */
-const STATES: Record<PictureState, readonly [number, string]> = { Open: [34, '#8fd3a5'], Accepted: [60, '#9dbfec'], Paid: [28, '#8fd3a5'], Closed: [43, '#8b8a83'] };
+/** A bounty's label, as chipFor gives it. */
+export type Label = NonNullable<ReturnType<typeof chipFor>>;
+/** The drawn width of each label's word. */
+const WIDTHS: Readonly<Record<string, number>> = { Open: 34, 'Payment due': 79, Paid: 28, Disputed: 54, Closed: 43 };
+/** The colour of the dot, by the label's tone. */
+const DOTS: Readonly<Record<string, string>> = { green: '#8fd3a5', blue: '#9dbfec', '': '#8b8a83' };
 /** To one decimal, so a sum prints as it is written. */
 const tenth = (value: number): number => Math.round(value * 10) / 10;
 
-export function pictureOf(amount: number, state: PictureState): string {
+export function pictureOf(amount: number, { text, tone }: Label): string {
   const reward = `$${amount}`;
-  const [word, colour] = STATES[state];
+  const word = WIDTHS[text]!;
+  const colour = DOTS[tone]!;
   const rewardWide = tenth(reward.length * 9.6);
   const dot = tenth(149 + rewardWide + 16);
   const wordAt = tenth(dot + 10);
   const width = Math.ceil(tenth(wordAt + word + 12));
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="32" viewBox="0 0 ${width} 32" role="img" aria-label="Omakase Box, ${reward}, ${state}">`
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="32" viewBox="0 0 ${width} 32" role="img" aria-label="Omakase Box, ${reward}, ${text}">`
     + `<rect x=".5" y=".5" width="${width - 1}" height="31" rx="8" fill="#1b1b18" stroke="#45443f"/>`
     + '<g transform="translate(11 6) scale(.8)" fill="none"><path d="M4.5 10v9.5h15V10" stroke="#f1f0ec" stroke-width="2" stroke-linecap="square"/><rect x="9" y="3.5" width="6" height="6" fill="#f1f0ec"/></g>'
     + `<g font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13">`
     + '<text x="37" y="20.5" fill="#f1f0ec" textLength="86" lengthAdjust="spacingAndGlyphs" font-weight="500">Omakase Box</text><path d="M136 8v16" stroke="#45443f"/>'
     + `<text x="149" y="21" fill="#fff" font-size="15" font-weight="700" textLength="${rewardWide}" lengthAdjust="spacingAndGlyphs">${reward}</text>`
     + `<circle cx="${dot}" cy="16" r="3.5" fill="${colour}"/>`
-    + `<text x="${wordAt}" y="20.5" fill="#c9c8c1" textLength="${word}" lengthAdjust="spacingAndGlyphs">${state}</text></g></svg>`;
+    + `<text x="${wordAt}" y="20.5" fill="#c9c8c1" textLength="${word}" lengthAdjust="spacingAndGlyphs">${text}</text></g></svg>`;
 }
 
 type Row = { id: string; title: string; repository: string; amount: number; poster: string; poster_id: number | null; issue_state: string };
 
 /**
- * The picture of each of these bounties that is on the website, by the functions that decide the bounty page's words
- * (stateOf, paymentOf, sideState). A marked or confirmed payment is Paid; an accepted or owed one that is not paid,
- * a disputed one among them, is Accepted.
+ * The picture of each of these bounties that is on the website, with the bounty page's label: the same functions decide
+ * both (stateOf, paymentOf, sideState, chipFor).
  */
 async function picturesOf(env: Env, ids: readonly string[]): Promise<Map<string, string>> {
   const { results } = await env.DB.prepare(`SELECT b.id, b.title, b.repository, b.amount, b.poster, b.poster_id, b.issue_state ${FROM_LISTED} WHERE b.id IN (SELECT value FROM json_each(?))`)
@@ -55,10 +58,7 @@ async function picturesOf(env: Env, ids: readonly string[]): Promise<Map<string,
     // Which pull requests are open does not change a picture: open and solutions waiting are both Open.
     const state = stateOf(row.issue_state, [], accepted);
     const { kind } = sideState({ payment }, { accepted: accepted === null ? null : { pull_request: accepted.pull_number } }, row.amount, state);
-    const shown: PictureState = kind === 'paid' || kind === 'confirmed' || MARKED.includes(kind) ? 'Paid'
-      : state === 'accepted' || DUE.includes(kind) || ENDED[kind] !== undefined ? 'Accepted'
-        : state === 'closed-none' ? 'Closed' : 'Open';
-    return [row.id, pictureOf(row.amount, shown)];
+    return [row.id, pictureOf(row.amount, chipFor(kind)!)];
   }));
 }
 

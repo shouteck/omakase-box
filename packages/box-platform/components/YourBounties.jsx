@@ -1,6 +1,6 @@
 'use client';
 // Your bounties (4c(i), as drawn in design/you.html): four stages that filter the list (tap again shows all), with real
-// counts and sums; the list opens each bounty. Closed without a merge is at the end of "all" only. More than 20 rows: "Show more".
+// counts and sums; the list opens each bounty. Closed ones are at the end of "all" only. More than 20 rows: "Show more".
 import { useState } from 'react';
 import { Avatar } from './icons.jsx';
 import { ago } from './Bounties.jsx';
@@ -33,13 +33,11 @@ function Chip({ b }) {
 }
 
 function Row({ b, now }) {
-  const solved = b.merged ? <span>Solved by {b.merged}</span> : null;
-  const icon = (b.stage === 'due' || b.stage === 'paid') && b.merged
-    ? <Avatar name={b.merged} className="av l" />
+  const solved = b.solver ? <span>Solved by {b.solver}</span> : null;
+  const icon = (b.stage === 'due' || b.stage === 'paid') && b.solver
+    ? <Avatar name={b.solver} className="av l" />
     : <span className="ic"><Svg size={18}>{b.stage === 'closed' ? CLOSED_ICON : (STAGES.find(s => s.key === b.stage)?.icon ?? STAGES[0].icon)}</Svg></span>;
-  const meta = b.merged_unaccepted !== undefined
-    ? <><span>{b.repository}</span><b>#{b.merged_unaccepted} is merged, not accepted.</b></>
-    : b.stage === 'paid'
+  const meta = b.stage === 'paid'
     ? <><span>{b.repository}</span>{solved}{b.settled ? null : <span>{paidWith(b.paid_by)}</span>}</>
     : b.stage === 'due'
       ? <>{b.gone ? null : <span>{b.repository}</span>}{solved}</>

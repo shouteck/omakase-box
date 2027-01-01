@@ -228,9 +228,10 @@ describe('g. the website gives no usable answer', { timeout: 180000 }, () => {
   it.each(DOWN)('%s: status --json holds null for the deal and says the website did not answer', (_name, down) => accepted(({ repo, id }) => {
     down();
     const document = JSON.parse(cli(repo, 'status', '--json'));
-    expect(document.schema).toBe('box-bounty/status@11');
+    expect(document.schema).toBe('box-bounty/status@12');
     expect(document.board).toMatchObject({ answered: false });
-    expect(document.bounties[0]).toMatchObject({ id, stage: 'posted', reward: null, accepted: null, payment: null, owed_now: null, notAccepted: null });
+    expect(document.bounties[0]).toMatchObject({ id, stage: 'posted', reward: null, accepted: null, payment: null, owed_now: null });
+    expect(document.bounties[0]).not.toHaveProperty('notAccepted');
   }));
 
   it.each(DOWN)('%s: look states the solution with no amount and no accepted line', (_name, down) => accepted(({ repo, id, commit, state }) => {
@@ -277,9 +278,9 @@ describe('g. the website gives no usable answer', { timeout: 180000 }, () => {
     setBoardAddress(CLOSED_PORT);
     expect(attemptStatus(id)).toBe(`${id} pull request #${number} is open on GitHub. ${UNREACHABLE}`);
     edit({ state: 'closed' });
-    expect(attemptStatus(id)).toBe(`${id} pull request #${number} is closed on GitHub without a merge. ${UNREACHABLE}`);
+    expect(attemptStatus(id)).toBe(`${id} pull request #${number} is closed on GitHub. ${UNREACHABLE}`);
     edit({ state: 'closed', merged_at: '2026-11-02T00:00:00.000Z' });
-    expect(attemptStatus(id)).toBe(`${id} pull request #${number} is merged on GitHub. ${UNREACHABLE}`);
+    expect(attemptStatus(id)).toBe(`${id} pull request #${number} is submitted. ${UNREACHABLE}`);
     // Without the work folder only the website names the repository.
     expect(() => submittedStatus(id)).toThrow('Omakase Box could not be reached');
   }));

@@ -345,8 +345,6 @@ describe('BT43 the parser walk over the shipped source', () => {
       // PF26: a taken attempt's status quotes each comment inside its own block, and names accounts by login shape.
       'packages/box-bounty/attempt.ts solverPayee',
       'packages/box-bounty/pay.ts solverPayee',
-      // OA1: the merged, not accepted lines of a closed bounty asked for by id, by login shape.
-      'packages/box-bounty/render.ts solverAccount',
       'packages/box-bounty/render.ts solverPayee',
       // P5: the accepted line of a closed bounty asked for by id.
       'packages/box-bounty/render.ts solverPayee',

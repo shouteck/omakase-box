@@ -69,7 +69,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     values: { '--repo': REPO },
     switches: {
       '--full': { help: 'add the full reports' },
-      '--json': { help: 'print one JSON document (schema box-bounty/status@11) instead of text' }
+      '--json': { help: 'print one JSON document (schema box-bounty/status@12) instead of text' }
     }
   },
   post: {

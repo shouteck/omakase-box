@@ -59,7 +59,7 @@ afterEach(async () => { await r.close(); });
 
 describe('PF61: roles are decided by GitHub ID', () => {
   it('the board stored the poster\'s and the merged author\'s GitHub IDs (the facts the rule reads)', async () => {
-    const row = await r.env.DB.prepare('SELECT b.poster_id, p.author_id FROM bounties b JOIN pull_requests p ON p.bounty_id = b.id WHERE b.id = ? AND p.state = \'merged\'').bind(STATE_IDS.owed).first<{ poster_id: number; author_id: number }>();
+    const row = await r.env.DB.prepare('SELECT b.poster_id, p.author_id FROM bounties b JOIN pull_requests p ON p.bounty_id = b.id WHERE b.id = ? AND p.number = 68').bind(STATE_IDS.owed).first<{ poster_id: number; author_id: number }>();
     expect(row).toEqual({ poster_id: owner.id, author_id: payee.id });
   });
 

@@ -15,6 +15,7 @@ import { openapiResponse } from './openapi.js';
 import { sitemapResponse } from './sitemap.js';
 import { mcpResponse } from './mcp.js';
 import { secured } from './security-headers.js';
+import { IS_OPEN } from './store.js';
 import { chipFactsOf, COMPLETED_AT, COMPLETED_WHERE, DAY, filterOf, freshness, FROM_LISTED, languagesOf, OPEN_COUNT, OPEN_WHERE, paymentsOf, solverOf, summaryOf, readBounty, stateOf } from './query.js';
 
 const PAGE_SIZE = 20;
@@ -98,7 +99,7 @@ async function board(env: Env, url: URL, now: number): Promise<Response> {
   const items = [];
   for (const row of rows.results) {
     // Up to three different authors of open solutions, by when they first answered.
-    const solvers = await env.DB.prepare(`SELECT p.author AS login FROM pull_requests p WHERE p.bounty_id = ? AND p.state = 'open' GROUP BY p.author ORDER BY MIN(p.opened_at), p.author LIMIT 3`)
+    const solvers = await env.DB.prepare(`SELECT p.author AS login FROM pull_requests p WHERE p.bounty_id = ? AND ${IS_OPEN} GROUP BY p.author ORDER BY MIN(p.opened_at), p.author LIMIT 3`)
       .bind(row.id).all<{ login: string }>();
     items.push({
       id: row.id, title: row.title, amount: row.amount, repository: row.repository, language: row.language,

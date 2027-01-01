@@ -509,7 +509,7 @@ describe('the owner\'s list with a gone bounty owed', () => {
     expect(body.you_owe).toHaveLength(2);
     const listed = body.bounties.list.filter((row: { id: string }) => row.id === ID || row.id === OTHER);
     expect(listed.map((row: { id: string }) => row.id).sort()).toEqual([ID, OTHER].sort());
-    expect(listed.find((row: { id: string }) => row.id === ID)).toMatchObject({ stage: 'due', reward: 45, title: GONE_TITLE, gone: 7, merged: SOLVER, repository: '', issue_number: 0 });
+    expect(listed.find((row: { id: string }) => row.id === ID)).toMatchObject({ stage: 'due', reward: 45, title: GONE_TITLE, gone: 7, solver: SOLVER, repository: '', issue_number: 0 });
     expect(listed.find((row: { id: string }) => row.id === OTHER)).toMatchObject({ stage: 'due', reward: 20 });
     expect(listed.find((row: { id: string }) => row.id === OTHER).gone).toBeUndefined();
     expect(dueSum(body.bounties.list)).toBe(body.you_owe.reduce((sum: number, row: { amount: number }) => sum + row.amount, 0));

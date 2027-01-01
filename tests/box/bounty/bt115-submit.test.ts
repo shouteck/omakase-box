@@ -8,7 +8,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { attemptStatus, submitTakenResult, takeBounty } from '../../../packages/box-bounty/index.js';
+import { acceptBounty, attemptStatus, submitTakenResult, takeBounty } from '../../../packages/box-bounty/index.js';
 import { pullRequestText, setSubmitPauseForTests } from '../../../packages/box-bounty/attempt.js';
 import { postedFixture, type GhState } from './github-fixture.js';
 import { git, runRoot } from './support.js';
@@ -178,8 +178,36 @@ describe('submit (BT115)', { timeout: 120000 }, () => {
     update({ prs: state().prs.map(pr => pr.number === first.pullRequest ? { ...pr, state: 'closed', merged: true, merged_at: '2026-12-26T00:00:00Z' } as typeof pr : pr) });
     const before = git(bare, ['rev-parse', `refs/heads/box-solve/${id}-solver`]);
     work(workspace, 'after the merge\n', 'After the merge');
-    expect(() => submitTakenResult(id)).toThrow(`pull request #${first.pullRequest} from box-solve/${id}-solver is merged on GitHub, so nothing was pushed or opened; nothing changed`);
+    expect(() => submitTakenResult(id)).toThrow(`pull request #${first.pullRequest} (https://github.com/owner/project/pull/${first.pullRequest}) is no longer open on GitHub, so nothing was pushed or opened; nothing changed`);
     expect(git(bare, ['rev-parse', `refs/heads/box-solve/${id}-solver`])).toBe(before);
+  }));
+
+  // LB1: one text for a merged and a closed pull request, and accept takes no closed, unmerged one.
+  it('a pull request closed without a merge: a new commit is pushed nowhere, and accept sends nothing', () => postedFixture(({ bare, id, repo, update, state }) => {
+    update({ account: 'solver' });
+    const workspace = takeIt(bare, id);
+    work(workspace);
+    const first = submitTakenResult(id);
+    const head = git(bare, ['rev-parse', `refs/heads/box-solve/${id}-solver`]);
+    update({ prs: state().prs.map(pr => pr.number === first.pullRequest ? { ...pr, state: 'closed', merged: false } as typeof pr : pr) });
+    work(workspace, 'after the close\n', 'After the close');
+    expect(() => submitTakenResult(id)).toThrow(`pull request #${first.pullRequest} (https://github.com/owner/project/pull/${first.pullRequest}) is no longer open on GitHub, so nothing was pushed or opened; nothing changed`);
+    expect(git(bare, ['rev-parse', `refs/heads/box-solve/${id}-solver`])).toBe(head);
+    update({ account: 'owner' });
+    const comments = state().comments.length;
+    expect(() => acceptBounty(repo, id, first.pullRequest, head)).toThrow(`#${first.pullRequest} is closed; nothing was sent`);
+    expect(state().comments).toHaveLength(comments);
+  }));
+
+  it('a merged pull request on a bounty closed with nothing accepted: the solver reads "closed, nothing accepted"', () => postedFixture(({ bare, id, update, state }) => {
+    update({ account: 'solver' });
+    const workspace = takeIt(bare, id);
+    work(workspace);
+    const first = submitTakenResult(id);
+    update({ prs: state().prs.map(pr => pr.number === first.pullRequest ? { ...pr, state: 'closed', merged: true, merged_at: '2026-12-26T00:00:00Z' } as typeof pr : pr),
+      issues: state().issues.map(issue => ({ ...issue, state: 'closed' as const })) });
+    listed(bare, id, { state: 'closed-none' });
+    expect(attemptStatus(id)).toBe(`${id} closed, nothing accepted`);
   }));
 
   it('two teammates with push access: each has its own branch and pull request, and a second submit updates only its own', () => postedFixture(({ bare, id, update, state, scratch }) => {

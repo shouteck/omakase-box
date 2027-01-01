@@ -39,7 +39,7 @@ const entryFields = (posterSays: Schema): Record<string, Schema> => ({
   automatic_payment: flag('True when the poster has automatic payment on and it covers this reward. Not a promise.'),
   poster: text(),
   repository: object({ name: text(), language: textOrNull(), url: text() }),
-  state: text('open, solutions-waiting (open, with open or merged pull requests), accepted or closed-none.'),
+  state: text('open, solutions-waiting (open, with open solutions), accepted or closed-none.'),
   solutions: object({ open: whole(), total: whole() }),
   posted_at: text(),
   age_days: whole(),
@@ -75,7 +75,7 @@ export const DETAIL_SCHEMA = object({
     closed_at: textOrNull(),
     payment: PAYMENT,
     automatic_payment_to: list(text(), 'Solution authors who would be paid automatically if theirs is accepted now, or are owed and will be.'),
-    solution_list: list(object({ number: whole(), author: text(), state: text(), opened_at: text(), merged_at: textOrNull(), url: text() })),
+    solution_list: list(object({ number: whole(), author: text(), state: text('open or closed.'), opened_at: text(), url: text() })),
     accepted: orNull(object({ pull_request: whole(), commit: text(), author: textOrNull(), at: text() }, [], 'The solution the poster accepted, or null; its author is owed the full reward.'))
   })
 }, ['sample_data']);

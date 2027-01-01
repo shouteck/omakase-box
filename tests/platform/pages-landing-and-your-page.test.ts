@@ -117,7 +117,7 @@ describe('the pages', () => {
   // 4c(ii): the banner at the top of Your page (design/you*.html). One test per case; the money cases first.
   describe('the banner on Your page', () => {
     const day = (n: number) => new Date(NOW - n * 86400000).toISOString();
-    const owed = (over: object = {}) => ({ id: 'bt-due', title: 'Pay me', repository: 'example-org/ledger', issue_number: 4, created_at: day(2), reward: 45, solutions: 1, stage: 'due', merged: 'example-quill', note: null, card_failed: false, ...over });
+    const owed = (over: object = {}) => ({ id: 'bt-due', title: 'Pay me', repository: 'example-org/ledger', issue_number: 4, created_at: day(2), reward: 45, solutions: 1, stage: 'due', solver: 'example-quill', note: null, card_failed: false, ...over });
     const pay = (over: object = {}) => ({ set_up: true, solver: { connected: false, ready: false }, card: 'visa ending 1111', saved_paypal: false, automatic: { state: 'on', maximum: 100 }, ...over });
     const me = (list: object[], over: object = {}) => ({ signed_in: true, login: 'example-mara', sponsors_page: 'https://github.com/sponsors/example-mara', methods: [], paypal: { set_up: false, connected: false }, you_owe: [], owed_to_you: [], to_confirm: [], solutions: { list: [], more: false }, pay: pay(), bounties: { list, more: false }, ...over });
     const payee = (over: object = {}) => ({ login: 'example-quill', number: 4, state: 'merged', methods: [], can_pay: true, can_pay_paypal: false, next: null, url: null, ...over });
@@ -195,7 +195,7 @@ describe('the pages', () => {
     });
 
     it('an owner: what they owe, and automatic payment with its one maximum; nothing about ways an owner need not set up', async () => {
-      const owed = { id: STATE_IDS.owed, title: 'Pay me', repository: 'example-org/ledger', issue_number: 4, created_at: new Date(NOW - 2 * 86400000).toISOString(), reward: 45, solutions: 1, stage: 'due', merged: 'example-quill', note: null, card_failed: false };
+      const owed = { id: STATE_IDS.owed, title: 'Pay me', repository: 'example-org/ledger', issue_number: 4, created_at: new Date(NOW - 2 * 86400000).toISOString(), reward: 45, solutions: 1, stage: 'due', solver: 'example-quill', note: null, card_failed: false };
       const { page, close } = await open({ ...base, login: 'example-mara', you_owe: [debt(STATE_IDS.owed, 'Pay me', 45, 'example-quill', 'example-mara')], bounties: { list: [owed], more: false }, pay: pay({ card: 'visa ending 3155', ...automatic('on', 100) }) });
       expect(await selected(page)).toContain('Owner');
       expect(await page.locator('.id h1').innerText()).toBe('example-mara');
