@@ -203,3 +203,14 @@ Base: `8e0d1813` (`origin/master`) · Branch: `wave/ap1-api-design`
 - wp1.test.ts::agrees with the listing for the same amounts — the new status code
 - wp1.test.ts::c. above the poster's maximum: the public answer's own 404 with not_listed, stored as the minute run stores it — retitled for the new status, method or address ("the public answer's own not_listed, as 409"); the same case is checked
 - wp1.test.ts::e. GitHub silent: 202, no run lists it, and the next call does — retitled for the new status, method or address ("e. GitHub silent: 503"); the same case is checked
+- pages-paycard.test.ts::saved card: Pay is off until a row is ticked, then sends one request per ticked row — the new body: `{ method: 'saved_card', reward }` where it was `{ amount }`, the same dollars
+
+## Proof
+
+- Each way of paying, on the stand-ins: Stripe's page (charge, payments, pf63), PayPal's page (paypal, pf22,
+  paypal-in-flight), the saved card (pay-saved, s12-pay-server), authentication (charge, pf66), by hand with "I got paid"
+  and taking it back (account, ap1-addresses, pages-got-paid-card), automatic payment (accept, pf52-pay-on-merge), refund
+  (fx2-refunds, paypal, accept), dispute (charge, paypal, fx2-refunds), and `local-board-rehearsal.mjs` through
+  local-rehearsal.test.ts.
+- New: `tests/platform/ap1-addresses.test.ts` (every address, method and who asks; foreign and missing Origin; old
+  addresses 404; every error answer in the source goes through the helper).
