@@ -58,7 +58,7 @@ describe('AC1 — an accepted bounty whose issue is open', { timeout: 120000 }, 
     expect(await acceptedRow(1)).toBe(101);
     expect((await askJson(r, handle, `/bounties/${idOf(1)}.json`)).body.bounty.state).toBe('accepted');
     expect((await r.env.DB.prepare('SELECT issue_state FROM bounties WHERE id = ?').bind(idOf(1)).first())).toEqual({ issue_state: 'open' });
-    const ids = async (query: string) => JSON.stringify((await askJson(r, handle, `/api/board${query}`)).body);
+    const ids = async (query: string) => JSON.stringify((await askJson(r, handle, `/api/bounties${query}`)).body);
     expect(await ids('')).not.toContain(idOf(1));
     expect(await ids('')).toContain(idOf(2));
     expect(await ids('?show=completed')).toContain(idOf(1));

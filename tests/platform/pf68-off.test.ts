@@ -8,7 +8,7 @@ import { settlePayPal } from '../../packages/box-platform/src/paypal-pay.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
-import { accepting, MINUTE, NOW, refreshUntilDone, rig, type Rig } from './support.js';
+import { accepting, MINUTE, NOW, refreshUntilDone, rig, type Rig, asSent, stepOf } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const LEDGER = 'example-org/ledger';
@@ -31,11 +31,11 @@ async function signIn(who: { github_id: number; login: string }): Promise<string
 }
 const get = async (path: string, token?: string) => (await handle(new Request(`${ORIGIN}${path}`, { headers: token ? { cookie: `__Host-board_session=${token}` } : {} }), r.env)).json() as Promise<any>;
 const post = async (path: string, body: unknown, token: string | null = owner) => {
-  const response = await handle(new Request(`${ORIGIN}${path}`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', ...(token === null ? {} : { cookie: `__Host-board_session=${token}` }) }, body: JSON.stringify(body) }), r.env);
+  const response = await handle(new Request(`${ORIGIN}${path}`, { ...asSent(path, body), headers: { origin: ORIGIN, 'content-type': 'application/json', ...(token === null ? {} : { cookie: `__Host-board_session=${token}` }) } }), r.env);
   return { status: response.status, body: await response.json() as any };
 };
 const setup = async () => (await get('/api/me', owner)).pay;
-const bounty = async (id: string) => (await get(`/api/b/${id}`)).bounty;
+const bounty = async (id: string) => (await get(`/api/bounties/${id}`)).bounty;
 
 /** A method saved before automatic payment was on, with no maximum chosen. */
 async function leftover(provider: Provider): Promise<void> {
@@ -100,12 +100,12 @@ describe.each(['stripe'] as const)('PF68 off means off, through %s', provider =>
   // Passes on c1b87c99 already: one click never depended on automatic payment. Kept so it stays true.
   it('d: with automatic payment off, one click still opens the provider\'s page for the bounty', async () => {
     await solver(provider); await leftover(provider);
-    expect((await post('/api/me/pay', { maximum: 200 })).status).toBe(200);
+    expect((await post('/api/me/payment-settings', { maximum: 200 })).status).toBe(200);
     const id = await posted(50);
     await landed(id);
-    const view = await get(`/api/b/${id}/payment`, owner);
+    const view = await get(`/api/bounties/${id}/payment`, owner);
     expect(view[provider === 'stripe' ? 'can_pay' : 'can_pay_paypal']).toBe(true);
-    const click = await post(`/api/b/${id}/${provider === 'stripe' ? 'pay' : 'pay-paypal'}`, {});
+    const click = await post(...stepOf(id, provider === 'stripe' ? 'pay' : 'pay-paypal'));
     expect(click.status).toBe(200);
     expect(provider === 'stripe' ? [...stripe.sessions.values()].at(-1)!.amount_total / 100 : Number(paypal.orders.at(-1)!.amount)).toBe(50);
   });
@@ -116,7 +116,7 @@ describe.each(['stripe'] as const)('PF68 off means off, through %s', provider =>
     const without = await posted(50);
     await comment(without, payComment(without, 50));
     expect(await toolSays(without)).toBe('owner');
-    expect((await post('/api/me/pay', { maximum: 200 })).status).toBe(200);
+    expect((await post('/api/me/payment-settings', { maximum: 200 })).status).toBe(200);
     const withMaximum = await posted(60);
     await comment(withMaximum, payComment(withMaximum, 60));
     expect(await toolSays(withMaximum)).toBe('owner');

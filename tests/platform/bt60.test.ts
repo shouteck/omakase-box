@@ -52,16 +52,16 @@ describe('BT60: the board lists no bounty below the minimum reward', () => {
   it('10. every surface omits the $0 one: the board, its page, the feed and MCP', async () => {
     withAllowance(r, false);
     await refreshUntilDone(r);
-    for (const path of ['/api/board', '/bounties.json', '/bounties.json?limit=25']) {
+    for (const path of ['/api/bounties', '/bounties.json', '/bounties.json?limit=25']) {
       const answer = await text(r, path);
       expect(answer.status, path).toBe(200);
       expect(answer.text, path).not.toContain(ZERO);
       expect(answer.text, `${path} names the $0 bounty by its title`).not.toContain('Bounty 70');
       expect(answer.text, `${path} lost the bounty that has a reward`).toContain('Bounty 71');
     }
-    expect((await text(r, `/api/b/${ZERO}`)).status).toBe(404);
+    expect((await text(r, `/api/bounties/${ZERO}`)).status).toBe(404);
     expect((await text(r, `/bounties/${ZERO}.json`)).status).toBe(404);
-    expect((await text(r, `/api/b/${FIVE}`)).status).toBe(200);
+    expect((await text(r, `/api/bounties/${FIVE}`)).status).toBe(200);
     const found = await mcp(r, 'find_bounties', { limit: 25 });
     expect(found.text).not.toContain(ZERO);
     expect(found.text).toContain(FIVE);
@@ -75,7 +75,7 @@ describe('BT60: the board lists no bounty below the minimum reward', () => {
     r.clock.at += 15 * MINUTE;
     await refreshUntilDone(r);
     expect(await ids(r)).toEqual([FIVE]);
-    expect((await text(r, `/api/b/${FIVE}`)).status).toBe(200);
+    expect((await text(r, `/api/bounties/${FIVE}`)).status).toBe(200);
   });
 
   it('12. an issue whose block says 5 and whose text says $0 is listed at 5: the block is the fact', async () => {

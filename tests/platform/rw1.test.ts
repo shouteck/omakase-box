@@ -17,7 +17,7 @@ import { setBoardAddress } from '../box/bounty/test-env.js';
 import { runRoot } from '../box/bounty/support.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
-import { byCommand, MINUTE, NOW, refreshUntilDone, rig, type Rig } from './support.js';
+import { byCommand, MINUTE, NOW, refreshUntilDone, rig, type Rig, asSent } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const REPO = 'example-org/ledger';
@@ -54,7 +54,7 @@ afterAll(() => { server.kill(); });
 
 const get = async (path: string, token?: string) => (await handle(new Request(`${ORIGIN}${path}`, { headers: token ? { cookie: `__Host-board_session=${token}` } : {} }), r.env)).json() as Promise<any>;
 const post = async (path: string, token: string, body: unknown = {}) => {
-  const response = await handle(new Request(`${ORIGIN}${path}`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', cookie: `__Host-board_session=${token}` }, body: JSON.stringify(body) }), r.env);
+  const response = await handle(new Request(`${ORIGIN}${path}`, { ...asSent(path, body), headers: { origin: ORIGIN, 'content-type': 'application/json', cookie: `__Host-board_session=${token}` } }), r.env);
   return { status: response.status, body: await response.json() as any };
 };
 async function signIn(who: { github_id: number; login: string }): Promise<string> {
@@ -93,9 +93,9 @@ async function shown(): Promise<void> {
   const detail = (await get(`/bounties/${ID}.json`)).bounty;
   expect(detail.reward).toEqual({ amount: POSTED, currency: 'USD' });
   expect((await get('/bounties.json')).bounties.map((entry: any) => entry.reward)).toEqual(detail.state === 'open' || detail.state === 'solutions-waiting' ? [{ amount: POSTED, currency: 'USD' }] : expect.anything());
-  const page = (await get(`/api/b/${ID}`)).bounty;
+  const page = (await get(`/api/bounties/${ID}`)).bounty;
   expect(page.amount).toBe(POSTED);
-  const view = await get(`/api/b/${ID}/payment`, owner);
+  const view = await get(`/api/bounties/${ID}/payment`, owner);
   expect(view.amount).toBe(POSTED);
   expect(view.payment.owed?.amount).toBe(POSTED);
   expect(JSON.stringify([detail, page, view])).not.toMatch(/reward_changed|issue_amount/);
@@ -105,7 +105,7 @@ async function shown(): Promise<void> {
 }
 
 async function paidAt(source: 'stripe' | 'paypal' | 'solver'): Promise<void> {
-  const view = await get(`/api/b/${ID}/payment`, owner);
+  const view = await get(`/api/bounties/${ID}/payment`, owner);
   expect(view.payment.recorded_paid).toMatchObject({ source: source === 'solver' ? expect.any(String) : source, amount: POSTED });
   await shown();
 }
@@ -149,12 +149,12 @@ describe.each(CASES)('RW1: posted at 45 dollars, %s', (_name, when, edited) => {
     await stripeSolver();
     await accepted(when, edited);
     await shown();
-    for (const reward of [edited, String(POSTED)]) expect((await post(`/api/b/${ID}/pay`, owner, { reward })).status).toBe(409);
+    for (const reward of [edited, String(POSTED)]) expect((await post(`/api/bounties/${ID}/payment`, owner, { method: 'stripe', reward })).status).toBe(409);
     expect(stripe.sessions.size).toBe(0);
-    expect((await post(`/api/b/${ID}/pay`, owner)).body.url).toBeTypeOf('string');
+    expect((await post(`/api/bounties/${ID}/payment`, owner, { method: 'stripe' })).body.url).toBeTypeOf('string');
     stripe.payPage([...stripe.sessions.keys()].at(-1)!);
     await paidAt('stripe');
-    expect((await post(`/api/b/${ID}/pay`, owner, { reward: POSTED })).status).toBe(409);
+    expect((await post(`/api/bounties/${ID}/payment`, owner, { method: 'stripe', reward: POSTED })).status).toBe(409);
     expect(charged()).toEqual([POSTED]);
   });
 
@@ -163,10 +163,10 @@ describe.each(CASES)('RW1: posted at 45 dollars, %s', (_name, when, edited) => {
     await card(); await stripeSolver();
     await accepted(when, edited);
     await shown();
-    expect((await post(`/api/b/${ID}/pay-saved`, owner, { amount: edited })).status).toBe(409);
+    expect((await post(`/api/bounties/${ID}/payment`, owner, { method: 'saved_card', reward: edited })).status).toBe(409);
     expect(charged()).toEqual([]);
-    expect((await post(`/api/b/${ID}/pay-saved`, owner, { amount: POSTED })).body.state).toBe('paid');
-    await post(`/api/b/${ID}/pay-saved`, owner, { amount: POSTED });
+    expect((await post(`/api/bounties/${ID}/payment`, owner, { method: 'saved_card', reward: POSTED })).body.state).toBe('paid');
+    await post(`/api/bounties/${ID}/payment`, owner, { method: 'saved_card', reward: POSTED });
     expect(charged()).toEqual([POSTED]);
     await paidAt('stripe');
   });
@@ -176,13 +176,13 @@ describe.each(CASES)('RW1: posted at 45 dollars, %s', (_name, when, edited) => {
     await r.env.DB.prepare(`INSERT INTO paypal_accounts (github_id, payer_id, at) VALUES (?, 'SOLVERPAYPAL1', ?)`).bind(SOLVER.github_id, NOW).run();
     await accepted(when, edited);
     await shown();
-    expect((await post(`/api/b/${ID}/pay-paypal`, owner, { reward: edited })).status).toBe(409);
+    expect((await post(`/api/bounties/${ID}/payment`, owner, { method: 'paypal', reward: edited })).status).toBe(409);
     expect(paypal.orders).toEqual([]);
-    expect((await post(`/api/b/${ID}/pay-paypal`, owner)).body.url).toBeTypeOf('string');
+    expect((await post(`/api/bounties/${ID}/payment`, owner, { method: 'paypal' })).body.url).toBeTypeOf('string');
     paypal.approve(paypal.orders.at(-1)!.id);
     await settle();
     await paidAt('paypal');
-    expect((await post(`/api/b/${ID}/pay-paypal`, owner)).status).not.toBe(500);
+    expect((await post(`/api/bounties/${ID}/payment`, owner, { method: 'paypal' })).status).not.toBe(500);
     expect(charged()).toEqual([POSTED]);
     expect(paypal.orders).toHaveLength(1);
   });
@@ -191,8 +191,8 @@ describe.each(CASES)('RW1: posted at 45 dollars, %s', (_name, when, edited) => {
   it('by hand, "I got paid" records $45, once, and nothing is charged', async () => {
     await accepted(when, edited);
     await shown();
-    expect((await post(`/api/b/${ID}/receipt`, solver, { says: 'received' })).status).toBe(200);
-    await post(`/api/b/${ID}/receipt`, solver, { says: 'received' });
+    expect((await post(`/api/bounties/${ID}/receipt`, solver, { says: 'received' })).status).toBe(200);
+    await post(`/api/bounties/${ID}/receipt`, solver, { says: 'received' });
     expect((await r.env.DB.prepare('SELECT amount FROM paid_clicks').all()).results).toEqual([{ amount: POSTED }]);
     await settle();
     expect(charged()).toEqual([]);

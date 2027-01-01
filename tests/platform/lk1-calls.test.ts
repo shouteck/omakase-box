@@ -112,10 +112,10 @@ describe('one definition', () => {
     expect(Object.keys(document.paths['/bounties/{id}.json'].get.responses)).toEqual(['200', '404']);
     const refused = await ask('/bounties.json?nothing=1');
     expect(refused.status).toBe(400);
-    check(ajv.compile(closed(document.paths['/bounties.json'].get.responses[400].content['application/json'].schema)), await refused.json(), '400');
+    check(ajv.compile(closed(document.paths['/bounties.json'].get.responses[400].content['application/problem+json'].schema)), await refused.json(), '400');
     const missing = await ask(`/bounties/${idOf(99)}.json`);
     expect(missing.status).toBe(404);
-    check(ajv.compile(closed(document.paths['/bounties/{id}.json'].get.responses[404].content['application/json'].schema)), await missing.json(), '404');
+    check(ajv.compile(closed(document.paths['/bounties/{id}.json'].get.responses[404].content['application/problem+json'].schema)), await missing.json(), '404');
   });
 });
 
@@ -180,7 +180,7 @@ describe('any origin, at most a minute old', () => {
     }
   });
 
-  it.each(['/api/b', `/api/b/${ids.open}`, '/api/me', '/start/'])('%s gets none of it', async path => {
+  it.each(['/api/b', `/api/bounties/${ids.open}`, '/api/me', '/start/'])('%s gets none of it', async path => {
     for (const method of ['GET', 'OPTIONS']) {
       const response = await ask(path, { method, headers: { origin: 'https://elsewhere.test' } });
       expect(cors(response)).toEqual([null, null, null]);

@@ -33,14 +33,14 @@ afterEach(async () => { await r.close(); });
 const issue = (over: Partial<StandinIssue> = {}): StandinIssue => ({ id: ID, repository: REPOSITORY, number: 1, title: 'Fix it', task: 'Fix it.', poster: POSTER, amount: 45, createdAt: new Date(NOW).toISOString(), state: 'open', ...over });
 const posterId = (): number => r.standin.idOf(POSTER);
 const call = async (path: string, body: unknown, env: Rig['env'] = r.env) => {
-  const response = await handle(new Request(`${ORIGIN}${path}`, { method: 'POST', body: JSON.stringify(body) }), env);
-  return { status: response.status, body: await response.json() as any };
+  const response = await handle(new Request(`${ORIGIN}${path}`, { method: /\/refresh$/.test(path) ? 'POST' : 'PUT', body: JSON.stringify(body) }), env);
+  return { status: response.status, body: response.status === 204 ? null : await response.json() as any };
 };
 const list = async (one: StandinIssue): Promise<void> => {
   r.standin.issues = [...r.standin.issues.filter(held => held.number !== one.number), one];
   // Only so many issues are read in a minute.
   r.clock.at += MINUTE;
-  expect((await call(`/api/bounties/${one.id}/posted`, { repository: one.repository, issue: one.number })).status).toBe(200);
+  expect((await call(`/api/bounties/${one.id}`, { repository: one.repository, issue_number: one.number })).status).toBe(201);
 };
 const asking = (task = 'Fix it.', over: Record<string, unknown> = {}) => ({ poster: posterId(), reward: 45, repository: REPOSITORY, task: fingerprint(task), ...over });
 const question = async (query: string, env: Rig['env'] = r.env) => {
@@ -52,7 +52,7 @@ const ask = async (task = 'Fix it.', over: Record<string, unknown> = {}, env: Ri
 const changes = async () => (await r.env.DB.prepare('SELECT total_changes() AS n').first<{ n: number }>())!.n;
 const count = async (table: string): Promise<number> => (await r.env.DB.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<{ n: number }>())!.n;
 /** The tool's telling of an issue the stand-in holds. */
-const tell = (one: StandinIssue, env: Rig['env'] = r.env) => call(`/api/bounties/${one.id}/posted`, { repository: one.repository, issue: one.number }, env);
+const tell = (one: StandinIssue, env: Rig['env'] = r.env) => call(`/api/bounties/${one.id}`, { repository: one.repository, issue_number: one.number }, env);
 const keys = async () => (await r.env.DB.prepare('SELECT id, task_key FROM bounties ORDER BY id').all<{ id: string; task_key: string | null }>()).results;
 const YES = { allowed: true };
 
@@ -96,7 +96,7 @@ describe('the task already open', () => {
     await list(issue({ id: OTHER_ID, number: 2, task: 'Another.' }));
     r.standin.issues.find(one => one.number === 2)!.task = 'Fix it.';
     r.clock.at += MINUTE;
-    await call(`/api/bounties/${OTHER_ID}/changed`, {});
+    await call(`/api/bounties/${OTHER_ID}/refresh`, {});
     expect(await keys(), 'an edit made two open bounties equal').toEqual([{ id: ID, task_key: fingerprint('Fix it.') }, { id: OTHER_ID, task_key: fingerprint('Fix it.') }]);
     expect((await ask()).bounty).toMatchObject({ id: OTHER_ID, issue: 2 });
   });
@@ -106,14 +106,14 @@ describe('the task already open', () => {
     expect(await ask('Fix it.', { poster: 1 })).toEqual(YES);
     expect(await ask('Fix it.', { repository: 'example-org/other' })).toEqual(YES);
     r.standin.issues[0]!.state = 'closed';
-    expect((await call(`/api/bounties/${ID}/changed`, {})).status).toBe(200);
+    expect((await call(`/api/bounties/${ID}/refresh`, {})).status).toBe(204);
     expect(await ask()).toEqual(YES);
   });
 
   it('an edited task is found under its new text and not under its old', async () => {
     await list(issue());
     r.standin.issues[0]!.task = 'Fix it well.';
-    expect((await call(`/api/bounties/${ID}/changed`, {})).status).toBe(200);
+    expect((await call(`/api/bounties/${ID}/refresh`, {})).status).toBe(204);
     expect((await ask('Fix it well.')).reason).toBe('already-open');
     expect(await ask()).toEqual(YES);
   });
@@ -124,7 +124,7 @@ describe('the task already open', () => {
     const second = () => r.standin.issues.find(one => one.number === 2)!;
     const changed = async () => {
       r.clock.at += MINUTE;
-      expect((await call(`/api/bounties/${OTHER_ID}/changed`, {})).status).toBe(200);
+      expect((await call(`/api/bounties/${OTHER_ID}/refresh`, {})).status).toBe(204);
     };
     second().task = 'Fix it.';
     await changed();
@@ -159,15 +159,15 @@ describe('what the question may be', () => {
     for (const wrong of ['', query(short), `${query(asking())}&run=a`, `${query(asking())}&reward=45`, ...[{ poster: 'a' }, { reward: 0 }, { reward: 1.5 }, { reward: -1 }, { reward: '9'.repeat(16) },
       { repository: 'ledger' }, { task: 'a'.repeat(63) }, { task: 'A'.repeat(64) }].map(over => query(asking('Fix it.', over)))]) {
       const refused = await question(wrong);
-      expect([refused.status, Object.keys(refused.body)], wrong).toEqual([400, ['error']]);
+      expect([refused.status, Object.keys(refused.body)], wrong).toEqual([400, ['type', 'title', 'status', 'detail']]);
     }
     expect(await changes()).toBe(before);
     expect(r.standin.requests).toHaveLength(0);
   });
 
-  it('is not cached, and POST there is any other POST to a read-only address', async () => {
+  it('is not cached, and another method there is refused', async () => {
     expect((await question(query(asking()))).cache).toBe('no-store');
-    expect(await call('/api/posting-allowed', asking())).toEqual(await call('/api/nothing-here', asking()));
+    expect([(await call('/api/posting-allowed', asking())).status, (await call('/api/nothing-here', asking())).status]).toEqual([405, 404]);
   });
 });
 
@@ -190,7 +190,7 @@ describe('saving a second open bounty of one task', () => {
   };
   const first = issue();
   const second = issue({ id: OTHER_ID, number: 2 });
-  const refusal = async () => ({ reason: 'already-open', bounty: (await ask()).bounty });
+  const refusal = async () => expect.objectContaining({ type: 'https://omakasebox.dev/problems/already-open', bounty: (await ask()).bounty });
   /** What a saved bounty leaves, by table. */
   const held = async () => [await count('bounties'), await count(`to_do WHERE bounty_id = '${OTHER_ID}'`), await count(`pull_requests`)];
 
@@ -215,8 +215,8 @@ describe('saving a second open bounty of one task', () => {
     const answers = await Promise.all([tell(first, env), tell(second, env)]);
     const again = [];
     r.clock.at += MINUTE;
-    for (const [n, one] of [first, second].entries()) again.push(answers[n]!.status === 202 ? (await tell(one)).status : answers[n]!.status);
-    expect(again.sort()).toEqual([200, 409]);
+    for (const [n, one] of [first, second].entries()) again.push(answers[n]!.status === 429 ? (await tell(one)).status : answers[n]!.status);
+    expect(again.sort()).toEqual([201, 409]);
     expect(await keys()).toHaveLength(1);
   });
 
@@ -266,15 +266,15 @@ describe('saving a second open bounty of one task', () => {
     }
     expect(await held()).toEqual(before);
     r.standin.issues[0]!.state = 'closed';
-    await call(`/api/bounties/${ID}/changed`, {});
+    await call(`/api/bounties/${ID}/refresh`, {});
     r.clock.at += MINUTE;
-    expect((await tell(second)).status, 'the first closed: the second is saved').toBe(200);
+    expect((await tell(second)).status, 'the first closed: the second is saved').toBe(201);
   });
 
   it('the same bounty told twice is listed once', async () => {
     r.standin.issues = [first];
     const answers = await Promise.all([tell(first, { ...r.env, DB: interleaved(r.env.DB) }), tell(first, { ...r.env, DB: interleaved(r.env.DB) })]);
-    expect(answers.map(answer => answer.status)).toContain(200);
+    expect(answers.map(answer => answer.status)).toContain(201);
     expect(answers.map(answer => answer.status)).not.toContain(409);
     r.clock.at += MINUTE;
     expect((await tell(first)).status).toBe(200);
@@ -306,12 +306,12 @@ describe('saving a second open bounty of one task', () => {
     expect(await keys()).toHaveLength(2);
   });
 
-  it('above the limit of 10 readings a minute the answer is 202', async () => {
+  it('above the limit of 10 readings a minute the answer is 429', async () => {
     const many = Array.from({ length: 11 }, (_one, n) => issue({ id: `bt-${String(n).padStart(12, '0')}`, number: n + 1, task: `Task ${n}.` }));
     r.standin.issues = many;
     const statuses: number[] = [];
     for (const one of many) statuses.push((await tell(one)).status);
-    expect(statuses).toEqual([...Array<number>(10).fill(200), 202]);
+    expect(statuses).toEqual([...Array<number>(10).fill(201), 429]);
   });
 });
 

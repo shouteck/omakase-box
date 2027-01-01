@@ -8,7 +8,7 @@ import { settleCharges, recordRefund } from '../../packages/box-platform/src/cha
 import { refresh } from '../../packages/box-platform/src/refresh.js';
 import { removeBounty } from '../../packages/box-platform/src/store.js';
 import { type StandinIssue, type StandinPull } from '../../packages/box-platform/standin/standin.js';
-import { byCommand, MINUTE, NOW, recordByHand, rig, type Rig, refreshUntilDone, tellAccepts } from './support.js';
+import { byCommand, MINUTE, NOW, recordByHand, rig, type Rig, refreshUntilDone, tellAccepts, asSent } from './support.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
 
@@ -42,7 +42,7 @@ async function signIn(github_id: number, login: string): Promise<string> {
   return token;
 }
 const post = async (path: string, token: string, body: unknown = {}) => {
-  const response = await handle(new Request(`${ORIGIN}${path}`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', cookie: `__Host-board_session=${token}` }, body: JSON.stringify(body) }), env);
+  const response = await handle(new Request(`${ORIGIN}${path}`, { ...asSent(path, body), headers: { origin: ORIGIN, 'content-type': 'application/json', cookie: `__Host-board_session=${token}` } }), env);
   return { status: response.status, body: await response.json() as any };
 };
 
@@ -51,16 +51,16 @@ async function ownerOn(maximum = 45): Promise<void> {
   const token = await signIn(OWNER_ID, OWNER);
   expect((await post('/api/me/card', token)).status).toBe(200);
   s.sessionCustomer = (await env.DB.prepare('SELECT customer_id FROM pay_settings WHERE github_id = ?').bind(OWNER_ID).first<{ customer_id: string }>())!.customer_id;
-  expect((await post('/api/me/card/saved', token, { session: 'cs_test_1', maximum })).status).toBe(200);
-  expect((await post('/api/me/pay', token, { automatic: true, maximum })).status).toBe(200);
+  expect((await post('/api/me/card', token, { session: 'cs_test_1', maximum })).status).toBe(200);
+  expect((await post('/api/me/payment-settings', token, { automatic: true, maximum })).status).toBe(200);
 }
 /** The solver connects through the route; Stripe then says they are ready. */
 async function solverReady(): Promise<string> {
   const token = await signIn(SOLVER_ID, SOLVER);
-  expect((await post('/api/me/stripe/connect', token, { country: 'US' })).status).toBe(200);
+  expect((await post('/api/me/stripe', token, { country: 'US' })).status).toBe(200);
   const { account_id } = (await env.DB.prepare('SELECT account_id FROM stripe_accounts WHERE github_id = ?').bind(SOLVER_ID).first<{ account_id: string }>())!;
   s.accounts.get(account_id)!.charges_enabled = true;
-  await post('/api/me/stripe/read', token);
+  await post('/api/me/stripe/refresh', token);
   return account_id;
 }
 
@@ -240,20 +240,20 @@ describe('PF71: accepting starts a payment', () => {
   it('accepted above the maximum, then the maximum raised: not charged by itself, and one click still pays', async () => {
     await open([pull(7, SHA_A)]);
     const token = await signIn(OWNER_ID, OWNER);
-    expect((await post('/api/me/pay', token, { maximum: 40 })).status).toBe(200);
+    expect((await post('/api/me/payment-settings', token, { maximum: 40 })).status).toBe(200);
     accept(7, SHA_A, 3); await look(); await look();
     expect(await acceptance()).toEqual({ pull_number: 7 });
-    expect((await post('/api/me/pay', token, { maximum: 100 })).status).toBe(200);
+    expect((await post('/api/me/payment-settings', token, { maximum: 100 })).status).toBe(200);
     await look(); await look();
     expect(charged()).toHaveLength(0);
-    expect((await post(`/api/b/${ID}/pay-saved`, token, { amount: 45 })).body).toMatchObject({ state: 'paid' });
+    expect((await post(`/api/bounties/${ID}/payment`, token, { method: 'saved_card', reward: 45 })).body).toMatchObject({ state: 'paid' });
     expect(charged()).toMatchObject([{ amount: 4500 }]);
   });
 
   describe('an accept and a raise of the maximum', () => {
-    const raise = async (token: string) => expect((await post('/api/me/pay', token, { maximum: 100 })).status).toBe(200);
+    const raise = async (token: string) => expect((await post('/api/me/payment-settings', token, { maximum: 100 })).status).toBe(200);
     const paidByOneClick = async (token: string) => {
-      expect((await post(`/api/b/${ID}/pay-saved`, token, { amount: 45 })).body).toMatchObject({ state: 'paid' });
+      expect((await post(`/api/bounties/${ID}/payment`, token, { method: 'saved_card', reward: 45 })).body).toMatchObject({ state: 'paid' });
       expect(charged()).toMatchObject([{ amount: 4500 }]);
     };
     const listed = async () => await env.DB.prepare('SELECT 1 AS yes FROM bounties WHERE id = ?').bind(ID).first() !== null;
@@ -376,7 +376,7 @@ describe('PF71: an accepted solution closed without merging stays owed', () => {
     closeUnmerged(7, issueToo);
     await refreshNow(); await settleCharges(env);
     expect(charged()).toHaveLength(0);
-    const view = await (await handle(new Request(`${ORIGIN}/api/b/${ID}/payment`), env)).json() as any;
+    const view = await (await handle(new Request(`${ORIGIN}/api/bounties/${ID}/payment`), env)).json() as any;
     expect(view.payment).toMatchObject({ state: 'owed', owed: { to: SOLVER, amount: 45 } });
   });
 
@@ -516,7 +516,7 @@ function failing(matches: (url: URL) => boolean, status = 404): void {
 
 describe('AL1: the one comment the website is told of, and its record', () => {
   afterEach(() => vi.restoreAllMocks());
-  const shown = async () => (await (await handle(new Request(`${ORIGIN}/api/b/${ID}`), env)).json() as any).bounty;
+  const shown = async () => (await (await handle(new Request(`${ORIGIN}/api/bounties/${ID}`), env)).json() as any).bounty;
   const owed = async () => (await (await handle(new Request(`${ORIGIN}/bounties/${ID}.json`), env)).json() as any).bounty.payment;
   const commentRequests = () => r.standin.requests.filter(path => path.includes('/comments')).length;
 
@@ -642,7 +642,7 @@ describe('AL1: the one comment the website is told of, and its record', () => {
     const said = accept(8, SHA_B, 12);
     await refreshNow();
     expect(await acceptance()).toEqual({ pull_number: 7 });
-    expect((await post(`/api/b/${ID}/receipt`, await signIn(SOLVER_ID, SOLVER), { says: null })).status).toBe(200);
+    expect((await post(`/api/bounties/${ID}/receipt`, await signIn(SOLVER_ID, SOLVER), { says: null })).status).toBe(200);
     byCommand(said); // `accept` run again.
     r.clock.at += 61 * MINUTE; await refreshUntilDone(r);
     expect(await acceptance()).toEqual({ pull_number: 8 });
@@ -650,7 +650,7 @@ describe('AL1: the one comment the website is told of, and its record', () => {
 
   /** The tool telling the website of an accept comment. */
   const tell = async (comment: unknown, id = ID) => {
-    const response = await handle(new Request(`${ORIGIN}/api/bounties/${id}/accepted`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ comment }) }), { ...env, GITHUB_TOKEN: 'standin-token' });
+    const response = await handle(new Request(`${ORIGIN}/api/bounties/${id}/acceptance`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ comment_id: comment }) }), { ...env, GITHUB_TOKEN: 'standin-token' });
     return { status: response.status, body: await response.json() as any };
   };
   const posted = (comment: Comment, id = 501): number => { comment.id = id; return id; };
@@ -661,7 +661,7 @@ describe('AL1: the one comment the website is told of, and its record', () => {
     await open([pull(7, SHA_A)]);
     const comment = written(7, SHA_A, 3);
     const answer = await tell(posted(comment));
-    expect([answer.status, answer.body.bounty.accepted.pull_request]).toEqual([200, 7]);
+    expect([answer.status, answer.body.bounty.accepted.pull_request]).toEqual([201, 7]);
     expect(await charges()).toBe(1); // With nothing to defer to, the call itself waits for the payment.
     remove(comment);
     await look();
@@ -672,7 +672,7 @@ describe('AL1: the one comment the website is told of, and its record', () => {
     expect(reads()).toBe(before);
   });
 
-  it('GitHub not answering: 202, nothing is left for a run to finish, and the same call records it later', async () => {
+  it('GitHub not answering: 503, nothing is left for a run to finish, and the same call records it later', async () => {
     await open([pull(7, SHA_A)]);
     const comment = posted(written(7, SHA_A, 3));
     board().state = 'closed'; board().closedAt = at(3);
@@ -680,12 +680,12 @@ describe('AL1: the one comment the website is told of, and its record', () => {
     const due = async () => await env.DB.prepare('SELECT mark FROM bounties WHERE id = ?').bind(ID).first();
     const before = await due();
     const answer = await tell(comment);
-    expect([answer.status, answer.body.bounty.accepted]).toEqual([202, null]);
+    expect([answer.status, answer.body.type]).toEqual([503, 'https://omakasebox.dev/problems/github-unavailable']);
     expect(await due()).toEqual(before);
     vi.restoreAllMocks();
     await nextRun(); await refreshNow();
     expect(await acceptance()).toBeNull();
-    expect((await tell(comment)).status).toBe(200);
+    expect((await tell(comment)).status).toBe(201);
     expect(await acceptance()).toEqual({ pull_number: 7 });
   });
 
@@ -694,14 +694,14 @@ describe('AL1: the one comment the website is told of, and its record', () => {
     chatter(450);
     const id = posted(written(7, SHA_A, 3));
     const before = r.standin.requests.length;
-    expect((await tell(id)).status).toBe(200);
+    expect((await tell(id)).status).toBe(201);
     expect(r.standin.requests.slice(before).filter(path => path.includes('/comments'))).toEqual([`/repos/${REPOSITORY}/issues/comments/501`]);
   });
 
   it.each([['a pull request the bounty does not have', 99], ['the poster\'s own pull request', 8]])('an accept naming %s: 409, nothing recorded', async (_name, number) => {
     await open([pull(7, SHA_A), pull(8, SHA_B, { author: OWNER })]);
     const answer = await tell(posted(written(number, SHA_B, 3)));
-    expect([answer.status, answer.body.error]).toEqual([409, 'That accept names no solution of this bounty. Nothing changed.']);
+    expect([answer.status, answer.body.detail]).toEqual([409, 'That accept names no solution of this bounty. Nothing changed.']);
     expect(await acceptance()).toBeNull();
   });
 
@@ -729,7 +729,7 @@ describe('AL1: the one comment the website is told of, and its record', () => {
     await open([pull(7, SHA_A)]);
     const id = posted(written(7, SHA_A, 3));
     const answers = await Promise.all([tell(id), tell(id)]);
-    expect(answers.map(answer => answer.status)).toContain(200);
+    expect(answers.map(answer => answer.status)).toContain(201);
     await look();
     expect((await env.DB.prepare('SELECT pull_number FROM acceptances').all()).results).toEqual([{ pull_number: 7 }]);
     expect(charged()).toHaveLength(1);
@@ -764,7 +764,7 @@ describe('AL1: the one comment the website is told of, and its record', () => {
     await open([pull(7, SHA_A), pull(8, SHA_B)]);
     Object.assign(pullOf(7), merge(pullOf(7), 3));
     const answer = await tell(posted(written(8, SHA_B, 5)));
-    expect([answer.status, answer.body.bounty.accepted.pull_request]).toEqual([200, 8]);
+    expect([answer.status, answer.body.bounty.accepted.pull_request]).toEqual([201, 8]);
     expect(await acceptance()).toEqual({ pull_number: 8 });
   });
 
@@ -772,7 +772,7 @@ describe('AL1: the one comment the website is told of, and its record', () => {
     await open([pull(7, SHA_A)]);
     board().pulls!.push(pull(8, SHA_B));
     const answer = await tell(posted(written(8, SHA_B, 3)));
-    expect([answer.status, answer.body.bounty.accepted.pull_request]).toEqual([200, 8]);
+    expect([answer.status, answer.body.bounty.accepted.pull_request]).toEqual([201, 8]);
   });
 
   it('the call beside a run: one record', async () => {
@@ -783,19 +783,19 @@ describe('AL1: the one comment the website is told of, and its record', () => {
     expect((await env.DB.prepare('SELECT pull_number FROM acceptances').all()).results).toEqual([{ pull_number: 7 }]);
   });
 
-  it('one reading of a bounty in 5 seconds, and 20 readings a minute for the whole site: over that 202 with no GitHub request', async () => {
+  it('one reading of a bounty in 5 seconds, and 20 readings a minute for the whole site: over that 429 with no GitHub request', async () => {
     await open([pull(7, SHA_A)]);
     const comment = posted(written(7, SHA_A, 3, OTHER));
     expect((await tell(comment)).status).toBe(409);
     let before = reads();
-    expect((await tell(comment)).status).toBe(202);
+    expect((await tell(comment)).status).toBe(429);
     expect(reads()).toBe(before);
     r.clock.at += 5000;
     expect((await tell(comment)).status).toBe(409);
     await env.DB.prepare('UPDATE meta SET value = ? WHERE key = \'accept_calls\'').bind(JSON.stringify(Array.from({ length: 20 }, (_, n) => [`bt-other-${n}`, r.clock.at]))).run();
     r.clock.at += 6000;
     before = reads();
-    expect((await tell(comment)).status).toBe(202);
+    expect((await tell(comment)).status).toBe(429);
     expect(reads()).toBe(before);
     r.clock.at += MINUTE;
     expect((await tell(comment)).status).toBe(409);
@@ -826,14 +826,14 @@ describe('AL1: the one comment the website is told of, and its record', () => {
   it('one call: one acceptance, naming the comment it was told of', async () => {
     await open([pull(7, SHA_A)]);
     const comment = written(7, SHA_A, 3);
-    expect((await tell(posted(comment))).status).toBe(200);
+    expect((await tell(posted(comment))).status).toBe(201);
     expect((await env.DB.prepare('SELECT pull_number, comment_id FROM acceptances').all()).results).toEqual([{ pull_number: 7, comment_id: 501 }]);
   });
 
   it('refunded: another accepted after the refund takes its place through the call', async () => {
     await paid();
     const answer = await tell(posted(written(8, SHA_B, 12)));
-    expect([answer.status, answer.body.bounty.accepted.pull_request]).toEqual([200, 8]);
+    expect([answer.status, answer.body.bounty.accepted.pull_request]).toEqual([201, 8]);
     expect(charged()).toHaveLength(1);
   });
 });
@@ -843,7 +843,7 @@ describe('PF73: an accepted bounty reads as accepted everywhere', () => {
     const response = await handle(new Request(`${ORIGIN}${path}`, { headers: token === null ? {} : { cookie: `__Host-board_session=${token}` } }), env);
     return { status: response.status, body: await response.json() as any };
   };
-  const detail = async () => (await read(`/api/b/${ID}`)).body.bounty;
+  const detail = async () => (await read(`/api/bounties/${ID}`)).body.bounty;
 
   it('the detail says accepted, names the solution, is not open, and the feed leaves it out, also with the comment deleted', async () => {
     await open([pull(7, SHA_A), pull(8, SHA_B)]);

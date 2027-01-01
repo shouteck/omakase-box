@@ -15,7 +15,7 @@ import { StandinBucket } from '../../packages/box-platform/standin/bucket.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
-import { byCommand, MINUTE, NOW, refreshUntilDone, rig, schemaAt, type Rig } from './support.js';
+import { byCommand, MINUTE, NOW, refreshUntilDone, rig, schemaAt, type Rig, asSent } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const REPOSITORY = 'example-org/ledger';
@@ -50,8 +50,8 @@ const shows = (id = ID) => file(id) === null ? null : /, (Open|Payment due|Paid|
 /** The label the bounty page draws for this bounty, from its two answers, by the page's own function. */
 async function pageLabel(): Promise<string> {
   const ask = async (path: string) => (await (await handle(new Request(`${ORIGIN}${path}`), env)).json()) as any;
-  const { bounty } = await ask(`/api/b/${ID}`);
-  return chipOf(await ask(`/api/b/${ID}/payment`), bounty, bounty.state)[0]!;
+  const { bounty } = await ask(`/api/bounties/${ID}`);
+  return chipOf(await ask(`/api/bounties/${ID}/payment`), bounty, bounty.state)[0]!;
 }
 const chargeState = async () => (await env.DB.prepare('SELECT state FROM charges WHERE bounty_id = ?').bind(ID).first<{ state: string }>())?.state ?? null;
 
@@ -61,8 +61,13 @@ async function signIn(who: { id: number; login: string }): Promise<string> {
   await exec('INSERT OR REPLACE INTO sessions (token_hash, github_id, login, expires_at) VALUES (?, ?, ?, ?)', digest, who.id, who.login, NOW + 86400000 * 100);
   return token;
 }
+/** The tool's telling of a post: no sign-in. */
+const put = async (path: string, body: unknown) => {
+  const response = await handle(new Request(`${ORIGIN}${path}`, { method: 'PUT', body: JSON.stringify(body) }), env);
+  return { status: response.status, body: await response.json() as any };
+};
 const post = async (path: string, token: string | null, body: unknown = {}, using = env) => {
-  const response = await handle(new Request(`${ORIGIN}${path}`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', ...(token === null ? {} : { cookie: `__Host-board_session=${token}` }) }, body: JSON.stringify(body) }), using);
+  const response = await handle(new Request(`${ORIGIN}${path}`, { ...asSent(path, body), headers: { origin: ORIGIN, 'content-type': 'application/json', ...(token === null ? {} : { cookie: `__Host-board_session=${token}` }) } }), using);
   return { status: response.status, body: await response.json() as any };
 };
 
@@ -97,18 +102,18 @@ async function changes(change: () => unknown, expected: Word | null): Promise<vo
 
 async function solverConnected(who = SOLVER): Promise<void> {
   const token = await signIn(who);
-  expect((await post('/api/me/stripe/connect', token, { country: 'US' })).status).toBe(200);
+  expect((await post('/api/me/stripe', token, { country: 'US' })).status).toBe(200);
   const { account_id } = (await env.DB.prepare('SELECT account_id FROM stripe_accounts WHERE github_id = ?').bind(who.id).first<{ account_id: string }>())!;
   s.accounts.get(account_id)!.charges_enabled = true;
-  await post('/api/me/stripe/read', token);
+  await post('/api/me/stripe/refresh', token);
 }
 /** A saved card, then automatic payment on. */
 async function automatic(): Promise<void> {
   const token = await signIn(OWNER);
   expect((await post('/api/me/card', token)).status).toBe(200);
   s.sessionCustomer = (await env.DB.prepare('SELECT customer_id FROM pay_settings WHERE github_id = ?').bind(OWNER.id).first<{ customer_id: string }>())!.customer_id;
-  expect((await post('/api/me/card/saved', token, { session: 'cs_test_1', maximum: 100 })).status).toBe(200);
-  expect((await post('/api/me/pay', token, { automatic: true, maximum: 100 })).status).toBe(200);
+  expect((await post('/api/me/card', token, { session: 'cs_test_1', maximum: 100 })).status).toBe(200);
+  expect((await post('/api/me/payment-settings', token, { automatic: true, maximum: 100 })).status).toBe(200);
 }
 const account = () => [...s.accounts.keys()][0]!;
 const stripeEvent = (type: string, object: Record<string, unknown>) => applyEvent(env, { type, account: account(), data: { object } }, r.clock.at);
@@ -197,7 +202,7 @@ describe('PC1 b: each change writes a line and the file follows it', () => {
   const openPage = async () => {
     await solverConnected(); await listed(); await accepted();
     const owner = await signIn(OWNER);
-    expect((await post(`/api/b/${ID}/pay`, owner)).status).toBe(200);
+    expect((await post(`/api/bounties/${ID}/payment`, owner, { method: 'stripe' })).status).toBe(200);
     const [session] = [...s.sessions.values()].filter(one => one.bounty === ID);
     return { owner, session: session!, intent: s.payPage(session!.id) };
   };
@@ -209,7 +214,7 @@ describe('PC1 b: each change writes a line and the file follows it', () => {
 
   it('paid on Stripe\'s page: the owner comes back before any event', async () => {
     const { owner } = await openPage();
-    await changes(async () => { await handle(new Request(`${ORIGIN}/api/b/${ID}/payment`, { headers: { cookie: `__Host-board_session=${owner}` } }), env); }, 'Paid');
+    await changes(async () => { await handle(new Request(`${ORIGIN}/api/bounties/${ID}/payment`, { headers: { cookie: `__Host-board_session=${owner}` } }), env); }, 'Paid');
   });
 
   it('a payment that succeeds later: its own event', async () => {
@@ -222,9 +227,9 @@ describe('PC1 b: each change writes a line and the file follows it', () => {
     await listed(); await accepted();
     await exec(`INSERT INTO paypal_accounts (github_id, payer_id, at) VALUES (?, 'SOLVERPAYPAL1', ?)`, SOLVER.id, NOW);
     const owner = await signIn(OWNER);
-    const page = await post(`/api/b/${ID}/pay-paypal`, owner);
+    const page = await post(`/api/bounties/${ID}/payment`, owner, { method: 'paypal' });
     p.approve(new URL(page.body.url).searchParams.get('token')!);
-    await changes(async () => { await handle(new Request(`${ORIGIN}/api/b/${ID}/payment`, { headers: { cookie: `__Host-board_session=${owner}` } }), env); }, 'Paid');
+    await changes(async () => { await handle(new Request(`${ORIGIN}/api/bounties/${ID}/payment`, { headers: { cookie: `__Host-board_session=${owner}` } }), env); }, 'Paid');
     const capture = p.orders[0]!.capture!.id;
     const disputed_transactions = [{ seller_transaction_id: capture }];
     await changes(() => applyPayPalEvent(env, { event_type: 'CUSTOMER.DISPUTE.CREATED', resource: { disputed_transactions } }, r.clock.at), 'Disputed');
@@ -238,8 +243,8 @@ describe('PC1 b: each change writes a line and the file follows it', () => {
   it('the solver says they were paid by hand, then takes it back', async () => {
     await listed(); await accepted();
     const solver = await signIn(SOLVER);
-    await changes(async () => { expect((await post(`/api/b/${ID}/receipt`, solver, { says: 'received' })).status).toBe(200); }, 'Paid');
-    await changes(async () => { expect((await post(`/api/b/${ID}/receipt`, solver, { says: null })).status).toBe(200); }, 'Payment due');
+    await changes(async () => { expect((await post(`/api/bounties/${ID}/receipt`, solver, { says: 'received' })).status).toBe(200); }, 'Paid');
+    await changes(async () => { expect((await post(`/api/bounties/${ID}/receipt`, solver, { says: null })).status).toBe(200); }, 'Payment due');
   });
 });
 
@@ -266,8 +271,8 @@ describe('PC1: the picture says what the bounty page says', () => {
     await both(async () => { dispute.status = 'won'; await stripeEvent('charge.dispute.closed', { payment_intent: paid!.id }); }, 'Paid');
     await both(async () => { s.refund(paid!.id); await stripeEvent('charge.refunded', { payment_intent: paid!.id }); }, 'Payment due');
     const solver = await signIn(SOLVER);
-    await both(async () => { expect((await post(`/api/b/${ID}/receipt`, solver, { says: 'received' })).status).toBe(200); }, 'Paid');
-    await both(async () => { expect((await post(`/api/b/${ID}/receipt`, solver, { says: null })).status).toBe(200); }, 'Payment due');
+    await both(async () => { expect((await post(`/api/bounties/${ID}/receipt`, solver, { says: 'received' })).status).toBe(200); }, 'Paid');
+    await both(async () => { expect((await post(`/api/bounties/${ID}/receipt`, solver, { says: null })).status).toBe(200); }, 'Payment due');
     expect(new Set(seen)).toEqual(new Set(Object.keys(TONES)));
   });
 });
@@ -305,13 +310,13 @@ describe('PC1 f: leaving the website and coming back', () => {
 
   it('a paid bounty that returns reads Paid once its pull request is read again', async () => {
     await listed(); await accepted();
-    await post(`/api/b/${ID}/receipt`, await signIn(SOLVER), { says: 'received' });
+    await post(`/api/bounties/${ID}/receipt`, await signIn(SOLVER), { says: 'received' });
     await makePictures(env);
     visibility('private'); await read(); await makePictures(env);
     expect(file()).toBeNull();
     visibility('public');
     r.clock.at += 70 * MINUTE;
-    expect((await post(`/api/bounties/${ID}/posted`, null, { repository: REPOSITORY, issue: 1 })).status).toBe(200);
+    expect((await put(`/api/bounties/${ID}`, { repository: REPOSITORY, issue_number: 1 })).status).toBe(201);
     expect(shows(), 'no pull request is held yet').not.toBe('Paid');
     await changes(() => refreshUntilDone(r), 'Paid');
   });
@@ -406,11 +411,11 @@ describe('PC1 d: two runs, a change meanwhile, a run that stops', () => {
 });
 
 describe('PC1 e: the posted call', () => {
-  const posted = () => post(`/api/bounties/${ID}/posted`, null, { repository: REPOSITORY, issue: 1 });
+  const posted = () => put(`/api/bounties/${ID}`, { repository: REPOSITORY, issue_number: 1 });
 
   it('makes the picture right after listing', async () => {
     r.standin.issues = [issue()];
-    expect((await posted()).status).toBe(200);
+    expect((await posted()).status).toBe(201);
     expect([shows(), await line()]).toEqual(['Open', null]);
   });
 
@@ -418,7 +423,7 @@ describe('PC1 e: the posted call', () => {
     r.standin.issues = [issue()];
     bucket.before = () => { throw new Error('storage'); };
     const answer = await posted();
-    expect(answer.status).toBe(200);
+    expect(answer.status).toBe(201);
     expect(answer.body.bounty).toMatchObject({ id: ID, reward: { amount: 45 }, state: 'open' });
     expect([file(), await line()]).toEqual([null, r.clock.at]);
   });
@@ -429,7 +434,7 @@ describe('PC1 g: without the binding', () => {
     env = r.env = { ...env };
     delete (env as { PICTURES?: unknown }).PICTURES;
     r.standin.issues = [issue()];
-    expect((await post(`/api/bounties/${ID}/posted`, null, { repository: REPOSITORY, issue: 1 })).status).toBe(200);
+    expect((await put(`/api/bounties/${ID}`, { repository: REPOSITORY, issue_number: 1 })).status).toBe(201);
     const due = await line();
     r.clock.at += MINUTE;
     await makePictures(env);

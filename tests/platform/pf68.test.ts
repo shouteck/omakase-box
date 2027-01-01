@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { settleCharges } from '../../packages/box-platform/src/charge.js';
 import { StripeStandin } from './stripe-standin.js';
-import { askJson, MINUTE, refreshUntilDone, rig, type Rig } from './support.js';
+import { askJson, MINUTE, refreshUntilDone, rig, type Rig, asSent } from './support.js';
 
 const ORIGIN = 'http://board.test';
 const REPO = 'example-org/ledger';
@@ -70,7 +70,7 @@ describe('PF68 through the search', () => {
     const answer = await detail(41);
     expect(answer.status).toBe(404);
     expect(answer.body.not_listed).toEqual({ reason: 'above-maximum', issues: [`${REPO}#41`] });
-    expect(answer.body.error).toBe((await askJson(r, handle, `/bounties/${MISSING}.json`)).body.error);
+    expect(answer.body.detail).toBe((await askJson(r, handle, `/bounties/${MISSING}.json`)).body.detail);
     expect(await listed(idOf(41))).toBe(false);
     expect(await keys()).toEqual([`above_maximum/${REPO}/${idOf(41)}`]);
   });
@@ -241,10 +241,10 @@ describe('PF68 default: the owner sets it, saves it, and charging is untouched',
   let token: string;
   const at2 = (minutes: number) => new Date(Date.parse('2026-10-31T12:00:00.000Z') + minutes * MINUTE).toISOString();
   const send = async (path: string, body: unknown, session: string | null = token) => {
-    const response = await handle(new Request(`${ORIGIN}${path}`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', ...(session === null ? {} : { cookie: `__Host-board_session=${session}` }) }, body: JSON.stringify(body) }), r.env);
+    const response = await handle(new Request(`${ORIGIN}${path}`, { ...asSent(path, body), headers: { origin: ORIGIN, 'content-type': 'application/json', ...(session === null ? {} : { cookie: `__Host-board_session=${session}` }) } }), r.env);
     return { status: response.status, body: await response.json() as any };
   };
-  const payPost = (body: unknown) => send('/api/me/pay', body);
+  const payPost = (body: unknown) => send('/api/me/payment-settings', body);
   const setupNow = async () => (await get('/api/me', token)).pay.automatic as { state: string; maximum: number; chosen?: boolean };
   const row = async () => r.env.DB.prepare('SELECT maximum, on_at FROM automatic_payment WHERE github_id = ?').bind(OWNER.github_id).first<{ maximum: number | null; on_at: string | null }>();
   const get = async (path: string, session?: string) => (await handle(new Request(`${ORIGIN}${path}`, { headers: session ? { cookie: `__Host-board_session=${session}` } : {} }), r.env)).json() as Promise<any>;
@@ -253,7 +253,7 @@ describe('PF68 default: the owner sets it, saves it, and charging is untouched',
   async function saveCard(maximum?: number): Promise<{ status: number; body: any }> {
     expect((await send('/api/me/card', {}, token)).status).toBe(200);
     stripe.sessionCustomer = (await r.env.DB.prepare('SELECT customer_id FROM pay_settings WHERE github_id = ?').bind(OWNER.github_id).first<{ customer_id: string }>())!.customer_id;
-    return send('/api/me/card/saved', { session: 'cs_test_1', ...(maximum === undefined ? {} : { maximum }) }, token);
+    return send('/api/me/card', { session: 'cs_test_1', ...(maximum === undefined ? {} : { maximum }) }, token);
   }
 
   beforeEach(async () => {

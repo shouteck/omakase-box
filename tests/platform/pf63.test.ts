@@ -8,7 +8,7 @@ import { settlePayPal } from '../../packages/box-platform/src/paypal-pay.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
-import { accepting, MINUTE, NOW, refreshUntilDone, rig, type Rig } from './support.js';
+import { accepting, MINUTE, NOW, refreshUntilDone, rig, type Rig, asSent, stepOf } from './support.js';
 import { changedCall } from '../../packages/box-platform/src/changed-call.js';
 
 const ORIGIN = 'https://board.test';
@@ -29,11 +29,11 @@ let owner: string;
 
 const get = async (path: string, token?: string) => (await handle(new Request(`${ORIGIN}${path}`, { headers: token ? { cookie: `__Host-board_session=${token}` } : {} }), r.env)).json() as Promise<any>;
 const post = async (path: string, body: unknown) => {
-  const response = await handle(new Request(`${ORIGIN}${path}`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', cookie: `__Host-board_session=${owner}` }, body: JSON.stringify(body) }), r.env);
+  const response = await handle(new Request(`${ORIGIN}${path}`, { ...asSent(path, body), headers: { origin: ORIGIN, 'content-type': 'application/json', cookie: `__Host-board_session=${owner}` } }), r.env);
   return { status: response.status, body: await response.json() as any };
 };
-const click = (provider: Provider, body: object = {}) => post(`/api/b/${ID}/${provider === 'stripe' ? 'pay' : 'pay-paypal'}`, body);
-const bounty = async () => (await get(`/api/b/${ID}`)).bounty;
+const click = (provider: Provider, body: object = {}) => post(...stepOf(ID, provider === 'stripe' ? 'pay' : 'pay-paypal', body));
+const bounty = async () => (await get(`/api/bounties/${ID}`)).bounty;
 const stored = async () => (await r.env.DB.prepare('SELECT amount FROM bounties WHERE id = ?').bind(ID).first<{ amount: number }>())?.amount ?? null;
 /** Every amount, in dollars, a provider was asked to take: charges and open pages alike. */
 const asked = () => [...stripe.intents.map(intent => intent.amount / 100), ...[...stripe.sessions.values()].filter(page => page.status === 'open').map(page => page.amount_total / 100), ...paypal.orders.map(order => Number(order.amount))];
@@ -83,7 +83,7 @@ describe.each(['stripe'] as const)('PF63 through %s', provider => {
     await owned(provider, PROMISED);
     merge(); await read(); await settle();
     expect(asked()).toEqual([PROMISED]);
-    expect((await get(`/api/b/${ID}/payment`)).payment.recorded_paid).toMatchObject({ source: provider, amount: PROMISED });
+    expect((await get(`/api/bounties/${ID}/payment`)).payment.recorded_paid).toMatchObject({ source: provider, amount: PROMISED });
   });
 
   it('an unedited reward still opens the one-click page at that reward, and the click needs no extra answer', async () => {
@@ -98,7 +98,7 @@ describe.each(['stripe'] as const)('PF63 through %s', provider => {
     if (when === 'before') { await edit(EDITED); merge(); await read(); } else { merge(); await read(); await edit(EDITED); }
     await settle(); await edit(PROMISED); await settle();
     expect(asked()).toEqual([PROMISED]);
-    expect((await get(`/api/b/${ID}/payment`)).payment.recorded_paid).toMatchObject({ source: provider, amount: PROMISED });
+    expect((await get(`/api/bounties/${ID}/payment`)).payment.recorded_paid).toMatchObject({ source: provider, amount: PROMISED });
   });
 
   it('a click on an edited bounty pays the posted reward, once, and refuses any other named amount', async () => {
@@ -108,7 +108,7 @@ describe.each(['stripe'] as const)('PF63 through %s', provider => {
     for (const reward of [EDITED, 55, String(PROMISED)]) {
       const refused = await click(provider, { reward });
       expect(refused.status, String(reward)).toBe(409);
-      expect(refused.body.error).toBe(`The reward is $${PROMISED}, not the amount sent. Nothing was charged. Next: reload this page.`);
+      expect(refused.body.detail).toBe(`The reward is $${PROMISED}, not the amount sent. Nothing was charged. Next: reload this page.`);
     }
     expect(asked()).toEqual([]);
     expect((await click(provider)).body.url).toBeTypeOf('string');
@@ -143,7 +143,7 @@ describe.each(['stripe'] as const)('PF63 through %s', provider => {
     r.standin.issues.push(issue); await read(); await settle();
     expect(await stored()).toBe(PROMISED);
     expect(asked()).toEqual([]);
-    expect((await get(`/api/b/${ID}/payment`)).payment.recorded_paid).toMatchObject({ source: provider, amount: PROMISED });
+    expect((await get(`/api/bounties/${ID}/payment`)).payment.recorded_paid).toMatchObject({ source: provider, amount: PROMISED });
   });
 
   it('a bounty the board held before this change is read as it stands, and keeps paying on merge', async () => {
@@ -195,6 +195,6 @@ describe('PF63: what is said and kept', () => {
     await read();
     expect((await r.env.DB.prepare(`SELECT key FROM meta WHERE key LIKE 'reward_%'`).all()).results).toEqual([]);
     expect((await r.env.DB.prepare('SELECT bounty_id, state, amount FROM charges').all()).results).toEqual([{ bounty_id: ID, state: 'paid', amount: PROMISED }]);
-    for (const path of [`/api/b/${ID}`, `/api/b/${ID}/payment`, `/bounties/${ID}.json`]) expect((await handle(new Request(`${ORIGIN}${path}`), r.env)).status, path).toBe(404);
+    for (const path of [`/api/bounties/${ID}`, `/api/bounties/${ID}/payment`, `/bounties/${ID}.json`]) expect((await handle(new Request(`${ORIGIN}${path}`), r.env)).status, path).toBe(404);
   });
 });

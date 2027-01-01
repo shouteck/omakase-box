@@ -97,14 +97,14 @@ describe('what the website is sent', { timeout: 180000 }, () => {
     const sent = requests().filter(request => request.method !== 'GET');
     expect(sent.length).toBeGreaterThan(0);
     for (const request of sent) {
-      const posted = request.path.endsWith('/posted');
-      const changed = request.path.endsWith('/changed');
-      expect([request.method, request.path]).toEqual(['POST', `/api/bounties/${id}/${posted ? 'posted' : changed ? 'changed' : 'accepted'}`]);
+      const posted = request.path === `/api/bounties/${id}`;
+      const changed = request.path.endsWith('/refresh');
+      expect([request.method, request.path]).toEqual(posted ? ['PUT', `/api/bounties/${id}`] : changed ? ['POST', `/api/bounties/${id}/refresh`] : ['PUT', `/api/bounties/${id}/acceptance`]);
       const body = (request as unknown as { body: string }).body;
       if (changed) expect(body).toBe('');
-      else expect(Object.keys(JSON.parse(body) as object)).toEqual(posted ? ['repository', 'issue'] : ['comment']);
+      else expect(Object.keys(JSON.parse(body) as object)).toEqual(posted ? ['repository', 'issue_number'] : ['comment_id']);
     }
-    expect(sent.filter(request => request.path.endsWith('/posted'))).toHaveLength(1);
+    expect(sent.filter(request => request.method === 'PUT' && /^\/api\/bounties\/[^/]+$/.test(request.path))).toHaveLength(1);
   }));
 });
 
@@ -332,7 +332,7 @@ describe('the CLI, end to end, with the board on', () => {
       // `close` tells the website that the bounty changed, and sends nothing else.
       const close = cli(world.repo, ['close', world.id]);
       expect(close.status, close.stderr).toBe(0);
-      expect(requests().filter(request => request.method !== 'GET').map(request => [request.method, request.path, request.body])).toEqual([['POST', `/api/bounties/${world.id}/changed`, '']]);
+      expect(requests().filter(request => request.method !== 'GET').map(request => [request.method, request.path, request.body])).toEqual([['POST', `/api/bounties/${world.id}/refresh`, '']]);
     });
   });
 

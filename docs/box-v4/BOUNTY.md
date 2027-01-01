@@ -438,13 +438,15 @@ The tool needs no account or credential for any of this:
   `Not posted: above your maximum per bounty (omakasebox.dev/me)` or
   `Not posted: Omakase Box could not be reached`.
 - **`post` tells the website of the bounty, until it is listed.** Once the issue exists it
-  calls `POST /api/bounties/<id>/posted` with `{"repository", "issue"}`. This call alone
+  calls `PUT /api/bounties/<id>` with `{"repository", "issue_number"}` (every address is in
+  [API.md](API.md)). This call alone
   lists a bounty. The website believes nothing in the call: it reads the issue from GitHub
   and lists it, so the amount is the one of that reading and a listed bounty keeps it. A
   call makes at most 3 GitHub reads, one for an issue in 5 seconds and 10 a minute for the
-  whole site, counted apart from the accept call's. It answers 200 with the bounty, 404
-  (with `not_listed` above the owner's maximum), 409 `already-open` with the other bounty,
-  or 202 when it cannot finish. With no answer or any other, `post` tells it again every 5
+  whole site, counted apart from the accept call's. It answers 201 with the bounty when
+  this call listed it, 200 when it was listed already, 404, 409 `above-maximum` (with
+  `not_listed`) or `already-open` (with the other `bounty`), 429 at its limit, or 503 when
+  it cannot finish, both with `Retry-After`. With no answer or any other, `post` tells it again every 5
   seconds, for at most 60 seconds in all.
 - **Two posts of one task.** The website saves a new open bounty only when no other open
   bounty has the same project, poster and task; the statement that saves it decides. A paid or
@@ -453,13 +455,13 @@ The tool needs no account or credential for any of this:
   edit or a reopening on GitHub can still make two saved bounties equal. With no website
   set there is no check for the same task, and nothing is told.
 - **`edit`, `close` and `submit` tell the website of a change.** As their last step,
-  `edit` only when it changed something, they call `POST /api/bounties/<id>/changed`
+  `edit` only when it changed something, they call `POST /api/bounties/<id>/refresh`
   once, with no body and the same 10 second deadline. Whatever it answers, the
   command's result, exit code and output are the same, and nothing is printed about it.
   The website believes nothing in the call: for a bounty it holds it reads the issue and
   the pull requests from GitHub and saves what they say; no reward, acceptance or
   payment changes through it. It reads at most 10 times a minute for the whole site
-  and answers 200, or 202 when it cannot read now and a minute run is to.
+  and answers 204, or 202 when it cannot read now and a minute run is to.
 - **The website learns of GitHub from these calls and from the circle.** Once a minute
   it asks about the next 100 active bounties by name, in one GraphQL question, round and
   round: open ones, accepted ones and those closed for at most 30 days, until paid. What
@@ -495,14 +497,15 @@ The tool needs no account or credential for any of this:
 - **The website's record alone says what is accepted, and `accept` alone makes it.**
   With a website set, `accept`, `status`, `look`, `close`, `submit` and `post` take
   an acceptance from that record and from nothing else. `accept` calls
-  `POST /api/bounties/<id>/accepted` once, after the comment is posted or found,
+  `PUT /api/bounties/<id>/acceptance` once, after the comment is posted or found,
   with a 10 second deadline and no retry, sending the bounty id and the comment id.
   `--json` says `recorded`: true, or null when no website is set. `close` tells the
   website of no accept and posts nothing. The website reads that one comment by its
-  id and the pull requests from GitHub; the accept told first counts. It answers 200
-  with the bounty once an acceptance is recorded, now or before (a later call
-  changes nothing), 409 for a comment that is no accept or names no solution, and
-  202 when it cannot finish, leaving nothing to be finished later. It starts the
+  id and the pull requests from GitHub; the accept told first counts. It answers 201
+  with the bounty when this call recorded an acceptance, 200 when one was recorded
+  before (a later call changes nothing), 409 for a comment that is no accept or
+  names no solution, and 429 at its limit or 503 when it cannot finish, leaving
+  nothing to be finished later; `accept` then reads `/bounties/<id>.json`. It starts the
   payment due on an acceptance it records, after it has answered, and takes one
   such reading of a bounty in 5 seconds and 20 a minute for the whole site. No
   minute run reads a comment, so an accept comment written by hand records nothing.

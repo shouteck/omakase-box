@@ -50,7 +50,7 @@ describe('the pages', () => {
     await context.clock.install({ time: new Date(clock) });
     const page = await context.newPage();
     const notFound: string[] = [];
-    page.on('response', response => { if (response.status() === 404 && !response.url().includes('/api/b/')) notFound.push(response.url()); });
+    page.on('response', response => { if (response.status() === 404 && !response.url().includes('/api/bounties/')) notFound.push(response.url()); });
     // PF38: every page these tests open runs under the security policy; whatever it refuses is collected for the last test.
     page.on('console', message => { if (message.type() === 'error' && /Content Security Policy|Refused to (execute|load|apply|frame|connect|run)/i.test(message.text())) violations.push(`${page.url()}: ${message.text().slice(0, 240)}`); });
     return { page, notFound, close: () => context.close() };
@@ -104,7 +104,7 @@ describe('the pages', () => {
 
   it('a poster\'s HTML in the list renders as text, never executed', async () => {
     const { page, close } = await fresh();
-    await page.route('**/api/board', async route => {
+    await page.route('**/api/bounties', async route => {
       const response = await route.fetch();
       const body = await response.json() as { bounties: { title: string }[] };
       body.bounties[0]!.title = '<img src=x onerror=window.__pwned=1>';
@@ -460,7 +460,7 @@ describe('the pages', () => {
   };
 
   it('every answer carries the security headers: pages, the JSON, a 404, a redirect and Next\'s own files', async () => {
-    const paths = ['/', '/board/', '/start/', '/me/', '/b/x/', '/bounties.json', '/api/board', '/no-such-page/', '/auth/github', NEXT_FILE()];
+    const paths = ['/', '/board/', '/start/', '/me/', '/b/x/', '/bounties.json', '/api/bounties', '/no-such-page/', '/auth/github', NEXT_FILE()];
     for (const path of paths) {
       const answer = await fetch(`${board.url}${path}`, { redirect: 'manual' });
       for (const [name, value] of Object.entries(FIXED_HEADERS)) expect(answer.headers.get(name), `${path} ${name}`).toBe(value);
@@ -583,7 +583,7 @@ describe('an empty board and a board that cannot read GitHub', () => {
       await page.goto(`${board.url}/board/`);
       await expect.poll(() => page.locator('main').innerText()).toContain("GitHub can't be reached. Shown as of 12:00 UTC.");
       // The reason is not on the page; the board's answer carries it.
-      const answer = await (await fetch(`${board.url}/api/board`)).json() as { stale: string | null };
+      const answer = await (await fetch(`${board.url}/api/bounties`)).json() as { stale: string | null };
       expect(answer.stale).toContain("GitHub's rate limit for this hour is used up");
     } finally {
       await browser.close();
@@ -628,7 +628,7 @@ describe('PF41: the empty board says what will be here and how one gets here', (
   it('the sample never reaches the feed or MCP', async () => {
     const mcp = await fetch(`${board.url}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'find_bounties', arguments: { limit: 25 } } }) });
     expect(mcp.status).toBe(200);
-    const answers = [...await Promise.all(['/bounties.json', '/api/board'].map(async path => {
+    const answers = [...await Promise.all(['/bounties.json', '/api/bounties'].map(async path => {
       const response = await fetch(`${board.url}${path}`);
       expect(response.status, path).toBe(200);
       return response.text();

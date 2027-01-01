@@ -70,10 +70,10 @@ export async function tellAccepts(env: Env, standin: Standin): Promise<void> {
       if (!untold.has(comment)) continue;
       comment.id ??= nextCommentId++;
       await env.DB.prepare('DELETE FROM meta WHERE key = ?').bind(CALLS_KEY).run();
-      const response = await handle(new Request(`https://board.test/api/bounties/${issue.id}/accepted`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ comment: comment.id }) }),
+      const response = await handle(new Request(`https://board.test/api/bounties/${issue.id}/acceptance`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ comment_id: comment.id }) }),
         { ...noPayment, GITHUB_TOKEN: env.GITHUB_TOKEN ?? 'standin-token' });
       await env.DB.prepare('DELETE FROM meta WHERE key = ?').bind(CALLS_KEY).run();
-      if (response.status === 200) untold.delete(comment);
+      if (response.status === 200 || response.status === 201) untold.delete(comment);
     }
   }
 }
@@ -88,7 +88,7 @@ export async function tellPosted(env: Env, standin: Standin): Promise<void> {
   for (const issue of standin.issues) {
     if (issue.unlabelled === true) continue;
     await clear();
-    await handle(new Request(`https://board.test/api/bounties/${issue.id}/posted`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ repository: issue.repository, issue: issue.number }) }), quiet);
+    await handle(new Request(`https://board.test/api/bounties/${issue.id}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ repository: issue.repository, issue_number: issue.number }) }), quiet);
   }
   await clear();
 }
@@ -135,3 +135,22 @@ export function accepting<T extends StandinIssue>(issue: T): T {
   (issue.comments ??= []).push(byCommand({ login: issue.poster, association: 'OWNER', body: `omakase accept ${issue.id} #${number} ${'a'.repeat(40)}`, created_at: at!, updated_at: at! }));
   return issue;
 }
+
+/** Takes something away: the body of a test's call that is a DELETE. */
+export const REMOVE = Symbol('DELETE');
+
+/**
+ * The request the page sends to one of its addresses (docs/box-v4/API.md): the method, and the body if it has one. A
+ * receipt has no body; `says` is the tests' word for which of its two it is, put ('received') or taken away (null).
+ */
+export function asSent(path: string, body: unknown): { method: string; body?: string } {
+  if (body === REMOVE) return { method: 'DELETE' };
+  if (path.endsWith('/receipt')) return { method: (body as { says?: unknown } | null)?.says === null ? 'DELETE' : 'PUT' };
+  const method = path.endsWith('/payment-settings') ? 'PATCH' : path === '/api/me/card' && (body as { session?: unknown } | null)?.session !== undefined ? 'PUT' : 'POST';
+  return { method, body: JSON.stringify(body) };
+}
+
+/** A step of the poster's on a bounty, as the page sends it: a provider's page to pay on, or Stripe's to confirm on. */
+export const stepOf = (id: string, step: string, body: object = {}): [string, object] => step === 'authenticate'
+  ? [`/api/bounties/${id}/payment/authentication`, body]
+  : [`/api/bounties/${id}/payment`, { method: step === 'pay' ? 'stripe' : 'paypal', ...body }];

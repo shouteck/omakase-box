@@ -51,7 +51,7 @@ const saveQuill = async (jar: Jar) => {
   ] });
   expect(saved.status).toBe(200);
 };
-const payment = async (jar: Jar | null, id: string = STATE_IDS.owed) => (await send(jar, `/api/b/${id}/payment`)).json() as Promise<any>;
+const payment = async (jar: Jar | null, id: string = STATE_IDS.owed) => (await send(jar, `/api/bounties/${id}/payment`)).json() as Promise<any>;
 const seesSecret = async (jar: Jar | null, id?: string) => JSON.stringify(await payment(jar, id)).includes(SECRET_EMAIL);
 
 beforeEach(async () => {
@@ -231,7 +231,7 @@ describe('shape of a method', () => {
     await saveQuill(jar);
     const bad = await write(jar, '/api/me/methods', 'PUT', { methods: [{ kind: 'paypal', value: PUBLIC_LINK, visibility: 'everyone' }, { kind: 'paypal', value: 'javascript:alert(1)', visibility: 'everyone' }] });
     expect(bad.status).toBe(400);
-    expect(await bad.json()).toEqual({ error: KINDS['paypal']!.refusal, index: 1 });
+    expect(await bad.json()).toMatchObject({ type: 'https://omakasebox.dev/problems/invalid-request', detail: KINDS['paypal']!.refusal, index: 1 });
     const me = await (await send(jar, '/api/me')).json() as any;
     expect(me.methods.map((m: any) => m.value)).toEqual([PUBLIC_LINK, SECRET_EMAIL]);
     const many = Array.from({ length: 11 }, () => ({ kind: 'paypal', value: PUBLIC_LINK, visibility: 'everyone' }));
@@ -267,7 +267,7 @@ describe('writes', () => {
     await saveQuill(jar);
     expect((await write(jar, '/api/me/methods', 'PUT', { methods: [] }, headers)).status).toBe(403);
     expect((await send(jar, '/auth/sign-out', { method: 'POST', headers })).status).toBe(403);
-    expect((await write(jar, `/api/b/${STATE_IDS.owed}/receipt`, 'POST', { says: 'received' }, headers)).status).toBe(403);
+    expect((await write(jar, `/api/bounties/${STATE_IDS.owed}/receipt`, 'PUT', undefined, headers)).status).toBe(403);
     expect((await (await send(jar, '/api/me')).json() as any).methods).toHaveLength(2);
   });
 
@@ -325,8 +325,8 @@ describe('the rule, as a table', () => {
 describe('visibility, on the real routes', () => {
   /** Every public address a stranger can reach, as read by this visitor. */
   const everyPublicAnswer = async (jar: Jar | null): Promise<string> => {
-    const paths = ['/bounties.json', '/bounties.json?limit=25', '/bounties.schema.json', '/api/board',
-      ...Object.values(STATE_IDS).flatMap(id => [`/api/b/${id}`, `/bounties/${id}.json`]),
+    const paths = ['/bounties.json', '/bounties.json?limit=25', '/bounties.schema.json', '/api/bounties',
+      ...Object.values(STATE_IDS).flatMap(id => [`/api/bounties/${id}`, `/bounties/${id}.json`]),
     ];
     const texts = await Promise.all(paths.map(async path => (await send(jar, path)).text()));
     const mcp = async (name: string, args: object) => (await send(jar, '/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })).text();
@@ -424,10 +424,10 @@ describe('visibility, on the real routes', () => {
     await saveQuill(await signIn(PAYEE));
     await recordByHand(r.env.DB, STATE_IDS.owed, PAYEE.login, new Date(NOW).toISOString());
     const payee = await signIn(PAYEE);
-    expect((await write(payee, `/api/b/${STATE_IDS.owed}/receipt`, 'POST', { says: 'received' })).status).toBe(200);
+    expect((await write(payee, `/api/bounties/${STATE_IDS.owed}/receipt`, 'PUT', undefined)).status).toBe(200);
     r.standin.repositories.get('example-tidepool/ledger-lite')!.visibility = 'private';
     r.clock.at += 6 * MINUTE;
-    const gone = await send(await signIn(OWNER), `/api/b/${STATE_IDS.owed}/payment`);
+    const gone = await send(await signIn(OWNER), `/api/bounties/${STATE_IDS.owed}/payment`);
     expect(gone.status).toBe(404);
     expect(await gone.text()).not.toContain(SECRET_EMAIL);
     expect((await r.env.DB.prepare('SELECT COUNT(*) AS n FROM receipts').first<{ n: number }>())?.n).toBe(1);
@@ -438,9 +438,8 @@ describe('a disputed payment, end to end', () => {
   it('bad answers are refused by name', async () => {
     await recordByHand(r.env.DB, STATE_IDS.owed, PAYEE.login, new Date(NOW).toISOString());
     const payee = await signIn(PAYEE);
-    expect((await write(payee, `/api/b/${STATE_IDS.owed}/receipt`, 'POST', { says: 'maybe' })).status).toBe(400);
-    expect((await write(payee, `/api/b/bt-000000000000/receipt`, 'POST', { says: 'received' })).status).toBe(404);
-    expect((await write(null, `/api/b/${STATE_IDS.owed}/receipt`, 'POST', { says: 'received' })).status).toBe(401);
+    expect((await write(payee, `/api/bounties/bt-000000000000/receipt`, 'PUT', undefined)).status).toBe(404);
+    expect((await write(null, `/api/bounties/${STATE_IDS.owed}/receipt`, 'PUT', undefined)).status).toBe(401);
   });
 });
 

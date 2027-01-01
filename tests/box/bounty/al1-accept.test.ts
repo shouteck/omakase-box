@@ -36,7 +36,7 @@ function withBoard(routes: Record<string, unknown>, run: () => void): void {
 const told = (): string[] => {
   try {
     return readFileSync(join(board.folder, 'requests.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line) as { method: string; path: string })
-      .filter(request => request.method === 'POST' && request.path.endsWith('/accepted')).map(request => request.path);
+      .filter(request => request.method === 'PUT' && request.path.endsWith('/acceptance')).map(request => request.path);
   } catch { return []; }
 };
 
@@ -48,7 +48,7 @@ const detail = (g: GithubFixture, accepted: { n: number; commit: string } | null
 } });
 const lists = (g: GithubFixture, accepted: { n: number; commit: string } | null = null, over: { refunded?: boolean } = {}) =>
   ({ [`/bounties/${g.id}.json`]: { status: 200, body: detail(g, accepted, over) } });
-const answers = (g: GithubFixture, route: object) => ({ [`/api/bounties/${g.id}/accepted`]: route });
+const answers = (g: GithubFixture, route: object) => ({ [`/api/bounties/${g.id}/acceptance`]: route });
 
 const commentsOf = (g: GithubFixture) => g.state().comments.map(comment => comment.body);
 const comment = (body: string, at: string) => ({ body, user: { login: 'owner' }, created_at: at, updated_at: at });
@@ -99,7 +99,7 @@ describe('AL1 — only the accept command accepts', { timeout: 120000 }, () => {
     });
   });
 
-  it.each([['no answer', { drop: true }], ['202', { status: 202, body: {} }]])('the website fails after the comment (%s): refused, and the second run posts no second comment and records it', async (_name, failure) => {
+  it.each([['no answer', { drop: true }], ['503', { status: 503, body: {} }]])('the website fails after the comment (%s): refused, and the second run posts no second comment and records it', async (_name, failure) => {
     board ??= await startBoard();
     fixture(g => {
       const { repo, id } = g;
@@ -125,7 +125,7 @@ describe('AL1 — only the accept command accepts', { timeout: 120000 }, () => {
       const { repo, id } = g;
       const first = g.pr('solver');
       const second = g.pr('other');
-      withBoard({ ...lists(g), ...answers(g, { status: 202, body: {} }) }, () => refused(() => acceptBounty(repo, id, 1, first), 'accept-not-recorded'));
+      withBoard({ ...lists(g), ...answers(g, { status: 503, body: {} }) }, () => refused(() => acceptBounty(repo, id, 1, first), 'accept-not-recorded'));
       withBoard({ ...lists(g), ...answers(g, { status: 200, body: detail(g, { n: 2, commit: second }) }) }, () => {
         expect(acceptBounty(repo, id, 2, second).posted).toBe(true);
       });

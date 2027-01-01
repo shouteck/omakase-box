@@ -41,7 +41,7 @@ async function signIn(who: { id: number; login: string }): Promise<Jar> {
   expect(done.headers.get('location')).toBe('/me/');
   return jar;
 }
-const payment = async (jar: Jar | null) => (await send(jar, `/api/b/${STATE_IDS.owed}/payment`)).json() as Promise<any>;
+const payment = async (jar: Jar | null) => (await send(jar, `/api/bounties/${STATE_IDS.owed}/payment`)).json() as Promise<any>;
 const signedIn = async (jar: Jar): Promise<boolean> => ((await (await send(jar, '/api/me')).json()) as { signed_in?: boolean }).signed_in !== false;
 
 let owner: { id: number; login: string };
@@ -79,8 +79,8 @@ describe('PF61: roles are decided by GitHub ID', () => {
     await recordByHand(r.env.DB, STATE_IDS.owed, PAYEE_LOGIN, new Date(NOW).toISOString(), 45);
     const impostor = await signIn({ id: payee.id + 1, login: PAYEE_LOGIN });
     expect((await payment(impostor)).role).toBe('other');
-    expect((await write(impostor, `/api/b/${STATE_IDS.owed}/receipt`, 'POST', { says: 'received' })).status).toBe(403);
-    expect((await write(await signIn(payee), `/api/b/${STATE_IDS.owed}/receipt`, 'POST', { says: 'received' })).status).toBe(200);
+    expect((await write(impostor, `/api/bounties/${STATE_IDS.owed}/receipt`, 'PUT', undefined)).status).toBe(403);
+    expect((await write(await signIn(payee), `/api/bounties/${STATE_IDS.owed}/receipt`, 'PUT', undefined)).status).toBe(200);
   });
 
   it('a row with no GitHub ID fails safe: owner-only methods hidden', async () => {

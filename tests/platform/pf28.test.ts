@@ -53,7 +53,7 @@ describe('a minute\'s run at 6 reads', { timeout: 120000 }, () => {
   const row = (n: number) => r.env.DB.prepare('SELECT * FROM bounties WHERE id = ?').bind(idOf(n)).first<Record<string, unknown>>();
   /** Pull requests saved as closed: each bounty's one is its poster's own, so only a merge closes it here. */
   const merged = async () => (await r.env.DB.prepare(`SELECT COUNT(*) AS n FROM pull_requests WHERE state = 'closed'`).first<{ n: number }>())!.n;
-  const listed = async () => (await askJson(r, handle, '/api/board')).body.open_total as number;
+  const listed = async () => (await askJson(r, handle, '/api/bounties')).body.open_total as number;
 
   // @guards BD3
   it('a new bounty is listed by its call, and no run lists one', async () => {
@@ -132,7 +132,7 @@ describe('a minute\'s run at 6 reads', { timeout: 120000 }, () => {
     await held(bounty(1), bounty(2));
     r.standin.issues.splice(0, 1);
     await run();
-    expect((await askJson(r, handle, `/api/b/${idOf(1)}`)).status).toBe(404);
+    expect((await askJson(r, handle, `/api/bounties/${idOf(1)}`)).status).toBe(404);
     expect(await listed()).toBe(1);
   });
 

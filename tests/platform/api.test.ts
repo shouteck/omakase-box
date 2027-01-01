@@ -13,7 +13,7 @@ describe('filters and paging on a seeded 120', () => {
     r.clock.at = NOW; // ages below are computed from the seed
   }, 120000);
   afterAll(() => r.close());
-  const board = async (query: string) => (await askJson(r, handle, `/api/board${query}`)).body;
+  const board = async (query: string) => (await askJson(r, handle, `/api/bounties${query}`)).body;
   // Counts computed from the seed's own rule, not from the code under test.
   const all = Array.from({ length: 120 }, (_, n) => ({ n, amount: n % 3 === 0 ? 0 : (n % 4 + 1) * 25, language: ['TypeScript', 'Python', 'Go', 'Rust'][n % 8 % 4], repo: `example-org/repo-${n % 8}` }));
   const count = (test: (b: (typeof all)[number]) => boolean) => all.filter(test).length;
@@ -67,10 +67,10 @@ describe('filters and paging on a seeded 120', () => {
   it.each([
     ['?solutions=lots', 'solutions'], ['?sort=best', 'sort'], ['?min_reward=abc', 'min_reward'], [`?query=${'x'.repeat(101)}`, 'query']
   ])('refuses %s by name, with a next step', async (query, field) => {
-    const { status, body } = await askJson(r, handle, `/api/board${query}`);
+    const { status, body } = await askJson(r, handle, `/api/bounties${query}`);
     expect(status).toBe(400);
-    expect(body.error).toContain(field);
-    expect(body.error).toContain('Next:');
+    expect(body.detail).toContain(field);
+    expect(body.detail).toContain('Next:');
   });
 
   it('reports every language and repository for the filters, not only this page', async () => {
@@ -80,15 +80,15 @@ describe('filters and paging on a seeded 120', () => {
   });
 
   it('every non-GET is refused: the board is read-only', async () => {
-    expect((await handle(new Request('http://board.test/api/board', { method: 'POST' }), r.env)).status).toBe(405);
+    expect((await handle(new Request('http://board.test/api/bounties', { method: 'POST' }), r.env)).status).toBe(405);
   });
 
   it('a mistyped address gets the page wording with a next step', async () => {
-    for (const path of ['/api/b/nope', '/api/b/bt-ffffffffffff']) {
+    for (const path of ['/api/bounties/nope', '/api/bounties/bt-ffffffffffff']) {
       const { status, body } = await askJson(r, handle, path);
       expect(status).toBe(404);
-      expect(body.error).toContain('private repository (those are never listed)');
-      expect(body.error).toContain('Next:');
+      expect(body.detail).toContain('private repository (those are never listed)');
+      expect(body.detail).toContain('Next:');
     }
   });
 });

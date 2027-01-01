@@ -112,10 +112,10 @@ export async function makeHarness(directory: string) {
   const lastPage = (): string | null => { const line = announced.findLast(entry => entry.startsWith('Bounty page: ')); return line === undefined ? null : (/\/b\/(bt-[a-f\d]{12})\//.exec(line)?.[1] ?? null); };
   /** The owner's PayPal payment, as the bounty page makes it: the order is approved on PayPal's page, then the board reads it and records the capture. */
   const ownerPaysWithPayPal = async (id: string) => {
-    const started = await boardCall('owner', 'POST', `/api/b/${id}/pay-paypal`, { reward: 1 }); // As the page: it names a solver only when the poster has to choose.
-    if (started.status !== 200) throw new Error(`pay-paypal: ${started.status} ${JSON.stringify(started.json)}`);
+    const started = await boardCall('owner', 'POST', `/api/bounties/${id}/payment`, { method: 'paypal', reward: 1 }); // As the page: it names a solver only when the poster has to choose.
+    if (started.status !== 200) throw new Error(`paypal: ${started.status} ${JSON.stringify(started.json)}`);
     paypal.approve(new URL(started.json.url).searchParams.get('token')!);
-    const seen = await boardCall('owner', 'GET', `/api/b/${id}/payment`);
+    const seen = await boardCall('owner', 'GET', `/api/bounties/${id}/payment`);
     if (seen.status !== 200) throw new Error(`payment read: ${seen.status}`);
   };
 
@@ -139,14 +139,14 @@ export async function makeHarness(directory: string) {
     const started = await boardCall('owner', 'POST', '/api/me/card');
     if (started.status !== 200) throw new Error(`card: ${started.status} ${JSON.stringify(started.json)}`);
     const session = new URL(started.json.url).pathname.split('/').pop();
-    const saved = await boardCall('owner', 'POST', '/api/me/card/saved', { session, maximum: AMOUNT_MAX });
+    const saved = await boardCall('owner', 'PUT', '/api/me/card', { session, maximum: AMOUNT_MAX });
     if (saved.status !== 200) throw new Error(`card saved: ${saved.status} ${JSON.stringify(saved.json)}`);
     // Step 2, solver: connect the Stripe test account through the board, then Stripe's page marks it ready.
-    const connect = await boardCall('solver', 'POST', '/api/me/stripe/connect', { country: 'US' });
+    const connect = await boardCall('solver', 'POST', '/api/me/stripe', { country: 'US' });
     if (connect.status !== 200) throw new Error(`stripe connect: ${connect.status} ${JSON.stringify(connect.json)}`);
     const account = (await cell<{ account_id: string }>('SELECT account_id FROM stripe_accounts WHERE github_id = ?', SOLVER.id))!.account_id;
     stripe.accounts.get(account)!.charges_enabled = true;
-    const read = await boardCall('solver', 'POST', '/api/me/stripe/read', {});
+    const read = await boardCall('solver', 'POST', '/api/me/stripe/refresh', {});
     if (read.status !== 200 || read.json.pay.solver.ready !== true) throw new Error(`stripe read: ${JSON.stringify(read.json)}`);
     // Step 3, solver: connect the PayPal sandbox seller account through PayPal's login page (run 2 needs it).
     const start = await boardRaw('solver', '/auth/paypal');
@@ -155,7 +155,7 @@ export async function makeHarness(directory: string) {
     paypal.logins.set('solver-login', { payer_id: 'SOLVERPAYPAL1' });
     const back = await boardRaw('solver', `/auth/paypal/callback?state=${encodeURIComponent(state)}&code=solver-login`, [stateCookie]);
     if (back.status !== 302) throw new Error(`paypal connect: ${back.status}`);
-    const pay = await boardCall('owner', 'POST', '/api/me/pay', { maximum: AMOUNT_MAX, automatic: true });
+    const pay = await boardCall('owner', 'PATCH', '/api/me/payment-settings', { maximum: AMOUNT_MAX, automatic: true });
     if (pay.status !== 200) throw new Error(`pay: ${pay.status} ${JSON.stringify(pay.json)}`);
   };
   // The website takes five `posted` calls a minute. A real board's runs are minutes apart; here they are not.

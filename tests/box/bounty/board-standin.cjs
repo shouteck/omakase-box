@@ -18,12 +18,12 @@ const server = createServer((request, response) => {
     const asked = /bt-[a-f\d]{12}/.exec(request.url)?.[0];
     let route = routes[request.url] ?? (asked === undefined ? undefined : routes[request.url.replace(asked, '*')]) ?? (request.url.startsWith('/api/posting-allowed?') ? routes['/api/posting-allowed'] ?? { status: 200, body: { allowed: true } }
       // A new issue the website is told of is listed, unless a test says otherwise.
-      : request.url.endsWith('/posted') ? { status: 200, body: { bounty: { id: '$ID', repository: { name: '$REPOSITORY' }, links: { issue: 'https://github.com/$REPOSITORY/issues/$ISSUE' } } } }
+      : request.method === 'PUT' && /^\/api\/bounties\/bt-[a-f\d]{12}$/.test(request.url) ? { status: 200, body: { bounty: { id: '$ID', repository: { name: '$REPOSITORY' }, links: { issue: 'https://github.com/$REPOSITORY/issues/$ISSUE' } } } }
       : { status: 404, body: { error: 'no' } });
     if (asked !== undefined && !route.silent && route.body !== undefined && typeof route.body !== 'string') {
       let sent = {};
       try { sent = JSON.parse(body); } catch { sent = {}; }
-      route = { ...route, body: JSON.parse(JSON.stringify(route.body).replaceAll('$ID', asked).replaceAll('$REPOSITORY', String(sent.repository)).replaceAll('$ISSUE', String(sent.issue))) };
+      route = { ...route, body: JSON.parse(JSON.stringify(route.body).replaceAll('$ID', asked).replaceAll('$REPOSITORY', String(sent.repository)).replaceAll('$ISSUE', String(sent.issue_number))) };
     }
     // A silent route takes the request and never answers it.
     if (route.silent) return;

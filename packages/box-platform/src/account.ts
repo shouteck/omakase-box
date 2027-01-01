@@ -12,6 +12,7 @@ import { STRIPE_COUNTRIES } from './stripe-countries.js';
 import { type BountyPayment, emptyPayment, endedOf, factsOf, landedOf, loadPayments, paymentOf } from './payments.js';
 import { endedWords } from './charge-words.js';
 import { freePage } from './free-page.js';
+import { problem } from './problems.js';
 import { dueNeeds } from './needs.js';
 import { FROM_LISTED, readBounty, stateOf } from './query.js';
 import { LOGIN } from './refresh.js';
@@ -29,7 +30,7 @@ const DAY_SECONDS = 86400;
 const BODY_BYTES_MAX = 16_384;
 const LIST_MAX = 50;
 
-const json = (status: number, body: unknown, headers: Record<string, string> = {}): Response => new Response(JSON.stringify(body), {
+const json = (status: 200, body: unknown, headers: Record<string, string> = {}): Response => new Response(JSON.stringify(body), {
   status,
   headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...headers }
 });
@@ -74,16 +75,16 @@ async function viewerOf(request: Request, env: Env, now: number): Promise<Viewer
 
 /** Every write: from this site's own page, as JSON, small. A missing Origin is refused too. */
 function writeRefusal(request: Request, url: URL, needsBody: boolean): Response | null {
-  if (request.headers.get('origin') !== url.origin) return json(403, { error: 'This request did not come from Omakase Box\'s own page. Next: use the page.' });
-  if (needsBody && !/^application\/json\b/i.test(request.headers.get('content-type') ?? '')) return json(415, { error: 'Send JSON. Next: use the page.' });
+  if (request.headers.get('origin') !== url.origin) return problem('foreign-page', 'This request did not come from Omakase Box\'s own page. Next: use the page.');
+  if (needsBody && !/^application\/json\b/i.test(request.headers.get('content-type') ?? '')) return problem('unsupported-media-type', 'Send JSON. Next: use the page.');
   return null;
 }
-const SIGN_IN_FIRST = { error: 'You are not signed in. Next: sign in at /sign-in/.' };
+const signInFirst = (): Response => problem('not-signed-in', 'You are not signed in. Next: sign in at /sign-in/.');
 
 async function readBody(request: Request): Promise<{ value: unknown } | { refused: Response }> {
   const text = await request.text();
-  if (new TextEncoder().encode(text).length > BODY_BYTES_MAX) return { refused: json(413, { error: `At most ${BODY_BYTES_MAX} bytes. Next: send less.` }) };
-  try { return { value: JSON.parse(text) }; } catch { return { refused: json(400, { error: 'That is not JSON. Next: use the page.' }) }; }
+  if (new TextEncoder().encode(text).length > BODY_BYTES_MAX) return { refused: problem('too-large', `At most ${BODY_BYTES_MAX} bytes. Next: send less.`) };
+  try { return { value: JSON.parse(text) }; } catch { return { refused: problem('invalid-request', 'That is not JSON. Next: use the page.') }; }
 }
 
 async function startSignIn(env: Env, url: URL): Promise<Response> {
@@ -157,7 +158,7 @@ async function signOut(request: Request, env: Env, now: number): Promise<Respons
   const token = cookieOf(request, SESSION_COOKIE);
   if (all) {
     const viewer = await viewerOf(request, env, now);
-    if (viewer === null) return json(401, SIGN_IN_FIRST);
+    if (viewer === null) return signInFirst();
     await env.DB.prepare('DELETE FROM sessions WHERE github_id = ?').bind(viewer.github_id).run();
   } else if (token !== null) await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(await hashOf(token)).run();
   return json(200, { signed_in: false, ...(all ? { everywhere: true } : {}) }, { 'set-cookie': cookie(SESSION_COOKIE, '', 0) });
@@ -172,12 +173,12 @@ async function saveMethods(request: Request, env: Env, viewer: Viewer): Promise<
   const body = await readBody(request);
   if ('refused' in body) return body.refused;
   const list = (body.value as { methods?: unknown } | null)?.methods;
-  if (!Array.isArray(list)) return json(400, { error: 'Send the list of methods. Next: use the page.' });
-  if (list.length > MAX_METHODS) return json(400, { error: `At most ${MAX_METHODS} methods. Next: remove one.` });
+  if (!Array.isArray(list)) return problem('invalid-request', 'Send the list of methods. Next: use the page.');
+  if (list.length > MAX_METHODS) return problem('invalid-request', `At most ${MAX_METHODS} methods. Next: remove one.`);
   const methods: Method[] = [];
   for (const [index, input] of list.entries()) {
     const checked = checkMethod(input);
-    if ('error' in checked) return json(400, { error: checked.error, index });
+    if ('error' in checked) return problem('invalid-request', checked.error, { index });
     methods.push(checked);
   }
   await env.DB.prepare('DELETE FROM methods WHERE github_id = ?').bind(viewer.github_id).run();
@@ -412,7 +413,7 @@ async function paymentInput(env: Env, id: string, now: number, viewer: Viewer | 
 }
 
 const ask = (author: string, number: number) => `Next: ask on pull request #${number} how ${author} wants to be paid.`;
-const NOT_ON_BOARD = { error: 'This bounty is not on Omakase Box. Next: search Omakase Box.' };
+const notHere = (): Response => problem('not-found', 'This bounty is not on Omakase Box. Next: search Omakase Box.');
 
 /** The GitHub id, not the login: a login can change hands, and this spends money. */
 const isPoster = async (env: Env, id: string, viewer: Viewer): Promise<boolean> =>
@@ -439,7 +440,7 @@ async function paymentView(env: Env, id: string, viewer: Viewer | null, now: num
     try { if (paypalOn(env) && await isPoster(env, id, viewer)) await finishOrder(env, id, now); } catch (error) { if (!(error instanceof PayPalUnavailable)) throw error; }
   }
   const input = await paymentInput(env, id, now, viewer);
-  if (input === null) return json(404, NOT_ON_BOARD);
+  if (input === null) return notHere();
   const facts = factsOf(input);
   const login = viewer?.login ?? null;
   const role = roleOf(facts, viewer);
@@ -480,33 +481,27 @@ async function paymentView(env: Env, id: string, viewer: Viewer | null, now: num
   });
 }
 
-const ANSWERS: readonly unknown[] = ['received', null];
-
 /**
  * The solver's word, S5 rule 2: with no record, "received" records the bounty paid by hand for its reward, by the solver, and nothing
  * is charged on it after that (isRecorded stops the run). Refused while a charge is running; an open, unused Stripe page is closed
  * first, as the owner's record does. The solver can take it back while the record is theirs. A record the owner made is answered as before.
  */
-async function answerReceipt(request: Request, env: Env, id: string, viewer: Viewer, now: number): Promise<Response> {
-  const body = await readBody(request);
-  if ('refused' in body) return body.refused;
-  const says = (body.value as { says?: unknown } | null)?.says;
-  if (!ANSWERS.includes(says)) return json(400, { error: 'Say received or null to withdraw. Next: use the page.' });
+async function answerReceipt(env: Env, id: string, viewer: Viewer, says: 'received' | null, now: number): Promise<Response> {
   const input = await paymentInput(env, id, now, viewer);
-  if (input === null) return json(404, NOT_ON_BOARD);
+  if (input === null) return notHere();
   const facts = factsOf(input);
-  if (roleOf(facts, viewer) !== 'payee') return json(403, { error: (payeePull(facts)?.author_id ?? null) === null && payeePull(facts) !== null ? "Recording is refused: this bounty's account could not be confirmed by GitHub id; nothing changed. Next: Omakase Box fills the id at its next read of the issue on GitHub." : 'Only the solver owed on this bounty can answer. Nothing changed.' });
+  if (roleOf(facts, viewer) !== 'payee') return problem('not-allowed', (payeePull(facts)?.author_id ?? null) === null && payeePull(facts) !== null ? "Recording is refused: this bounty's account could not be confirmed by GitHub id; nothing changed. Next: Omakase Box fills the id at its next read of the issue on GitHub." : 'Only the solver owed on this bounty can answer. Nothing changed.');
   const ended = endedWords(input.charge?.state);
-  if (ended !== null) return json(409, { error: `${ended} Nothing changed.` });
+  if (ended !== null) return problem('conflict', `${ended} Nothing changed.`);
   const at = new Date(now).toISOString();
   if (facts.record === null) {
-    if (says !== 'received') return json(409, { error: 'No payment is recorded on this bounty. Nothing to answer. Next: nothing to do until the owner records one.' });
+    if (says !== 'received') return problem('conflict', 'No payment is recorded on this bounty. Nothing to answer. Next: nothing to do until the owner records one.');
     // A page that can still be paid is closed first, at either provider. One that is held answers below.
     try {
       if (await freePage(env, id, now) === 'paid') return paymentView(env, id, viewer, now);
     } catch (error) {
       if (!(error instanceof StripeUnavailable || error instanceof PayPalUnavailable)) throw error;
-      return json(409, { error: 'Couldn\'t check the open payment. Nothing changed. Try again.' });
+      return problem('conflict', 'Couldn\'t check the open payment. Nothing changed. Try again.');
     }
     // One statement, so the run's claim (which refuses when a record exists) and this record exclude each other: a charge that is
     // running, paid, or waiting on its page stops the record in the same write, and the record stops a claim that comes later.
@@ -519,9 +514,9 @@ async function answerReceipt(request: Request, env: Env, id: string, viewer: Vie
     if (written === null) {
       const state = await env.DB.prepare('SELECT state FROM charges WHERE bounty_id = ?').bind(id).first<{ state: string }>();
       const ended = endedWords(state?.state);
-      if (ended !== null) return json(409, { error: `${ended} Nothing changed.` });
+      if (ended !== null) return problem('conflict', `${ended} Nothing changed.`);
       if (state?.state === 'paid') return paymentView(env, id, viewer, now);
-      return json(409, { error: 'A payment is on its way. Nothing changed.' });
+      return problem('conflict', 'A payment is on its way. Nothing changed.');
     }
     await env.DB.prepare('DELETE FROM receipts WHERE bounty_id = ?').bind(id).run();
     await env.DB.prepare('INSERT INTO receipts (bounty_id, payee, says, record_at, at) VALUES (?, ?, ?, ?, ?)').bind(id, viewer.login, 'received', at, at).run();
@@ -534,14 +529,16 @@ async function answerReceipt(request: Request, env: Env, id: string, viewer: Vie
     await env.DB.prepare('DELETE FROM receipts WHERE bounty_id = ?').bind(id).run();
     return paymentView(env, id, viewer, now);
   }
+  // Saying it again changes nothing (PUT).
+  if (says !== null && facts.receipt?.says === says) return paymentView(env, id, viewer, now);
   await env.DB.prepare('DELETE FROM receipts WHERE bounty_id = ?').bind(id).run();
-  if (says !== null) await env.DB.prepare('INSERT INTO receipts (bounty_id, payee, says, record_at, at) VALUES (?, ?, ?, ?, ?)').bind(id, viewer.login, says as string, facts.record.at, at).run();
+  if (says !== null) await env.DB.prepare('INSERT INTO receipts (bounty_id, payee, says, record_at, at) VALUES (?, ?, ?, ?, ?)').bind(id, viewer.login, says, facts.record.at, at).run();
   return paymentView(env, id, viewer, now);
 }
 
 // ---- automatic payment: the solver's account, the owner's saved method and one maximum (PF11, PF59) ----
 
-const NOT_SET_UP = { error: 'Automatic payment is not available yet. Nothing changed. Next: use the other ways to pay on this page.' };
+const notSetUp = (): Response => problem('not-set-up', 'Automatic payment is not available yet. Nothing changed. Next: use the other ways to pay on this page.');
 const COUNTRY = /^[A-Z]{2}$/;
 
 /** What this person has set up, for their own page only. Never an id of Stripe's. */
@@ -563,7 +560,7 @@ async function connectStripe(request: Request, env: Env, url: URL, viewer: Viewe
   let held = await env.DB.prepare('SELECT account_id FROM stripe_accounts WHERE github_id = ?').bind(viewer.github_id).first<{ account_id: string }>();
   if (held === null) {
     const country = (body.value as { country?: unknown } | null)?.country;
-    if (typeof country !== 'string' || !COUNTRY.test(country)) return json(400, { error: 'Say which country your bank account is in. Next: choose it on the page.' });
+    if (typeof country !== 'string' || !COUNTRY.test(country)) return problem('invalid-request', 'Say which country your bank account is in. Next: choose it on the page.');
     // Accounts v2 (PF18): a new platform's v1 call is refused. Every other call stays v1, which Stripe keeps working on these accounts.
     const made = await stripe(env, 'POST', '/v2/core/accounts', undefined, {
       idempotency: `bt108/connect/${viewer.github_id}/${country}`,
@@ -577,12 +574,12 @@ async function connectStripe(request: Request, env: Env, url: URL, viewer: Viewe
         }
       }
     });
-    if (made.status !== 200 || typeof made.json['id'] !== 'string') return json(409, { error: `${errorWords(made)} Nothing changed. Next: list another way to be paid below.` });
+    if (made.status !== 200 || typeof made.json['id'] !== 'string') return problem('payment-refused', `${errorWords(made)} Nothing changed. Next: list another way to be paid below.`);
     held = { account_id: made.json['id'] };
     await env.DB.prepare('INSERT INTO stripe_accounts (github_id, account_id) VALUES (?, ?)').bind(viewer.github_id, held.account_id).run();
   }
   const link = await stripe(env, 'POST', '/v1/account_links', { account: held.account_id, type: 'account_onboarding', refresh_url: `${url.origin}/me/`, return_url: `${url.origin}${url.pathname.startsWith('/setup/') ? '/setup/stripe-return/' : '/me/'}` });
-  if (link.status !== 200 || typeof link.json['url'] !== 'string') return json(409, { error: `${errorWords(link)} Next: try again.` });
+  if (link.status !== 200 || typeof link.json['url'] !== 'string') return problem('payment-refused', `${errorWords(link)} Next: try again.`);
   return json(200, { url: link.json['url'] });
 }
 
@@ -609,13 +606,13 @@ async function startCard(env: Env, url: URL, viewer: Viewer, bounty: string | nu
   let held = await env.DB.prepare('SELECT customer_id FROM pay_settings WHERE github_id = ?').bind(viewer.github_id).first<{ customer_id: string }>();
   if (held === null) {
     const made = await stripe(env, 'POST', '/v1/customers', { 'metadata[github_id]': String(viewer.github_id) }, { idempotency: `pf11/customer/${viewer.github_id}` });
-    if (made.status !== 200 || typeof made.json['id'] !== 'string') return json(409, { error: `${errorWords(made)} Nothing changed. Next: try again.` });
+    if (made.status !== 200 || typeof made.json['id'] !== 'string') return problem('payment-refused', `${errorWords(made)} Nothing changed. Next: try again.`);
     held = { customer_id: made.json['id'] };
     await env.DB.prepare('INSERT INTO pay_settings (github_id, customer_id) VALUES (?, ?)').bind(viewer.github_id, held.customer_id).run();
   }
   const [back, hash] = bounty === null ? ['/me/', ''] : [`/b/${bounty}/`, '#pay'];
   const session = await stripe(env, 'POST', '/v1/checkout/sessions', { mode: 'setup', customer: held.customer_id, 'allowed_payment_method_types[0]': 'card', success_url: `${url.origin}${back}?card={CHECKOUT_SESSION_ID}${hash}`, cancel_url: `${url.origin}${back}${hash}` });
-  if (session.status !== 200 || typeof session.json['url'] !== 'string') return json(409, { error: `${errorWords(session)} Nothing changed. Next: try again.` });
+  if (session.status !== 200 || typeof session.json['url'] !== 'string') return problem('payment-refused', `${errorWords(session)} Nothing changed. Next: try again.`);
   return json(200, { url: session.json['url'] });
 }
 
@@ -624,7 +621,7 @@ async function startCard(env: Env, url: URL, viewer: Viewer, bounty: string | nu
  * bounty, never an address: no body, or `{ bounty: "bt-<12 hex>" }`, and nothing else.
  */
 async function cardReturn(request: Request): Promise<{ bounty: string | null } | { refused: Response }> {
-  const refused = { refused: json(400, { error: 'That is not a bounty here. Nothing changed. Next: use the page.' }) };
+  const refused = { refused: problem('invalid-request', 'That is not a bounty here. Nothing changed. Next: use the page.') };
   const text = await request.text();
   if (text === '') return { bounty: null };
   if (new TextEncoder().encode(text).length > BODY_BYTES_MAX) return refused;
@@ -647,13 +644,13 @@ async function finishCard(request: Request, env: Env, viewer: Viewer, now: numbe
   const body = await readBody(request);
   if ('refused' in body) return body.refused;
   const { session, maximum } = (body.value ?? {}) as { session?: unknown; maximum?: unknown };
-  if (typeof session !== 'string' || !/^cs_[A-Za-z\d_]{1,200}$/.test(session)) return json(400, { error: 'That is not a Stripe session. Nothing changed. Next: save the card again.' });
+  if (typeof session !== 'string' || !/^cs_[A-Za-z\d_]{1,200}$/.test(session)) return problem('invalid-request', 'That is not a Stripe session. Nothing changed. Next: save the card again.');
   const held = await env.DB.prepare('SELECT customer_id, payment_method FROM pay_settings WHERE github_id = ?').bind(viewer.github_id).first<{ customer_id: string; payment_method: string | null }>();
-  if (maximum !== undefined && !isMaximum(maximum)) return json(400, { error: `${MAXIMUM_WORDS} Nothing was saved.` });
+  if (maximum !== undefined && !isMaximum(maximum)) return problem('invalid-request', `${MAXIMUM_WORDS} Nothing was saved.`);
   const read = await stripe(env, 'GET', `/v1/checkout/sessions/${session}?expand[]=setup_intent.payment_method`);
   const intent = read.json['setup_intent'] as { payment_method?: { id?: unknown; card?: { brand?: unknown; last4?: unknown } } } | null | undefined;
   const method = intent?.payment_method;
-  if (held === null || read.status !== 200 || read.json['customer'] !== held.customer_id || read.json['status'] !== 'complete' || typeof method?.id !== 'string') return json(409, { error: 'Stripe does not show a card saved by you in that session. Nothing changed. Next: save the card again.' });
+  if (held === null || read.status !== 200 || read.json['customer'] !== held.customer_id || read.json['status'] !== 'complete' || typeof method?.id !== 'string') return problem('conflict', 'Stripe does not show a card saved by you in that session. Nothing changed. Next: save the card again.');
   const { brand, last4 } = method.card ?? {};
   const label = typeof brand === 'string' && typeof last4 === 'string' && /^[a-z_ ]{1,20}$/.test(brand) && /^\d{4}$/.test(last4) ? `${brand} ending ${last4}` : null;
   // A newly saved card becomes the method in use. Saving one never turns automatic payment on (owner, 26 December 2026): on and
@@ -669,63 +666,75 @@ async function finishCard(request: Request, env: Env, viewer: Viewer, now: numbe
   return json(200, { pay: await payOf(env, viewer) });
 }
 
+/** Detaches the card at Stripe and turns automatic payment off. */
+async function removeCard(env: Env, viewer: Viewer): Promise<Response> {
+  const owner = await env.DB.prepare('SELECT payment_method FROM pay_settings WHERE github_id = ?').bind(viewer.github_id).first<{ payment_method: string | null }>();
+  if (owner?.payment_method != null) await stripe(env, 'POST', `/v1/payment_methods/${owner.payment_method}/detach`, {});
+  await env.DB.batch([
+    env.DB.prepare('UPDATE pay_settings SET payment_method = NULL, card_label = NULL WHERE github_id = ?').bind(viewer.github_id),
+    turnOff(env, viewer.github_id)
+  ]);
+  return json(200, { pay: await payOf(env, viewer) });
+}
+
+const SETTINGS = ['maximum', 'automatic'];
+
 /**
- * The maximum, on and off. Any signed-in owner may save a maximum, with no method saved, and it never turns anything on.
- * Turning automatic payment on needs a saved method and a maximum the owner has chosen (or sends now). Only this signed-in page
- * can turn it on (D-2026-11-01-pay-switch-on-board); removing the last saved method turns it off.
+ * The maximum, on and off: PATCH with either or both. Any signed-in owner may save a maximum, with no method saved, and it
+ * never turns anything on. Turning automatic payment on needs a saved method and a maximum the owner has chosen (or sends
+ * now). Only this signed-in page can turn it on (D-2026-11-01-pay-switch-on-board); removing the last saved method turns it off.
  */
 async function savePay(request: Request, env: Env, viewer: Viewer, now: number): Promise<Response> {
   const body = await readBody(request);
   if ('refused' in body) return body.refused;
-  const { maximum, automatic, remove_card: removeCard } = (body.value ?? {}) as { maximum?: unknown; automatic?: unknown; remove_card?: unknown };
-  const owner = await env.DB.prepare('SELECT payment_method FROM pay_settings WHERE github_id = ?').bind(viewer.github_id).first<{ payment_method: string | null }>();
-  if (removeCard === true) {
-    if (owner?.payment_method != null) await stripe(env, 'POST', `/v1/payment_methods/${owner.payment_method}/detach`, {});
-    await env.DB.batch([
-      env.DB.prepare('UPDATE pay_settings SET payment_method = NULL, card_label = NULL WHERE github_id = ?').bind(viewer.github_id),
-      turnOff(env, viewer.github_id)
-    ]);
-    return json(200, { pay: await payOf(env, viewer) });
-  }
+  const sent = typeof body.value === 'object' && body.value !== null && !Array.isArray(body.value) ? body.value as Record<string, unknown> : {};
+  const { maximum, automatic } = sent;
+  const names = Object.keys(sent);
+  if (names.length === 0 || names.some(name => !SETTINGS.includes(name)) || (automatic !== undefined && typeof automatic !== 'boolean')) return problem('invalid-request', 'Send maximum, automatic (true or false) or both. Nothing changed. Next: use the page.');
+  const wrongMaximum = () => problem('invalid-request', `${MAXIMUM_WORDS} Nothing changed. Next: reload this page if it does not ask for a maximum.`);
+  const saved = async () => json(200, { pay: await payOf(env, viewer) });
   if (automatic === false) {
-    await turnOff(env, viewer.github_id).run();
-    return json(200, { pay: await payOf(env, viewer) });
+    if (maximum !== undefined && !isMaximum(maximum)) return wrongMaximum();
+    await env.DB.batch([...(maximum === undefined ? [] : setMaximum(env, viewer.github_id, maximum, now, false)), turnOff(env, viewer.github_id)]);
+    return saved();
   }
   if (automatic === true) {
-    if (owner?.payment_method == null) return json(409, { error: 'Save a card first. Nothing changed. Next: save a card on this page.' });
+    const owner = await env.DB.prepare('SELECT payment_method FROM pay_settings WHERE github_id = ?').bind(viewer.github_id).first<{ payment_method: string | null }>();
+    if (owner?.payment_method == null) return problem('no-saved-card', 'Save a card first. Nothing changed. Next: save a card on this page.');
     if (maximum === undefined) {
-      if (!(await setupOf(env, viewer.github_id)).chosen) return json(400, { error: `${MAXIMUM_WORDS} Nothing changed. Next: send a maximum with automatic payment.` });
+      if (!(await setupOf(env, viewer.github_id)).chosen) return problem('invalid-request', `${MAXIMUM_WORDS} Nothing changed. Next: send a maximum with automatic payment.`);
       await env.DB.batch(turnOn(env, viewer.github_id, now));
-      return json(200, { pay: await payOf(env, viewer) });
+      return saved();
     }
-    if (!isMaximum(maximum)) return json(400, { error: `${MAXIMUM_WORDS} Nothing changed. Next: reload this page if it does not ask for a maximum.` });
-    await env.DB.batch(setMaximum(env, viewer.github_id, maximum, now, true));
-    return json(200, { pay: await payOf(env, viewer) });
   }
-  if (!isMaximum(maximum)) return json(400, { error: `${MAXIMUM_WORDS} Nothing changed. Next: reload this page if it does not ask for a maximum.` });
-  await env.DB.batch(setMaximum(env, viewer.github_id, maximum, now, false));
-  return json(200, { pay: await payOf(env, viewer) });
+  if (!isMaximum(maximum)) return wrongMaximum();
+  await env.DB.batch(setMaximum(env, viewer.github_id, maximum, now, automatic === true));
+  return saved();
 }
 
 async function payRoute(request: Request, env: Env, url: URL, viewer: Viewer, now: number): Promise<Response> {
-  if (!stripeOn(env) && !(url.pathname === '/api/me/pay' && paypalOn(env))) return json(409, NOT_SET_UP);
+  const route = `${request.method} ${url.pathname}`;
+  // The settings and removing the card work where only PayPal is set up; the rest is Stripe's.
+  const either = route === 'PATCH /api/me/payment-settings' || route === 'DELETE /api/me/card';
+  if (!stripeOn(env) && !(either && paypalOn(env))) return notSetUp();
   try {
-    switch (url.pathname) {
-      case '/api/me/stripe/connect': return await connectStripe(request, env, url, viewer);
-      case '/api/me/stripe/read': {
+    switch (route) {
+      case 'POST /api/me/stripe': return await connectStripe(request, env, url, viewer);
+      case 'POST /api/me/stripe/refresh': {
         const needs = await readReady(env, viewer);
         const pay = await payOf(env, viewer);
         return json(200, { pay: needs === null || !('solver' in pay) ? pay : { ...pay, solver: { ...pay.solver, needs } } });
       }
-      case '/api/me/card': {
+      case 'POST /api/me/card': {
         const from = await cardReturn(request);
         return 'refused' in from ? from.refused : await startCard(env, url, viewer, from.bounty);
       }
-      case '/api/me/card/saved': return await finishCard(request, env, viewer, now);
+      case 'PUT /api/me/card': return await finishCard(request, env, viewer, now);
+      case 'DELETE /api/me/card': return await removeCard(env, viewer);
       default: return await savePay(request, env, viewer, now);
     }
   } catch (error) {
-    if (error instanceof StripeUnavailable) return json(503, { error: `${redact(error.message)}. Nothing was charged. Next: try again.` });
+    if (error instanceof StripeUnavailable) return problem('provider-unavailable', `${redact(error.message)}. Nothing was charged. Next: try again.`);
     throw error;
   }
 }
@@ -752,7 +761,10 @@ const paypalOf = async (env: Env, viewer: Viewer) => paypalOn(env)
   : { set_up: false, connected: false };
 
 const SETUP_KINDS = ['stripe-card', 'stripe-payouts', 'paypal-payouts'];
-const PAY_ROUTES = ['/api/me/stripe/connect', '/api/me/stripe/read', '/api/me/card', '/api/me/card/saved', '/api/me/pay'];
+const PAY_ROUTES = ['POST /api/me/stripe', 'POST /api/me/stripe/refresh', 'POST /api/me/card', 'PUT /api/me/card', 'DELETE /api/me/card', 'PATCH /api/me/payment-settings'];
+
+/** What the poster's `method` opens or does; the provider each needs. */
+const PAY_METHODS = ['stripe', 'paypal', 'saved_card'];
 
 /** The routes that know who is asking, or null for every other address. */
 export async function accountResponse(request: Request, env: Env, url: URL, now: number): Promise<Response | null> {
@@ -773,15 +785,16 @@ export async function accountResponse(request: Request, env: Env, url: URL, now:
     if (viewer === null) return carry(redirect('/auth/github', [cookie(SETUP_COOKIE, `${path}${bounty === null ? '' : `?bounty=${bounty}`}`, 600)]));
     if (setup[1] === 'paypal-payouts') return carry(paypalOn(env) ? startPayPal(env, url) : redirect('/me/?paypal=not-set-up#paypal'));
     try {
-      if (!stripeOn(env)) return json(409, NOT_SET_UP);
+      if (!stripeOn(env)) return notSetUp();
       if (setup[1] === 'stripe-card') {
         const started = await startCard(env, url, viewer);
+        const answered = started.clone();
         const body = await started.json() as { url?: string };
-        return carry(typeof body.url === 'string' ? redirect(body.url) : json(started.status, body));
+        return carry(typeof body.url === 'string' ? redirect(body.url) : answered);
       }
       return carry(new Response(`<!doctype html><html><head><title>Connect Stripe payouts</title></head><body><h1>Connect Stripe payouts</h1><form method="post" action="/setup/stripe-payouts/"><label>Bank account country <select name="country">${STRIPE_COUNTRIES.map(code => `<option value="${code}">${code}</option>`).join('')}</select></label><button>Continue to Stripe</button></form></body></html>`, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } }));
     } catch (error) {
-      if (error instanceof StripeUnavailable || error instanceof PayPalUnavailable) return json(503, { error: 'The payment provider could not be reached. Next: try again.' });
+      if (error instanceof StripeUnavailable || error instanceof PayPalUnavailable) return problem('provider-unavailable', 'The payment provider could not be reached. Next: try again.');
       throw error;
     }
   }
@@ -790,13 +803,14 @@ export async function accountResponse(request: Request, env: Env, url: URL, now:
     if (refusal !== null) return refusal;
     const viewer = await viewerOf(request, env, now);
     if (viewer === null) return redirect('/auth/github');
-    if (!/^application\/x-www-form-urlencoded\b/i.test(request.headers.get('content-type') ?? '')) return json(415, { error: 'Use the country form on this page.' });
+    if (!/^application\/x-www-form-urlencoded\b/i.test(request.headers.get('content-type') ?? '')) return problem('unsupported-media-type', 'Use the country form on this page.');
     const text = await request.text();
-    if (new TextEncoder().encode(text).length > 512) return json(413, { error: 'The country form is too large.' });
+    if (new TextEncoder().encode(text).length > 512) return problem('too-large', 'The country form is too large.');
     const form = new URLSearchParams(text);
     const made = await connectStripe(new Request(url, { method: 'POST', body: JSON.stringify({ country: form.get('country') }) }), env, url, viewer);
+    const answered = made.clone();
     const body = await made.json() as { url?: string };
-    return typeof body.url === 'string' ? redirect(body.url) : json(made.status, body);
+    return typeof body.url === 'string' ? redirect(body.url) : answered;
   }
   if (method === 'GET' && path === '/auth/github') return await startSignIn(env, url);
   if (method === 'GET' && path === '/auth/github/callback') return finishSignIn(request, env, url, now);
@@ -807,21 +821,14 @@ export async function accountResponse(request: Request, env: Env, url: URL, now:
     if (viewer === null) return redirect('/me/');
     return path === '/auth/paypal' ? startPayPal(env, url) : finishPayPal(request, env, url, viewer, now);
   }
-  if (method === 'POST' && path === '/api/me/stripe/disconnect') {
-    const refusal = writeRefusal(request, url, true);
+  if (method === 'DELETE' && (path === '/api/me/stripe' || path === '/api/me/paypal')) {
+    const refusal = writeRefusal(request, url, false);
     if (refusal !== null) return refusal;
     const viewer = await viewerOf(request, env, now);
-    if (viewer === null) return json(401, SIGN_IN_FIRST);
-    await env.DB.prepare('DELETE FROM stripe_accounts WHERE github_id = ?').bind(viewer.github_id).run();
-    return json(200, { pay: await payOf(env, viewer) });
-  }
-  if (method === 'POST' && path === '/api/me/paypal/disconnect') {
-    const refusal = writeRefusal(request, url, true);
-    if (refusal !== null) return refusal;
-    const viewer = await viewerOf(request, env, now);
-    if (viewer === null) return json(401, SIGN_IN_FIRST);
-    await env.DB.prepare('DELETE FROM paypal_accounts WHERE github_id = ?').bind(viewer.github_id).run();
-    return json(200, { paypal: await paypalOf(env, viewer) });
+    if (viewer === null) return signInFirst();
+    const stripeAccount = path === '/api/me/stripe';
+    await env.DB.prepare(`DELETE FROM ${stripeAccount ? 'stripe_accounts' : 'paypal_accounts'} WHERE github_id = ?`).bind(viewer.github_id).run();
+    return json(200, stripeAccount ? { pay: await payOf(env, viewer) } : { paypal: await paypalOf(env, viewer) });
   }
   if (method === 'GET' && path === '/api/me/due') {
     const viewer = await viewerOf(request, env, now);
@@ -835,73 +842,63 @@ export async function accountResponse(request: Request, env: Env, url: URL, now:
     const bounties = await bountiesOf(env, viewer, now);
     return json(200, { signed_in: true, login: viewer.login, sponsors_page: `https://github.com/sponsors/${viewer.login}`, methods: (await methodsOfLogin(env, viewer.login)).map(shown), pay: await payOf(env, viewer), paypal: await paypalOf(env, viewer), ...debts, bounties: { ...bounties, list: [...bounties.list, ...goneOwed(debts.you_owe)] }, solutions: await solutionsOf(env, viewer, now) });
   }
-  if (method === 'POST' && PAY_ROUTES.includes(path)) {
-    const refusal = writeRefusal(request, url, true);
+  if (PAY_ROUTES.includes(`${method} ${path}`)) {
+    const refusal = writeRefusal(request, url, method !== 'DELETE');
     if (refusal !== null) return refusal;
     const viewer = await viewerOf(request, env, now);
-    return viewer === null ? json(401, SIGN_IN_FIRST) : payRoute(request, env, url, viewer, now);
+    return viewer === null ? signInFirst() : payRoute(request, env, url, viewer, now);
   }
   if (method === 'PUT' && path === '/api/me/methods') {
     const refusal = writeRefusal(request, url, true);
     if (refusal !== null) return refusal;
     const viewer = await viewerOf(request, env, now);
-    return viewer === null ? json(401, SIGN_IN_FIRST) : saveMethods(request, env, viewer);
+    return viewer === null ? signInFirst() : saveMethods(request, env, viewer);
   }
-  const payment = /^\/api\/b\/(bt-[a-f\d]{12})\/(payment|receipt|authenticate|pay|pay-paypal|pay-saved)$/.exec(path);
-  if (payment !== null) {
-    const id = payment[1]!;
-    if (method === 'POST' && payment[2] === 'pay-saved') {
-      // The owner's click on the saved card. Stripe only; the automatic payment's settings do not apply to it.
-      const refusal = writeRefusal(request, url, true);
-      if (refusal !== null) return refusal;
-      const viewer = await viewerOf(request, env, now);
-      if (viewer === null) return json(401, SIGN_IN_FIRST);
-      const input = await paymentInput(env, id, now, viewer);
-      if (input === null) return json(404, NOT_ON_BOARD);
-      if (roleOf(factsOf(input), viewer) !== 'owner' || !await isPoster(env, id, viewer)) return json(403, { error: 'Only the poster of this bounty can pay from this page. Nothing changed.' });
-      const body = await readBody(request);
-      if ('refused' in body) return body.refused;
-      const amount = (body.value ?? {}) as { amount?: unknown };
-      if (typeof amount.amount !== 'number' || !Number.isInteger(amount.amount) || amount.amount <= 0) return json(400, { error: 'Send the amount as a whole number of dollars. Nothing was charged.' });
-      try {
-        const answer = await payFromSavedCard(env, id, viewer.github_id, amount.amount, now);
-        return json(answer.state === 'refused' ? 409 : 200, { state: answer.state, message: answer.message });
-      } catch (error) {
-        if (error instanceof StripeUnavailable) return json(503, { error: `${redact(error.message)}. Nothing was charged. Next: try again.` });
-        throw error;
-      }
-    }
-    if (method === 'POST' && (payment[2] === 'authenticate' || payment[2] === 'pay' || payment[2] === 'pay-paypal')) {
-      const refusal = writeRefusal(request, url, true);
-      if (refusal !== null) return refusal;
-      const viewer = await viewerOf(request, env, now);
-      if (viewer === null) return json(401, SIGN_IN_FIRST);
-      const input = await paymentInput(env, id, now, viewer);
-      if (input === null) return json(404, NOT_ON_BOARD);
-      if (roleOf(factsOf(input), viewer) !== 'owner' || !await isPoster(env, id, viewer)) return json(403, { error: 'Only the poster of this bounty can pay from this page. Nothing changed.' });
-      const via = payment[2] === 'pay-paypal' ? { on: paypalOn(env), name: 'PayPal' } : { on: stripeOn(env), name: 'Stripe' };
-      if (!via.on) return json(409, { error: `Paying through ${via.name} is not available yet. Nothing changed. Next: use the other ways to pay on this page.` });
-      try {
-        // An order the owner already approved is finished first: it must not be left for a second payment beside it.
-        if (payment[2] === 'pay' && paypalOn(env) && await finishOrder(env, id, now) === 'paid') return json(200, { paid: true });
-        const body = await readBody(request);
-        if ('refused' in body) return body.refused;
-        const { reward } = (body.value ?? {}) as { reward?: unknown };
-        const page = payment[2] === 'pay-paypal' ? await openPayPalPage(env, id, url.origin, now, reward) : payment[2] === 'pay' ? await openPayPage(env, id, url.origin, now, reward) : await authenticationPage(env, id, url.origin, now);
-        return 'error' in page ? json(409, page) : json(200, page);
-      } catch (error) {
-        if (error instanceof StripeUnavailable || error instanceof PayPalUnavailable) return json(503, { error: `${redact(error.message)}. Nothing was charged. Next: try again.` });
-        throw error;
-      }
-    }
-    if (method === 'GET' && payment[2] === 'payment') return paymentView(env, id, await viewerOf(request, env, now), now);
-    if (method === 'POST' && payment[2] !== 'payment') {
-      const refusal = writeRefusal(request, url, true);
-      if (refusal !== null) return refusal;
-      const viewer = await viewerOf(request, env, now);
-      if (viewer === null) return json(401, SIGN_IN_FIRST);
-      return payment[2] === 'receipt' ? answerReceipt(request, env, id, viewer, now) : null;
-    }
+  const payment = /^\/api\/bounties\/(bt-[a-f\d]{12})\/(payment|payment\/authentication|receipt)$/.exec(path);
+  if (payment === null) return null;
+  const id = payment[1]!;
+  const what = payment[2]!;
+  if (method === 'GET' && what === 'payment') return paymentView(env, id, await viewerOf(request, env, now), now);
+  // A receipt is put and taken away with no body.
+  const refusal = writeRefusal(request, url, what !== 'receipt');
+  if (refusal !== null) return refusal;
+  const viewer = await viewerOf(request, env, now);
+  if (viewer === null) return signInFirst();
+  if (what === 'receipt') return answerReceipt(env, id, viewer, method === 'PUT' ? 'received' : null, now);
+  return payByPoster(request, env, url, id, what === 'payment', viewer, now);
+}
+
+/** The poster's click on a bounty: a provider's page, the saved card, or the confirmation Stripe asks for. */
+async function payByPoster(request: Request, env: Env, url: URL, id: string, paying: boolean, viewer: Viewer, now: number): Promise<Response> {
+  const input = await paymentInput(env, id, now, viewer);
+  if (input === null) return notHere();
+  if (roleOf(factsOf(input), viewer) !== 'owner' || !await isPoster(env, id, viewer)) return problem('not-allowed', 'Only the poster of this bounty can pay from this page. Nothing changed.');
+  let way = 'authentication';
+  let reward: unknown;
+  if (paying) {
+    const body = await readBody(request);
+    if ('refused' in body) return body.refused;
+    const sent = (body.value ?? {}) as { method?: unknown; reward?: unknown };
+    // Before anything of a provider's is read or asked.
+    if (typeof sent.method !== 'string' || !PAY_METHODS.includes(sent.method)) return problem('invalid-request', `Say how to pay: ${PAY_METHODS.join(', ')}. Nothing was charged. Next: use the page.`);
+    way = sent.method;
+    reward = sent.reward;
   }
-  return null;
+  try {
+    if (way === 'saved_card') {
+      // Stripe only; the automatic payment's settings do not apply to it.
+      if (typeof reward !== 'number' || !Number.isInteger(reward) || reward <= 0) return problem('invalid-request', 'Send the amount as a whole number of dollars. Nothing was charged.');
+      const answer = await payFromSavedCard(env, id, viewer.github_id, reward, now);
+      return answer.state === 'refused' ? problem('payment-refused', answer.message ?? '', { state: answer.state }) : json(200, { state: answer.state, message: answer.message });
+    }
+    const via = way === 'paypal' ? { on: paypalOn(env), name: 'PayPal' } : { on: stripeOn(env), name: 'Stripe' };
+    if (!via.on) return problem('not-set-up', `Paying through ${via.name} is not available yet. Nothing changed. Next: use the other ways to pay on this page.`);
+    // An order the owner already approved is finished first: it must not be left for a second payment beside it.
+    if (way === 'stripe' && paypalOn(env) && await finishOrder(env, id, now) === 'paid') return json(200, { paid: true });
+    const page = way === 'paypal' ? await openPayPalPage(env, id, url.origin, now, reward) : way === 'stripe' ? await openPayPage(env, id, url.origin, now, reward) : await authenticationPage(env, id, url.origin, now);
+    return 'error' in page ? problem('payment-refused', page.error) : json(200, page);
+  } catch (error) {
+    if (error instanceof StripeUnavailable || error instanceof PayPalUnavailable) return problem('provider-unavailable', `${redact(error.message)}. Nothing was charged. Next: try again.`);
+    throw error;
+  }
 }

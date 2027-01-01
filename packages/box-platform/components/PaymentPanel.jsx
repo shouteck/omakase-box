@@ -10,6 +10,7 @@ import { Avatar, AutoPayIcon, CopyIcon, DollarIcon, GitHubMark, PersonIcon } fro
 import { Quiet } from './ui.jsx';
 import { sideState, chipFor, ENDED } from './side-state.js';
 import { timedFetch } from './timedFetch.js';
+import { bountyAddress, stepCall } from './bounty-calls.js';
 
 /** The chip at the top of the page and its tone, from the shared words (side-state.js): anything without a chip reads Open. */
 export function chipOf(view, b, state) {
@@ -58,7 +59,7 @@ export default function PaymentCard({ id, b, amount, state, issue, onView }) {
   const [trying, setTrying] = useState(false);
   const load = async () => {
     try {
-      const response = await timedFetch(`/api/b/${encodeURIComponent(id)}/payment`);
+      const response = await timedFetch(bountyAddress(id, '/payment'));
       if (!response.ok) throw new Error('no answer');
       const answer = await response.json();
       setView(answer);
@@ -79,12 +80,12 @@ export default function PaymentCard({ id, b, amount, state, issue, onView }) {
   // The page's track, chip and solutions read the same answer, and say whether it was read.
   useEffect(() => { onView?.(view, status); }, [view, status, onView]);
 
-  const post = async (path, body) => {
+  const withdraw = async () => {
     setError(null);
     try {
-      const response = await timedFetch(`/api/b/${encodeURIComponent(id)}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      const response = await timedFetch(bountyAddress(id, '/receipt'), { method: 'DELETE' });
       const answer = await response.json();
-      if (response.ok) setView(answer); else setError(answer.error);
+      if (response.ok) setView(answer); else setError(answer.detail);
     } catch {
       setError('No answer. Reload the page to see if it changed.');
     }
@@ -92,9 +93,9 @@ export default function PaymentCard({ id, b, amount, state, issue, onView }) {
   const toStripe = async path => {
     setError(null);
     try {
-      const response = await timedFetch(`/api/b/${encodeURIComponent(id)}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+      const response = await timedFetch(...stepCall(id, path));
       const body = await response.json();
-      if (!response.ok) setError(body.error);
+      if (!response.ok) setError(body.detail);
       else if (body.url) window.location.href = body.url;
       else window.location.reload();
     } catch {
@@ -170,7 +171,7 @@ export default function PaymentCard({ id, b, amount, state, issue, onView }) {
       </div>
 
       <div className="soft xs" style={{ marginTop: 16 }}>
-        {view?.can_answer && view.receipt ? <p><Quiet onClick={() => post('receipt', { says: null })}>Withdraw my answer</Quiet></p> : null}
+        {view?.can_answer && view.receipt ? <p><Quiet onClick={withdraw}>Withdraw my answer</Quiet></p> : null}
       </div>
 
       {answering && view !== null ? <GotPaidWindow rows={[{ id, amount, from: b.poster, title: view.title }]} onClose={() => setAnswering(false)} onPaid={(row, answer) => setView(answer)} onRefused={(row, message) => setError(message)} /> : null}

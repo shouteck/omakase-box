@@ -3,6 +3,7 @@
 // Opened from the bounty page at its own address with #pay, over the dimmed page. Closing records nothing.
 import { useEffect, useRef, useState } from 'react';
 import { timedFetch } from './timedFetch.js';
+import { bountyAddress, sendJson, stepCall } from './bounty-calls.js';
 import { Avatar } from './icons.jsx';
 import { labelOf } from './HowYouPay.jsx';
 import { addressOf, ByHandAction, CardTile, PayTabs, TABS } from './pay-parts.jsx';
@@ -14,7 +15,6 @@ const PANEL = 'pw-rows';
 const providerError = path => (path === 'pay-paypal' ? "PayPal didn't open. Nothing was charged." : "Stripe didn't open. Nothing was charged.");
 /** The server's message without its next step. */
 const upToNext = text => (typeof text === 'string' ? text.split(' Next:')[0] : null);
-const postJson = (path, body) => timedFetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
 /** What the window shows, from the payment answer: one state, never a pile of flags. */
 function windowState(view) {
@@ -49,10 +49,9 @@ export default function PayWindow({ id, open, onClose, onChange }) {
   // A saved-card click with no answer: we do not know, until the page is reloaded.
   const [unknown, setUnknown] = useState(false);
 
-  const address = path => `/api/b/${encodeURIComponent(id)}/${path}`;
   const read = async () => {
     try {
-      const response = await timedFetch(address('payment'));
+      const response = await timedFetch(bountyAddress(id, '/payment'));
       if (!response.ok) throw new Error('not read');
       const answer = await response.json();
       setView(answer);
@@ -70,8 +69,8 @@ export default function PayWindow({ id, open, onClose, onChange }) {
     setBusy('card');
     session.current = (async () => {
       try {
-        const response = await postJson('/api/me/card/saved', { session: found });
-        if (!response.ok) setNote({ tab: 'stripe', role: 'status', text: upToNext((await response.json()).error) ?? UNREACHED });
+        const response = await timedFetch('/api/me/card', sendJson('PUT', { session: found }));
+        if (!response.ok) setNote({ tab: 'stripe', role: 'status', text: upToNext((await response.json()).detail) ?? UNREACHED });
       } catch {
         setNote({ tab: 'stripe', role: 'status', text: UNREACHED });
       }
@@ -141,7 +140,7 @@ export default function PayWindow({ id, open, onClose, onChange }) {
       setBusy(null);
     };
     try {
-      const response = await postJson(address(path), {});
+      const response = await timedFetch(...stepCall(id, path));
       const body = await response.json();
       if (!response.ok) failure();
       else if (body.url) window.location.href = body.url; // Leaving: it stays busy.
@@ -156,7 +155,7 @@ export default function PayWindow({ id, open, onClose, onChange }) {
     setBusy('saved'); setNote(null);
     let answer = null;
     try {
-      const response = await postJson(address('pay-saved'), { amount });
+      const response = await timedFetch(bountyAddress(id, '/payment'), sendJson('POST', { method: 'saved_card', reward: amount }));
       if (response.status < 500) answer = await response.json();
     } catch { /* no answer */ }
     const done = () => { sending.current = false; setBusy(null); };
@@ -168,7 +167,7 @@ export default function PayWindow({ id, open, onClose, onChange }) {
       return;
     }
     if (answer.state === 'confirm') { done(); await toProvider('authenticate'); await read(); return; }
-    if (answer.state !== 'declined') setNote({ tab: 'stripe', role: 'status', text: upToNext(answer.message ?? answer.error) ?? NO_ANSWER });
+    if (answer.state !== 'declined') setNote({ tab: 'stripe', role: 'status', text: upToNext(answer.message ?? answer.detail) ?? NO_ANSWER });
     await read();
     done();
   };
@@ -179,10 +178,10 @@ export default function PayWindow({ id, open, onClose, onChange }) {
     setBusy('card'); setNote(null);
     let text = UNREACHED;
     try {
-      const response = await postJson('/api/me/card', { bounty: id });
+      const response = await timedFetch('/api/me/card', sendJson('POST', { bounty: id }));
       const body = await response.json();
       if (response.ok && body.url) { window.location.href = body.url; return; }
-      text = upToNext(body.error) ?? text;
+      text = upToNext(body.detail) ?? text;
     } catch { /* not reached */ }
     setNote({ tab: 'stripe', role: 'status', text });
     sending.current = false;

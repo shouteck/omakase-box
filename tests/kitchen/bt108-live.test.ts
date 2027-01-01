@@ -178,7 +178,7 @@ describe('the provider lists read every page', () => {
     await harness.ctx.refresh();
     const created = await harness.ctx.tool('owner', 'post', '--task', 'TASK-1.md', '--reward', '1', '--json');
     await harness.ctx.refresh();
-    expect((await harness.ctx.board(undefined, 'GET', `/api/b/${created.id}`)).status).toBe(200);
+    expect((await harness.ctx.board(undefined, 'GET', `/api/bounties/${created.id}`)).status).toBe(200);
   }, 300000);
 });
 

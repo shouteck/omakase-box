@@ -56,7 +56,7 @@ describe('IL1: the website', () => {
     expect(String(after!['title'])).toContain(shown);
     expect(await offMarker()).toBeNull();
     expect(await rows()).toEqual([ID]);
-    expect((await askJson(r, handle, '/api/board')).body.count).toBe(1);
+    expect((await askJson(r, handle, '/api/bounties')).body.count).toBe(1);
   });
 
   it('makes the picture again when an issue with replaced text is closed and opened again', async () => {
@@ -117,7 +117,7 @@ describe('IL1: the website', () => {
         other(ID, 44, 'New.'), other('bt-bbbbbbbbbbbb', 45, 'Another.')];
       let statements = 0;
       const db = r.env.DB;
-      await postedCall(new Request('https://board.test/posted', { method: 'POST', body: JSON.stringify({ repository: REPOSITORY, issue: 90 }) }),
+      await postedCall(new Request('https://board.test/posted', { method: 'POST', body: JSON.stringify({ repository: REPOSITORY, issue_number: 90 }) }),
         { ...r.env, DB: { prepare: sql => { statements += 1; return db.prepare(sql); }, batch: list => db.batch(list) } }, 'bt-ffffffffffff', r.clock.at);
       await db.prepare("DELETE FROM meta WHERE key LIKE 'budget_%'").run();
       await refresh(r.env);

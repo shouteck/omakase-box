@@ -12,7 +12,7 @@ import { fillToDo, PASS_KEY } from '../../packages/box-platform/src/to-do.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
-import { byCommand, MINUTE, NOW, refreshUntilDone, rig, schemaFileAt, tellAccepts, type Rig } from './support.js';
+import { byCommand, MINUTE, NOW, refreshUntilDone, rig, schemaFileAt, tellAccepts, type Rig, asSent } from './support.js';
 
 type Comment = NonNullable<StandinIssue['comments']>[number];
 type Who = { id: number; login: string };
@@ -44,7 +44,7 @@ async function signIn(who: Who): Promise<string> {
   return token;
 }
 const post = async (path: string, token: string, body: unknown = {}) => {
-  const response = await handle(new Request(`${ORIGIN}${path}`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', cookie: `__Host-board_session=${token}` }, body: JSON.stringify(body) }), env);
+  const response = await handle(new Request(`${ORIGIN}${path}`, { ...asSent(path, body), headers: { origin: ORIGIN, 'content-type': 'application/json', cookie: `__Host-board_session=${token}` } }), env);
   return { status: response.status, body: await response.json() as any };
 };
 /** A card saved through the route. `method`: what Stripe says was saved. */
@@ -53,19 +53,19 @@ async function saveCard(owner: Who, method = 'pm_saved', maximum?: number): Prom
   expect((await post('/api/me/card', token)).status).toBe(200);
   s.sessionCustomer = (await one<{ customer_id: string }>('SELECT customer_id FROM pay_settings WHERE github_id = ?', owner.id))!.customer_id;
   s.savedCard = method;
-  expect((await post('/api/me/card/saved', token, { session: 'cs_test_1', ...(maximum === undefined ? {} : { maximum }) })).status).toBe(200);
+  expect((await post('/api/me/card', token, { session: 'cs_test_1', ...(maximum === undefined ? {} : { maximum }) })).status).toBe(200);
 }
 /** A saved card, then the switch on. */
 async function ownerOn(owner = OWNER, maximum = 45): Promise<void> {
   await saveCard(owner, 'pm_saved', maximum);
-  expect((await post('/api/me/pay', await signIn(owner), { automatic: true, maximum })).status).toBe(200);
+  expect((await post('/api/me/payment-settings', await signIn(owner), { automatic: true, maximum })).status).toBe(200);
 }
 async function solverReady(solver = SOLVER, ready = true): Promise<void> {
   const token = await signIn(solver);
-  expect((await post('/api/me/stripe/connect', token, { country: 'US' })).status).toBe(200);
+  expect((await post('/api/me/stripe', token, { country: 'US' })).status).toBe(200);
   const { account_id } = (await one<{ account_id: string }>('SELECT account_id FROM stripe_accounts WHERE github_id = ?', solver.id))!;
   s.accounts.get(account_id)!.charges_enabled = ready;
-  await post('/api/me/stripe/read', token);
+  await post('/api/me/stripe/refresh', token);
 }
 
 const issueOf = (n: number) => r.standin.issues.find(entry => entry.number === n)!;
@@ -98,7 +98,7 @@ async function settle(minutes = 30): Promise<void> {
 }
 /** The tool's accepted call. */
 const tell = async (n: number, comment: number) => {
-  const response = await handle(new Request(`${ORIGIN}/api/bounties/${idOf(n)}/accepted`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ comment }) }), { ...env, GITHUB_TOKEN: 'standin-token' });
+  const response = await handle(new Request(`${ORIGIN}/api/bounties/${idOf(n)}/acceptance`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ comment_id: comment }) }), { ...env, GITHUB_TOKEN: 'standin-token' });
   return { status: response.status, body: await response.json() as any };
 };
 const chargedFor = (n: number) => s.charged().filter(intent => intent.metadata.bounty === idOf(n)).map(intent => intent.amount);
@@ -190,8 +190,8 @@ describe('TD1 rule 1: with the list, the same bounties are charged the same amou
     await exec(`UPDATE charges SET state = 'disputed' WHERE bounty_id = ?`, idOf(10));
     const alreadyCharged = s.charged().length;
     await saveCard(owner(8), 'pm_new');
-    expect((await post('/api/me/pay', await token(4), { automatic: false })).status).toBe(200);
-    for (const n of [5, 14, 15]) expect((await post('/api/me/pay', await token(n), { maximum: 40 })).status).toBe(200);
+    expect((await post('/api/me/payment-settings', await token(4), { automatic: false })).status).toBe(200);
+    for (const n of [5, 14, 15]) expect((await post('/api/me/payment-settings', await token(n), { maximum: 40 })).status).toBe(200);
     for (const n of [1, 3, 14]) accept(n);
     for (const n of [2, 4, 5, 6, 11, 12, 15]) merge(n);
     merge(3);
@@ -200,9 +200,9 @@ describe('TD1 rule 1: with the list, the same bounties are charged the same amou
     merge(13, false);
     await read();
     await read();
-    for (const n of [11, 12]) expect((await post(`/api/b/${idOf(n)}/receipt`, await signIn(solver(n)), { says: 'received' })).status).toBe(200);
-    expect((await post(`/api/b/${idOf(12)}/receipt`, await signIn(solver(12)), { says: null })).status).toBe(200);
-    for (const n of [14, 15]) expect((await post('/api/me/pay', await token(n), { maximum: 100 })).status).toBe(200);
+    for (const n of [11, 12]) expect((await post(`/api/bounties/${idOf(n)}/receipt`, await signIn(solver(n)), { says: 'received' })).status).toBe(200);
+    expect((await post(`/api/bounties/${idOf(12)}/receipt`, await signIn(solver(12)), { says: null })).status).toBe(200);
+    for (const n of [14, 15]) expect((await post('/api/me/payment-settings', await token(n), { maximum: 100 })).status).toBe(200);
     r.clock.at += 10 * MINUTE;
 
     // What the conditions of before select, with the marker as it was written then: not for an acceptance without a merge.
@@ -236,7 +236,7 @@ describe('TD1 rules 2 to 5: a payment due after an accept starts at once', () =>
     const comment = accept(1);
     const stripeHeld = holdStripe();
     const answer = await tell(1, comment);
-    expect([answer.status, answer.body.bounty.accepted.pull_request]).toEqual([200, 101]);
+    expect([answer.status, answer.body.bounty.accepted.pull_request]).toEqual([201, 101]);
     expect(chargedFor(1)).toEqual([]);
     expect(deferred).toHaveLength(1);
     stripeHeld.release();
@@ -316,7 +316,7 @@ describe('TD1 rules 2 to 5: a payment due after an accept starts at once', () =>
     const stripeHeld = holdStripe();
     await tell(1, comment);
     await stripeHeld.reached;
-    const clicked = post(`/api/b/${idOf(1)}/pay-saved`, await signIn(OWNER), { amount: 45 });
+    const clicked = post(`/api/bounties/${idOf(1)}/payment`, await signIn(OWNER), { method: 'saved_card', reward: 45 });
     stripeHeld.release();
     const answer = await clicked;
     await Promise.all(deferred);
@@ -344,7 +344,7 @@ describe('TD1 rules 2 to 5: a payment due after an accept starts at once', () =>
     await read();
     const token = await signIn(OWNER);
     meetAtTheClaim();
-    const [, clicked] = await Promise.all([startPayment(env, idOf(1)), post(`/api/b/${idOf(1)}/pay-saved`, token, { amount: 45 })]);
+    const [, clicked] = await Promise.all([startPayment(env, idOf(1)), post(`/api/bounties/${idOf(1)}/payment`, token, { method: 'saved_card', reward: 45 })]);
     expect(['coming', 'paid']).toContain(clicked.body.state);
     expect(chargedFor(1)).toEqual([4500]);
     expect(s.calls.filter(call => call.startsWith('POST /v1/payment_intents '))).toHaveLength(1);
@@ -355,7 +355,7 @@ describe('TD1 rules 2 to 5: a payment due after an accept starts at once', () =>
     const comment = accept(1);
     const fetch = globalThis.fetch;
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => { if (String(input).startsWith(env.STRIPE_API!)) throw new Error('down'); return fetch(input, init); });
-    expect((await tell(1, comment)).status).toBe(200);
+    expect((await tell(1, comment)).status).toBe(201);
     await Promise.all(deferred);
     await settle(9);
     expect(await accepted(1)).toBe(true);
@@ -434,7 +434,7 @@ describe('TD1 rule 6: the daily pass', () => {
 
 describe('TD1 rule 8: the paces of a read', () => {
   const inCircle = async (n: number) => (await one<{ yes: number }>('SELECT mark IS NOT NULL AS yes FROM bounties WHERE id = ?', idOf(n)))!.yes === 1;
-  const changed = async (n: number) => { r.clock.at += MINUTE; return (await handle(new Request(`${ORIGIN}/api/bounties/${idOf(n)}/changed`, { method: 'POST' }), env)).status; };
+  const changed = async (n: number) => { r.clock.at += MINUTE; return (await handle(new Request(`${ORIGIN}/api/bounties/${idOf(n)}/refresh`, { method: 'POST' }), env)).status; };
 
   it('open, accepted and closed for at most 30 days are asked about; closed longer is not', async () => {
     await ready(); add(2); add(3, OWNER, SOLVER, { state: 'closed', closedAt: at(-5) }); add(4, OWNER, SOLVER, { state: 'closed', closedAt: new Date(NOW - 31 * DAY).toISOString() });
@@ -452,7 +452,7 @@ describe('TD1 rule 8: the paces of a read', () => {
     await read(); await read(); // The first saves the closing, the next round takes it out.
     expect(await inCircle(1)).toBe(false);
     Object.assign(issueOf(1), { state: 'open', closedAt: undefined });
-    expect(await changed(1)).toBe(200);
+    expect(await changed(1)).toBe(204);
     r.clock.at += MINUTE; await refresh(env);
     expect(await inCircle(1)).toBe(true);
   });
@@ -460,10 +460,10 @@ describe('TD1 rule 8: the paces of a read', () => {
   it('paid: not asked about; a payment taken back, by the solver or by Stripe, brings it back', async () => {
     await ready();
     merge(1); await read();
-    expect((await post(`/api/b/${idOf(1)}/receipt`, await signIn(SOLVER), { says: 'received' })).status).toBe(200);
+    expect((await post(`/api/bounties/${idOf(1)}/receipt`, await signIn(SOLVER), { says: 'received' })).status).toBe(200);
     await read(HOUR);
     expect(await inCircle(1)).toBe(false);
-    expect((await post(`/api/b/${idOf(1)}/receipt`, await signIn(SOLVER), { says: null })).status).toBe(200);
+    expect((await post(`/api/bounties/${idOf(1)}/receipt`, await signIn(SOLVER), { says: null })).status).toBe(200);
     expect(await inCircle(1)).toBe(true);
     await settle();
     expect(chargedFor(1)).toEqual([4500]);
@@ -485,7 +485,7 @@ describe('TD1 rule 8: the paces of a read', () => {
     change();
     await read(); await read();
     expect(await one('SELECT 1 AS yes FROM bounties WHERE id = ?', idOf(1))).not.toBeNull();
-    expect(await changed(1)).toBe(200);
+    expect(await changed(1)).toBe(204);
     expect(await one('SELECT 1 AS yes FROM bounties WHERE id = ?', idOf(1)) !== null).toBe(stays);
   });
 });

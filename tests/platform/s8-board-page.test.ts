@@ -117,10 +117,10 @@ describe('the Bounties page: Open and Completed', () => {
   it('B1: the totals are absent until the answer comes', async () => {
     const { page, close } = await fresh();
     try {
-      await page.route('**/api/board*', async route => { await new Promise(resolve => setTimeout(resolve, 800)); await route.continue(); });
+      await page.route('**/api/bounties*', async route => { await new Promise(resolve => setTimeout(resolve, 800)); await route.continue(); });
       await page.goto(`${board.url}/board/?show=completed`);
       expect(await page.locator('main nav[aria-label="Bounties"] a sup').count()).toBe(0);
-      await page.unroute('**/api/board*');
+      await page.unroute('**/api/bounties*');
       await expect.poll(() => page.locator('main nav[aria-label="Bounties"] a sup').count()).toBe(2);
     } finally { await close(); }
   });
@@ -243,7 +243,7 @@ describe('the Bounties page: Open and Completed', () => {
     try {
       await visit(page, '/board/?show=completed&query=zzz-nothing');
       await expect.poll(() => page.locator('main').innerText()).toContain('No bounty matches. Try fewer filters.');
-      await page.route('**/api/board*', route => route.abort());
+      await page.route('**/api/bounties*', route => route.abort());
       await page.goto(`${board.url}/board/?show=completed&query=x`);
       await expect.poll(() => page.locator('main').innerText()).toContain('Couldn’t load bounties');
     } finally { await close(); }

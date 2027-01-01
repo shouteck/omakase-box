@@ -62,7 +62,7 @@ describe('a solution on the website', () => {
   /** Every answer about the one bounty, as text. */
   async function answers(): Promise<string> {
     const texts = [];
-    for (const path of [`/api/b/${ID}`, `/api/b/${ID}/payment`, '/api/board', '/bounties.json', `/bounties/${ID}.json`, '/openapi.json', '/llms.txt']) texts.push(await send(path));
+    for (const path of [`/api/bounties/${ID}`, `/api/bounties/${ID}/payment`, '/api/bounties', '/bounties.json', `/bounties/${ID}.json`, '/openapi.json', '/llms.txt']) texts.push(await send(path));
     for (const who of [OWNER, SOLVER]) texts.push(await send('/api/me', who));
     return texts.join('\n');
   }
@@ -98,7 +98,7 @@ describe('a solution on the website', () => {
     expect((await mine(SOLVER)).solutions.list[0]).toMatchObject({ stage: 'closed', note: 'The bounty was closed.' });
     expect(await answers()).not.toMatch(/\bmerged\b/i);
     await accept(41);
-    expect(await ask(`/api/b/${ID}/payment`)).toMatchObject({ payment: { state: 'owed', owed: { amount: 45, to: SOLVER.login } } });
+    expect(await ask(`/api/bounties/${ID}/payment`)).toMatchObject({ payment: { state: 'owed', owed: { amount: 45, to: SOLVER.login } } });
     expect((await mine(SOLVER)).solutions.list[0]).toMatchObject({ stage: 'due' });
     expect(await answers()).not.toMatch(/\bmerged\b/i);
   });

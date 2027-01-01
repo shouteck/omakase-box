@@ -59,7 +59,7 @@ function Links({ me, setMe, open, setOpen }) {
       const response = await timedFetch('/api/me/methods', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ methods }) });
       const body = await response.json();
       if (response.ok) { setMe({ ...me, methods: body.methods }); setMessage(done); return true; }
-      setMessage(body.error);
+      setMessage(body.detail);
     } catch {
       setMessage('No answer. Reload the page to see if it was saved.');
     }
@@ -160,9 +160,9 @@ function PayPalRow({ paypal, setPayPal, onNote }) {
   }, []);
   const disconnect = async () => {
     try {
-      const response = await timedFetch('/api/me/paypal/disconnect', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+      const response = await timedFetch('/api/me/paypal', { method: 'DELETE' });
       const body = await response.json();
-      if (response.ok) { setPayPal(body.paypal); onNote?.('Disconnected. An order an owner already opened to you can no longer be started again.'); } else onNote?.(body.error);
+      if (response.ok) { setPayPal(body.paypal); onNote?.('Disconnected. An order an owner already opened to you can no longer be started again.'); } else onNote?.(body.detail);
     } catch {
       onNote?.('No answer. Reload the page to see if it changed.');
     }

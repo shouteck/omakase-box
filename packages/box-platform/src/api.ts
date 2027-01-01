@@ -2,6 +2,8 @@
 // filtered here on the server. No unfiltered record ever leaves this file.
 import { accountResponse } from './account.js';
 import { acceptedCall } from './accepted-call.js';
+import { problem } from './problems.js';
+import { methodsOf } from './routes.js';
 import { changedCall } from './changed-call.js';
 import { allowedCall, postedCall } from './posted-call.js';
 import { applyEvent, payingIds } from './charge.js';
@@ -23,7 +25,7 @@ const SOLUTIONS_MAX = 50;
 
 const NOT_ON_BOARD = 'This bounty is not on Omakase Box. The address may be mistyped, on a private repository (those are never listed), or not listed yet. Next: search Omakase Box.';
 
-const json = (status: number, body: unknown): Response => new Response(JSON.stringify(body), {
+const json = (status: 200, body: unknown): Response => new Response(JSON.stringify(body), {
   status,
   headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }
 });
@@ -43,21 +45,21 @@ async function board(env: Env, url: URL, now: number): Promise<Response> {
   const q = url.searchParams;
   // S8: show=completed is the other list; its own answer, with its own (smaller) set of words.
   const show = q.get('show') ?? 'open';
-  if (show !== 'open' && show !== 'completed') return json(400, { error: `show: "${show.slice(0, 40)}" is not allowed. Next: open or completed.` });
+  if (show !== 'open' && show !== 'completed') return problem('invalid-request', `show: "${show.slice(0, 40)}" is not allowed. Next: open or completed.`);
   if (show === 'completed') return completedBoard(env, url, now);
   // The shared filters come from filterOf, which the feed and the machine interface use too. The board's own (several
   // languages, the task in the search, automatic payment, the fewest sort) are added here, so those answers do not change.
   const shared = new URLSearchParams(q);
   for (const name of ['language', 'query', 'sort', 'automatic', 'solutions']) shared.delete(name);
   const filter = filterOf(shared, ['min_reward', 'page']);
-  if ('error' in filter) return json(400, { error: filter.error });
+  if ('error' in filter) return problem('invalid-request', filter.error);
   const sort = q.get('sort') ?? 'newest';
-  if (!BOARD_SORTS.includes(sort)) return json(400, { error: `sort: "${sort.slice(0, 40)}" is not allowed. Next: one of ${BOARD_SORTS.join(', ')}.` });
+  if (!BOARD_SORTS.includes(sort)) return problem('invalid-request', `sort: "${sort.slice(0, 40)}" is not allowed. Next: one of ${BOARD_SORTS.join(', ')}.`);
   const query = q.get('query') ?? '';
-  if (query.length > BOARD_QUERY_MAX) return json(400, { error: `query: at most ${BOARD_QUERY_MAX} characters. Next: shorten it.` });
-  if (q.get('automatic') !== null && q.get('automatic') !== '1') return json(400, { error: 'automatic: "' + (q.get('automatic') ?? '').slice(0, 40) + '" is not allowed. Next: 1, or leave it out.' });
+  if (query.length > BOARD_QUERY_MAX) return problem('invalid-request', `query: at most ${BOARD_QUERY_MAX} characters. Next: shorten it.`);
+  if (q.get('automatic') !== null && q.get('automatic') !== '1') return problem('invalid-request', 'automatic: "' + (q.get('automatic') ?? '').slice(0, 40) + '" is not allowed. Next: 1, or leave it out.');
   const solutions = q.get('solutions');
-  if (solutions && solutions !== 'none') return json(400, { error: `solutions: "${solutions.slice(0, 40)}" is not allowed. Next: none, or leave it out.` });
+  if (solutions && solutions !== 'none') return problem('invalid-request', `solutions: "${solutions.slice(0, 40)}" is not allowed. Next: none, or leave it out.`);
   const { where, values } = filter;
   if (solutions) where.push(`${OPEN_COUNT} = 0`);
   const languageNames = q.getAll('language').filter(name => name !== '');
@@ -122,13 +124,13 @@ async function board(env: Env, url: URL, now: number): Promise<Response> {
 async function completedBoard(env: Env, url: URL, now: number): Promise<Response> {
   const q = url.searchParams;
   for (const name of new Set(q.keys())) {
-    if (!COMPLETED_KEYS.has(name)) return json(400, { error: `${name.slice(0, 40)}: not on the completed list. Next: remove it. This list takes only query and sort.` });
+    if (!COMPLETED_KEYS.has(name)) return problem('invalid-request', `${name.slice(0, 40)}: not on the completed list. Next: remove it. This list takes only query and sort.`);
   }
   const sort = q.get('sort') ?? 'newest';
-  if (!COMPLETED_SORTS.includes(sort)) return json(400, { error: `sort: "${sort.slice(0, 40)}" is not allowed on the completed list. Next: one of ${COMPLETED_SORTS.join(', ')}.` });
+  if (!COMPLETED_SORTS.includes(sort)) return problem('invalid-request', `sort: "${sort.slice(0, 40)}" is not allowed on the completed list. Next: one of ${COMPLETED_SORTS.join(', ')}.`);
   const query = q.get('query') ?? '';
-  if (query.length > BOARD_QUERY_MAX) return json(400, { error: `query: at most ${BOARD_QUERY_MAX} characters. Next: shorten it.` });
-  if (q.get('page') && !/^\d{1,9}$/.test(q.get('page')!)) return json(400, { error: 'page: must be a whole number. Next: remove it or give a number.' });
+  if (query.length > BOARD_QUERY_MAX) return problem('invalid-request', `query: at most ${BOARD_QUERY_MAX} characters. Next: shorten it.`);
+  if (q.get('page') && !/^\d{1,9}$/.test(q.get('page')!)) return problem('invalid-request', 'page: must be a whole number. Next: remove it or give a number.');
   const where = [...COMPLETED_WHERE];
   const values: (string | number)[] = [];
   if (query) {
@@ -166,7 +168,7 @@ async function completedBoard(env: Env, url: URL, now: number): Promise<Response
 
 async function bounty(env: Env, id: string, now: number): Promise<Response> {
   const facts = await readBounty(env, id, now);
-  if (facts === null) return json(404, { error: NOT_ON_BOARD });
+  if (facts === null) return problem('not-found', NOT_ON_BOARD);
   const { row, pulls, accepted } = facts;
   const base = `https://github.com/${row.repository}`;
   const paying = (await payingIds(env, [row.id])).has(row.id);
@@ -192,16 +194,22 @@ async function bounty(env: Env, id: string, now: number): Promise<Response> {
   });
 }
 
+/** A provider reads these answers, not a program of ours: the webhooks keep their own form. */
+const said = (status: number, body: unknown): Response => new Response(JSON.stringify(body), {
+  status,
+  headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }
+});
+
 /** Stripe telling the board what happened. Nothing is believed unless Stripe's signature holds. */
 async function webhook(request: Request, env: Env, now: number): Promise<Response> {
   const body = await request.text();
-  if (env.STRIPE_WEBHOOK_SECRET === undefined || !await signatureHolds(env.STRIPE_WEBHOOK_SECRET, request.headers.get('stripe-signature'), body, now)) return json(400, { error: 'The signature does not hold. Nothing changed.' });
+  if (env.STRIPE_WEBHOOK_SECRET === undefined || !await signatureHolds(env.STRIPE_WEBHOOK_SECRET, request.headers.get('stripe-signature'), body, now)) return said(400, { error: 'The signature does not hold. Nothing changed.' });
   try { await applyEvent(env, JSON.parse(body) as Parameters<typeof applyEvent>[1], now); } catch (error) {
-    if (error instanceof SyntaxError) return json(400, { error: 'That is not JSON. Nothing changed.' });
-    if (error instanceof StripeUnavailable) return json(503, { error: 'Stripe could not be reached. Nothing changed.' }); // Stripe sends it again.
+    if (error instanceof SyntaxError) return said(400, { error: 'That is not JSON. Nothing changed.' });
+    if (error instanceof StripeUnavailable) return said(503, { error: 'Stripe could not be reached. Nothing changed.' }); // Stripe sends it again.
     throw error;
   }
-  return json(200, { received: true });
+  return said(200, { received: true });
 }
 
 /** PayPal telling the board what happened. Nothing is believed unless PayPal itself says its signature holds. Unavailable: PayPal sends it again. */
@@ -209,14 +217,14 @@ async function paypalWebhook(request: Request, env: Env, now: number): Promise<R
   const body = await request.text();
   try {
     const event: unknown = JSON.parse(body);
-    if (!await webhookHolds(env, request.headers, body, now)) return json(400, { error: 'The signature does not hold. Nothing changed.' });
+    if (!await webhookHolds(env, request.headers, body, now)) return said(400, { error: 'The signature does not hold. Nothing changed.' });
     await applyPayPalEvent(env, event as Parameters<typeof applyPayPalEvent>[1], now);
   } catch (error) {
-    if (error instanceof SyntaxError) return json(400, { error: 'That is not JSON. Nothing changed.' });
-    if (error instanceof PayPalUnavailable) return json(503, { error: 'PayPal could not be reached. Nothing changed.' });
+    if (error instanceof SyntaxError) return said(400, { error: 'That is not JSON. Nothing changed.' });
+    if (error instanceof PayPalUnavailable) return said(503, { error: 'PayPal could not be reached. Nothing changed.' });
     throw error;
   }
-  return json(200, { received: true });
+  return said(200, { received: true });
 }
 
 /** Routes: the machine interface, the two data answers, the one shell for every bounty address, then the static export. */
@@ -242,39 +250,41 @@ const preflight = (path: string): Response => new Response(null, { status: 204, 
 
 async function route(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
-  if (url.pathname === '/version.json') {
-    if (request.method !== 'GET') return new Response(null, { status: 405, headers: { allow: 'GET', 'cache-control': 'no-store' } });
-    if (env.ASSETS === undefined) return json(503, { error: 'The version is not built.' });
+  const path = url.pathname;
+  const now = env.now?.() ?? Date.now();
+  if (path === '/mcp') return mcpResponse(request, env, now);
+  const methods = methodsOf(path);
+  if (methods !== null && !methods.includes(request.method)) return problem('method-not-allowed', `That method is not used at this address. Next: ${methods.join(' or ')}.`, {}, { allow: methods.join(', ') });
+  if (methods === null && path.startsWith('/api/')) return problem('not-found', 'No such address. Next: /api/bounties.');
+  if (path === '/version.json') {
+    if (env.ASSETS === undefined) return problem('not-built', 'The version is not built.');
     const asset = await env.ASSETS.fetch(new Request(url));
-    if (!asset.ok) return json(503, { error: 'The version is not built.' });
+    if (!asset.ok) return problem('not-built', 'The version is not built.');
     return new Response(asset.body, { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
   }
-  const now = env.now?.() ?? Date.now();
-  if (url.pathname === '/mcp') return mcpResponse(request, env, now);
   const account = await accountResponse(request, env, url, now);
   if (account !== null) return account;
-  if (url.pathname === '/api/stripe/webhook' && request.method === 'POST') return webhook(request, env, now);
-  if (url.pathname === '/api/paypal/webhook' && request.method === 'POST') return paypalWebhook(request, env, now);
-  const told = /^\/api\/bounties\/([^/]+)\/accepted$/.exec(url.pathname);
-  if (told !== null && request.method === 'POST') return acceptedCall(request, env, decodeURIComponent(told[1]!), now);
-  const changed = /^\/api\/bounties\/([^/]+)\/changed$/.exec(url.pathname);
-  if (changed !== null && request.method === 'POST') return changedCall(env, decodeURIComponent(changed[1]!), now);
-  const posted = /^\/api\/bounties\/([^/]+)\/posted$/.exec(url.pathname);
-  if (posted !== null && request.method === 'POST') return postedCall(request, env, decodeURIComponent(posted[1]!), now);
-  if (request.method !== 'GET' && request.method !== 'HEAD') return json(405, { error: 'Read-only. Next: use GET.' });
-  if (url.pathname === '/api/posting-allowed') return allowedCall(env, url.searchParams);
-  if (url.pathname === '/bounties.json') return feedResponse(request, env, now);
-  if (url.pathname === '/llms.txt') return llmsResponse(request);
-  if (url.pathname === '/openapi.json') return openapiResponse(request);
-  if (url.pathname === '/sitemap.xml') return sitemapResponse();
-  const file = /^\/bounties\/([^/]+)\.json$/.exec(url.pathname);
+  if (path === '/api/stripe/webhook') return webhook(request, env, now);
+  if (path === '/api/paypal/webhook') return paypalWebhook(request, env, now);
+  const one = /^\/api\/bounties\/([^/]+)(\/acceptance|\/refresh)?$/.exec(path);
+  if (one !== null) {
+    const id = decodeURIComponent(one[1]!);
+    if (one[2] === '/acceptance') return acceptedCall(request, env, id, now);
+    if (one[2] === '/refresh') return changedCall(env, id, now);
+    return request.method === 'PUT' ? postedCall(request, env, id, now) : bounty(env, id, now);
+  }
+  // A known address with its method has its answer above or below; what is left is a page or a file, which is only read.
+  if (request.method !== 'GET' && request.method !== 'HEAD') return problem('method-not-allowed', 'Read-only. Next: use GET.', {}, { allow: 'GET, HEAD' });
+  if (path === '/api/posting-allowed') return allowedCall(env, url.searchParams);
+  if (path === '/api/bounties') return board(env, url, now);
+  if (path === '/bounties.json') return feedResponse(request, env, now);
+  if (path === '/llms.txt') return llmsResponse(request);
+  if (path === '/openapi.json') return openapiResponse(request);
+  if (path === '/sitemap.xml') return sitemapResponse();
+  const file = /^\/bounties\/([^/]+)\.json$/.exec(path);
   if (file !== null) return detailResponse(request, env, decodeURIComponent(file[1]!), now);
-  if (url.pathname === '/api/board') return board(env, url, now);
-  const detail = /^\/api\/b\/([^/]+)$/.exec(url.pathname);
-  if (detail !== null) return bounty(env, decodeURIComponent(detail[1]!), now);
-  if (url.pathname.startsWith('/api/')) return json(404, { error: 'No such address. Next: /api/board.' });
-  if (env.ASSETS === undefined) return json(503, { error: 'The pages are not built. Next: node packages/box-platform/local.mjs.' });
+  if (env.ASSETS === undefined) return problem('not-built', 'The pages are not built. Next: node packages/box-platform/local.mjs.');
   // Any /b/<something>/ gets the same shell, so the shell says nothing about whether it exists.
-  if (/^\/b\/[^/]+\/?$/.test(url.pathname)) return env.ASSETS.fetch(new Request(new URL('/b/', url), request));
+  if (/^\/b\/[^/]+\/?$/.test(path)) return env.ASSETS.fetch(new Request(new URL('/b/', url), request));
   return env.ASSETS.fetch(request);
 }

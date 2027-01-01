@@ -4,6 +4,7 @@
 // the window is a modal dialog, centred over the page, and focus returns to what opened it.
 import { useEffect, useRef, useState } from 'react';
 import { timedFetch } from './timedFetch.js';
+import { bountyAddress } from './bounty-calls.js';
 import { Avatar } from './icons.jsx';
 
 const sum = rows => rows.reduce((total, row) => total + row.amount, 0);
@@ -35,9 +36,9 @@ export default function GotPaidWindow({ rows, onClose, onPaid, onRefused }) {
     for (const row of rows) {
       let answer = null;
       try {
-        const response = await timedFetch(`/api/b/${encodeURIComponent(row.id)}/receipt`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ says: 'received' }) });
+        const response = await timedFetch(bountyAddress(row.id, '/receipt'), { method: 'PUT' });
         const body = await response.json().catch(() => ({}));
-        answer = response.ok ? { ok: true, body } : { ok: false, message: body.error ?? UNREACHABLE };
+        answer = response.ok ? { ok: true, body } : { ok: false, message: body.detail ?? UNREACHABLE };
       } catch {
         answer = { ok: false, message: UNREACHABLE };
       }

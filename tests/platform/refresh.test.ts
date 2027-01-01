@@ -27,7 +27,7 @@ describe('finding bounties', () => {
     r.standin.repositories.set('example-tidepool/ledger', { language: 'TypeScript', visibility: 'public' });
     r.standin.issues.push(issue({ pulls: [{ number: 45, author: 'example-fern', state: 'open', created_at: new Date(NOW - MINUTE).toISOString() }] }));
     await refreshUntilDone(r);
-    const { body } = await askJson(r, handle, '/api/board');
+    const { body } = await askJson(r, handle, '/api/bounties');
     expect(body.bounties).toEqual([{ id: 'bt-aaaaaaaaaaaa', title: 'Skip no months', amount: 45, repository: 'example-tidepool/ledger', language: 'TypeScript', languages: ['TypeScript'], summary: 'Fix the 31st.', solvers: ['example-fern'], automatic: false, poster: 'example-mara', solutions_open: 1, age_days: 4 }]);
     expect(body.open_total).toBe(1);
     expect(body.read_at).toBe(new Date(NOW).toISOString());
@@ -38,8 +38,8 @@ describe('finding bounties', () => {
     r.standin.repositories.set('example-hidden/vault', { language: 'Go', visibility: 'private' });
     r.standin.issues.push(issue({ repository: 'example-hidden/vault', title: 'PRIVATE SAMPLE' }));
     await refreshUntilDone(r);
-    expect((await askJson(r, handle, '/api/board')).body.bounties).toEqual([]);
-    expect((await askJson(r, handle, '/api/b/bt-aaaaaaaaaaaa')).status).toBe(404);
+    expect((await askJson(r, handle, '/api/bounties')).body.bounties).toEqual([]);
+    expect((await askJson(r, handle, '/api/bounties/bt-aaaaaaaaaaaa')).status).toBe(404);
     const held = await dump(r);
     expect(held).not.toContain('vault');
     expect(held).not.toContain('PRIVATE SAMPLE');
@@ -49,7 +49,7 @@ describe('finding bounties', () => {
   it('treats a repository GitHub will not show (404) as not public', async () => {
     r.standin.issues.push(issue({ repository: 'example-gone/vault' }));
     await refreshUntilDone(r);
-    expect((await askJson(r, handle, '/api/board')).body.bounties).toEqual([]);
+    expect((await askJson(r, handle, '/api/bounties')).body.bounties).toEqual([]);
   });
 
   // @guards BD1
@@ -57,12 +57,12 @@ describe('finding bounties', () => {
     r.standin.repositories.set('example-tidepool/ledger', { language: 'Go', visibility: 'public' });
     r.standin.issues.push(issue());
     await refreshUntilDone(r);
-    expect((await askJson(r, handle, '/api/board')).body.count).toBe(1);
+    expect((await askJson(r, handle, '/api/bounties')).body.count).toBe(1);
     r.standin.repositories.get('example-tidepool/ledger')!.visibility = 'private';
     r.clock.at += 15 * MINUTE;
     await refreshUntilDone(r);
-    expect((await askJson(r, handle, '/api/board')).body.count).toBe(0);
-    expect((await askJson(r, handle, '/api/b/bt-aaaaaaaaaaaa')).status).toBe(404);
+    expect((await askJson(r, handle, '/api/bounties')).body.count).toBe(0);
+    expect((await askJson(r, handle, '/api/bounties/bt-aaaaaaaaaaaa')).status).toBe(404);
     expect(await dump(r)).not.toContain('Skip no months');
   });
 
@@ -73,8 +73,8 @@ describe('finding bounties', () => {
     await refreshUntilDone(r);
     r.standin.repositories.get('example-tidepool/ledger')!.visibility = 'private';
     r.clock.at += 6 * MINUTE;
-    expect((await askJson(r, handle, '/api/b/bt-aaaaaaaaaaaa')).status).toBe(404);
-    expect((await askJson(r, handle, '/api/board')).body.count).toBe(0);
+    expect((await askJson(r, handle, '/api/bounties/bt-aaaaaaaaaaaa')).status).toBe(404);
+    expect((await askJson(r, handle, '/api/bounties')).body.count).toBe(0);
   });
 
   it('does not list a malformed or missing block, and records the reason', async () => {
@@ -87,7 +87,7 @@ describe('finding bounties', () => {
       issue({ id: 'bt-eeeeeeeeeeee', number: 53, rawBody: bodyOf(issue({ id: 'bt-eeeeeeeeeeee', repository: 'someone/else' })) })
     );
     await refreshUntilDone(r);
-    expect((await askJson(r, handle, '/api/board')).body.count).toBe(0);
+    expect((await askJson(r, handle, '/api/bounties')).body.count).toBe(0);
     const reasons = (await logged(r)).map(line => line.reason).sort();
     expect(reasons).toEqual(['format-absent', 'format-invalid', 'format-names-another-repository', 'marker-missing']);
     expect((await logged(r)).find(line => line.reason === 'format-absent')?.issue).toBe('https://github.com/example-tidepool/ledger/issues/50');
@@ -98,7 +98,7 @@ describe('finding bounties', () => {
     r.standin.repositories.set('someone/else', { language: 'Go', visibility: 'public' });
     r.standin.issues.push(issue(), issue({ repository: 'someone/else', title: 'A copy', number: 9 }));
     await refreshUntilDone(r);
-    const { body } = await askJson(r, handle, '/api/board');
+    const { body } = await askJson(r, handle, '/api/bounties');
     expect(body.bounties.map((b: { repository: string }) => b.repository)).toEqual(['example-tidepool/ledger']);
   });
 
@@ -109,13 +109,13 @@ describe('finding bounties', () => {
       { number: 46, author: 'example-quill', state: 'closed', created_at: '2026-10-29T01:00:00Z', merged_at: '2026-10-30T00:00:00Z' }
     ] }));
     await refreshUntilDone(r);
-    const response = await handle(new Request('http://board.test/api/b/bt-aaaaaaaaaaaa'), r.env);
+    const response = await handle(new Request('http://board.test/api/bounties/bt-aaaaaaaaaaaa'), r.env);
     const text = await response.text();
     expect(text).not.toContain('A SOLVER WROTE THIS TITLE');
     const { bounty } = JSON.parse(text);
     expect(bounty.solutions.map((s: { number: number; author: string; state: string }) => [s.number, s.author, s.state])).toEqual([[45, 'example-fern', 'open'], [46, 'example-quill', 'open']]);
     expect(bounty.state).toBe('solutions-waiting');
-    expect((await askJson(r, handle, '/api/board')).body.count).toBe(1);
+    expect((await askJson(r, handle, '/api/bounties')).body.count).toBe(1);
   });
 
   it('removes a bounty whose issue GitHub no longer has', async () => {
@@ -125,7 +125,7 @@ describe('finding bounties', () => {
     r.standin.issues.length = 0;
     r.clock.at += 15 * MINUTE;
     await refreshUntilDone(r);
-    expect((await askJson(r, handle, '/api/b/bt-aaaaaaaaaaaa')).status).toBe(404);
+    expect((await askJson(r, handle, '/api/bounties/bt-aaaaaaaaaaaa')).status).toBe(404);
   });
 
   it('a closed bounty: the page keeps it, the board does not', async () => {
@@ -137,8 +137,8 @@ describe('finding bounties', () => {
     entry.closedAt = '2026-10-31T13:00:00Z';
     r.clock.at += 15 * MINUTE;
     await refreshUntilDone(r);
-    expect((await askJson(r, handle, '/api/board')).body.count).toBe(0);
-    const { body } = await askJson(r, handle, '/api/b/bt-aaaaaaaaaaaa');
+    expect((await askJson(r, handle, '/api/bounties')).body.count).toBe(0);
+    const { body } = await askJson(r, handle, '/api/bounties/bt-aaaaaaaaaaaa');
     expect(body.bounty.state).toBe('closed-none');
   });
 
@@ -168,7 +168,7 @@ describe('rate limits', () => {
     await listed(r);
     const first = await refresh(r.env);
     expect(first).toEqual({ requests: LIMITS.anonymous.tick, state: 'budget-spent' });
-    expect((await askJson(r, handle, '/api/board')).body.open_total).toBe(40);
+    expect((await askJson(r, handle, '/api/bounties')).body.open_total).toBe(40);
     // The question took one read; the others went to the first bounties.
     expect(await unread()).toBe(40 - (LIMITS.anonymous.tick - 1));
     r.clock.at += 15 * MINUTE;
@@ -226,14 +226,14 @@ describe('rate limits', () => {
       seed(3);
       for (const entry of r.standin.issues) entry.state = 'closed';
       await refreshUntilDone(r);
-      const before = (await askJson(r, handle, '/api/board')).body.read_at;
+      const before = (await askJson(r, handle, '/api/bounties')).body.read_at;
       r.clock.at += MINUTE;
       const asked = r.standin.requests.length;
       const { calls, env } = counted(r.env);
       expect(await refresh(env)).toEqual({ requests: 1, state: 'done' });
       expect(r.standin.requests.length).toBe(asked + 1);
       expect(calls.n).toBeLessThanOrEqual(10);
-      expect((await askJson(r, handle, '/api/board')).body.read_at).not.toBe(before);
+      expect((await askJson(r, handle, '/api/bounties')).body.read_at).not.toBe(before);
     });
 
     it('gives back what a run reserved and did not spend', async () => {
@@ -269,7 +269,7 @@ describe('rate limits', () => {
     const limited = await refresh(r.env);
     expect(limited.state).toBe('github-unavailable');
     expect(limited.reason).toContain('rate limit');
-    const { body } = await askJson(r, handle, '/api/board');
+    const { body } = await askJson(r, handle, '/api/bounties');
     expect(body.count).toBe(3);
     expect(body.stale).toContain('rate limit');
     expect(body.read_at).toBe(new Date(NOW).toISOString());
@@ -281,7 +281,7 @@ describe('rate limits', () => {
     r.standin.rateLimitAfter = null;
     r.clock.at += 15 * MINUTE;
     expect((await refresh(r.env)).state).toBe('done');
-    expect((await askJson(r, handle, '/api/board')).body.stale).toBeNull();
+    expect((await askJson(r, handle, '/api/bounties')).body.stale).toBeNull();
   });
 
   it('a render that cannot re-read GitHub shows stored facts and says how old they are', async () => {
@@ -290,7 +290,7 @@ describe('rate limits', () => {
     r.standin.rateLimitAfter = 0;
     r.standin.resetAt = Math.floor((r.clock.at + 30 * MINUTE) / 1000);
     r.clock.at += 6 * MINUTE;
-    const { status, body } = await askJson(r, handle, '/api/b/bt-000000000000');
+    const { status, body } = await askJson(r, handle, '/api/bounties/bt-000000000000');
     expect(status).toBe(200);
     expect(body.read_at).toBe(new Date(NOW).toISOString());
   });

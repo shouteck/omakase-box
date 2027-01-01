@@ -13,7 +13,7 @@ import { isOwed } from '../../packages/box-platform/src/store.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { type Fault, StripeStandin } from './stripe-standin.js';
-import { accepting, MINUTE, NOW, type Rig, refreshUntilDone, rig, schemaAt } from './support.js';
+import { accepting, MINUTE, NOW, type Rig, refreshUntilDone, rig, schemaAt, asSent } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const REPO = 'owner/project';
@@ -27,8 +27,8 @@ let stripe: StripeStandin;
 let paypal: PayPalStandin;
 
 const post = async (path: string, body: unknown, token: string) => {
-  const response = await handle(new Request(`${ORIGIN}${path}`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', cookie: `__Host-board_session=${token}` }, body: JSON.stringify(body) }), r.env);
-  return { status: response.status, body: await response.json() as { state?: string; message?: string; url?: string; error?: string } };
+  const response = await handle(new Request(`${ORIGIN}${path}`, { ...asSent(path, body), headers: { origin: ORIGIN, 'content-type': 'application/json', cookie: `__Host-board_session=${token}` } }), r.env);
+  return { status: response.status, body: await response.json() as { state?: string; message?: string; url?: string; detail?: string } };
 };
 async function session(): Promise<string> {
   const token = `session-${OWNER.github_id}`;
@@ -36,11 +36,11 @@ async function session(): Promise<string> {
   await r.env.DB.prepare('INSERT OR REPLACE INTO sessions (token_hash, github_id, login, expires_at) VALUES (?, ?, ?, ?)').bind(digest, OWNER.github_id, OWNER.login, NOW + 86400000 * 30).run();
   return token;
 }
-const byCard = async () => post(`/api/b/${ID}/pay-saved`, { amount: 45 }, await session());
-const openStripe = async () => post(`/api/b/${ID}/pay`, {}, await session());
-const openPayPal = async () => post(`/api/b/${ID}/pay-paypal`, {}, await session());
+const byCard = async () => post(`/api/bounties/${ID}/payment`, { method: 'saved_card', reward: 45 }, await session());
+const openStripe = async () => post(`/api/bounties/${ID}/payment`, { method: 'stripe' }, await session());
+const openPayPal = async () => post(`/api/bounties/${ID}/payment`, { method: 'paypal' }, await session());
 const view = async () => {
-  const response = await handle(new Request(`${ORIGIN}/api/b/${ID}/payment`, { headers: { cookie: `__Host-board_session=${await session()}` } }), r.env);
+  const response = await handle(new Request(`${ORIGIN}/api/bounties/${ID}/payment`, { headers: { cookie: `__Host-board_session=${await session()}` } }), r.env);
   return await response.json() as { needs: string | null; can_pay: boolean; can_pay_paypal: boolean; payment: { state: string; charge: { state: string; words: string } | null } };
 };
 type Row = { state: string; provider: string | null; at: number; unsent: number | null; payment_intent: string | null };
@@ -124,7 +124,7 @@ describe('a: no usable answer before the payment request', () => {
   it('the saved-card click says Stripe could not be reached, also while automatic payment is on', async () => {
     await setUp();
     failing('card copy', 'drop');
-    expect(await byCard()).toMatchObject({ status: 409, body: { state: 'refused', message: `${NOT_REACHED} Next: try again.` } });
+    expect(await byCard()).toMatchObject({ status: 409, body: { state: 'refused', detail: `${NOT_REACHED} Next: try again.` } });
     await notHeld();
   });
 
@@ -367,7 +367,7 @@ describe('a page that could not be made, or came back late', () => {
     };
     const answer = await openStripe();
     expect(answer.body.url).toBeUndefined();
-    expect(answer.body.error).toContain('This bounty changed while the page was opening.');
+    expect(answer.body.detail).toContain('This bounty changed while the page was opening.');
     expect([...stripe.sessions.values()].map(one => one.status)).toEqual(['expired']);
     expect(await row()).toMatchObject({ state: 'looked', payment_intent: null });
   });
@@ -396,7 +396,7 @@ describe('a page that could not be made, or came back late', () => {
     };
     const answer = await openPayPal();
     expect(answer.body.url).toBeUndefined();
-    expect(answer.body.error).toContain('This bounty changed while the page was opening.');
+    expect(answer.body.detail).toContain('This bounty changed while the page was opening.');
     expect(await row()).toMatchObject({ state: 'looked', payment_intent: null });
   });
 });

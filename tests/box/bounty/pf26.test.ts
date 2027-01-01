@@ -129,7 +129,7 @@ describe('status on a taken bounty', { timeout: 120000 }, () => {
     const asked = boardRequests();
     expect(asked.length).toBeGreaterThan(0);
     for (const request of asked) {
-      expect([request.method, request.path]).toEqual(request.path.endsWith('/changed') ? ['POST', `/api/bounties/${id}/changed`] : ['GET', `/bounties/${id}.json`]);
+      expect([request.method, request.path]).toEqual(request.path.endsWith('/refresh') ? ['POST', `/api/bounties/${id}/refresh`] : ['GET', `/bounties/${id}.json`]);
       expect(Object.keys(request.headers).filter(name => /cookie|authorization/i.test(name))).toEqual([]);
     }
   }));

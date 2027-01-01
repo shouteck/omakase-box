@@ -1,5 +1,5 @@
 // Your page's payment card, in a real browser: what is due, the tabs by way of payment, the saved card's tick boxes and
-// window, a declined row, a payment on its way. /api/me and /api/b/*/pay-saved are answered by fixtures, so each test
+// window, a declined row, a payment on its way. /api/me and a saved-card payment are answered by fixtures, so each test
 // shows exactly the rows it sets and the requests the card sends are the ones it checks.
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type LocalBoard, startLocal } from '../../packages/box-platform/src/local.js';
 import { NOW, SCHEMA } from './support.js';
 import { pageEvidence } from './page-evidence.js';
+import { onStep } from './pages-steps.js';
 const evidence = pageEvidence();
 
 const PACKAGE = fileURLToPath(new URL('../../packages/box-platform/', import.meta.url));
@@ -37,8 +38,8 @@ describe('Your page: the payment card', () => {
     await page.route('**/api/me', route => route.fulfill({ json: me }));
     await page.route('**/api/ways', route => route.fulfill({ json: { by_hand: true, one_click: [], on_merge: false } }));
     const calls = { payment: 0 };
-    await page.route(/\/api\/b\/[^/]+\/payment$/, route => { calls.payment += 1; return route.fulfill({ json: answer }); });
-    await page.route(/\/api\/b\/[^/]+\/pay-saved$/, async route => {
+    await page.route(/\/api\/bounties\/[^/]+\/payment$/, route => { calls.payment += 1; return route.fulfill({ json: answer }); });
+    await onStep(page, 'pay-saved', async route => {
       sent.push({ body: route.request().postData() ?? '' });
       await route.fulfill({ status: 200, json: { state: 'paid', message: 'Paid.' } });
     });
@@ -74,7 +75,7 @@ describe('Your page: the payment card', () => {
     expect(await page.locator('.pc-win h3').innerText()).toBe('Pay $45 to 1 solver?');
     await page.locator('.pc-win .yes').click();
     await expect.poll(() => sent.length).toBe(1);
-    expect(JSON.parse(sent[0]?.body ?? '{}')).toEqual({ amount: 45 });
+    expect(JSON.parse(sent[0]?.body ?? '{}')).toEqual({ method: 'saved_card', reward: 45 });
     await close();
   });
 

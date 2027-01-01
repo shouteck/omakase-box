@@ -121,7 +121,7 @@ export default function BountyView() {
     let live = true;
     (async () => {
       try {
-        const response = await timedFetch(`/api/b/${encodeURIComponent(id)}`);
+        const response = await timedFetch(`/api/bounties/${encodeURIComponent(id)}`);
         if (response.status === 404) { if (live) setAnswer({ missing: true }); return; }
         if (!response.ok) throw new Error('no answer');
         const body = await response.json();

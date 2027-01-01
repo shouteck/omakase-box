@@ -1,13 +1,16 @@
 // /openapi.json: the three calls of calls.ts as an OpenAPI 3.1 description, for the origin that was asked.
 import { type Call, CALLS, FIND_BOUNTIES, GET_BOUNTY, PRODUCT, type Schema } from './calls.js';
+import { PROBLEM_TYPE } from './problems.js';
 
-const ERROR: Schema = { type: 'object', properties: { error: { type: 'string' } }, required: ['error'] };
-const NOT_FOUND: Schema = { type: 'object', properties: { error: { type: 'string' }, not_listed: { type: 'object', properties: { reason: { type: 'string' }, issues: { type: 'array', items: { type: 'string' } } }, required: ['reason', 'issues'] } }, required: ['error'] };
+// RFC 9457 problem details (problems.ts): programs go by `type`, people read `detail`.
+const PROBLEM: Record<string, Schema> = { type: { type: 'string' }, title: { type: 'string' }, status: { type: 'integer' }, detail: { type: 'string' } };
+const ERROR: Schema = { type: 'object', properties: PROBLEM, required: Object.keys(PROBLEM) };
+const NOT_FOUND: Schema = { type: 'object', properties: { ...PROBLEM, not_listed: { type: 'object', properties: { reason: { type: 'string' }, issues: { type: 'array', items: { type: 'string' } } }, required: ['reason', 'issues'] } }, required: Object.keys(PROBLEM) };
 
 const content = (type: string, schema: Schema, description: string) => ({ description, content: { [type]: { schema } } });
 const refusals: Readonly<Record<string, object>> = {
-  [FIND_BOUNTIES.name]: { 400: content('application/json', ERROR, 'What is wrong with the request, and the next step.') },
-  [GET_BOUNTY.name]: { 404: content('application/json', NOT_FOUND, 'Not on Omakase Box, and the next step.') }
+  [FIND_BOUNTIES.name]: { 400: content(PROBLEM_TYPE, ERROR, 'What is wrong with the request, and the next step.') },
+  [GET_BOUNTY.name]: { 404: content(PROBLEM_TYPE, NOT_FOUND, 'Not on Omakase Box, and the next step.') }
 };
 
 const operation = (call: Call) => ({

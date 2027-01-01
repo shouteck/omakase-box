@@ -9,7 +9,7 @@ import { settlePayPal } from '../../packages/box-platform/src/paypal-pay.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
-import { accepting, MINUTE, NOW, refreshUntilDone, rig, type Rig } from './support.js';
+import { accepting, MINUTE, NOW, refreshUntilDone, rig, type Rig, asSent, REMOVE, stepOf } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const [LEDGER, LITE] = ['example-org/ledger', 'example-org/lite'];
@@ -32,7 +32,7 @@ async function signIn(who: { github_id: number; login: string }): Promise<string
 }
 const get = async (path: string, token?: string) => (await handle(new Request(`${ORIGIN}${path}`, { headers: token ? { cookie: `__Host-board_session=${token}` } : {} }), r.env)).json() as Promise<any>;
 const post = async (path: string, body: unknown, token: string | null = owner) => {
-  const response = await handle(new Request(`${ORIGIN}${path}`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', ...(token === null ? {} : { cookie: `__Host-board_session=${token}` }) }, body: JSON.stringify(body) }), r.env);
+  const response = await handle(new Request(`${ORIGIN}${path}`, { ...asSent(path, body), headers: { origin: ORIGIN, 'content-type': 'application/json', ...(token === null ? {} : { cookie: `__Host-board_session=${token}` }) } }), r.env);
   return { status: response.status, body: await response.json() as any };
 };
 const setup = async () => (await get('/api/me', owner)).pay;
@@ -43,14 +43,14 @@ async function save(provider: Provider, maximum?: number): Promise<{ status: num
   if (provider === 'stripe') {
     expect((await post('/api/me/card', {})).status).toBe(200);
     stripe.sessionCustomer = (await r.env.DB.prepare('SELECT customer_id FROM pay_settings WHERE github_id = ?').bind(OWNER.github_id).first<{ customer_id: string }>())!.customer_id;
-    return post('/api/me/card/saved', { session: 'cs_test_1', ...sent });
+    return post('/api/me/card', { session: 'cs_test_1', ...sent });
   }
   expect((await post('/api/me/paypal/vault', {})).status).toBe(200);
   return post('/api/me/paypal/vault/saved', { setup_token: 'SETUP1', ...sent });
 }
 /** The owner turns the switch on, as How you pay does. */
 async function switchOn(maximum: number): Promise<void> {
-  expect((await post('/api/me/pay', { automatic: true, maximum })).status).toBe(200);
+  expect((await post('/api/me/payment-settings', { automatic: true, maximum })).status).toBe(200);
 }
 /** A card saved, then the switch turned on: what an owner who wants automatic payment does. */
 async function saveOn(provider: Provider, maximum: number): Promise<{ status: number; body: any }> {
@@ -137,13 +137,13 @@ describe.each(['stripe'] as const)('PF59 through %s: one saved method and one ma
     await solver(provider); await saveOn(provider, 25);
     const id = await merged(60);
     await settle();
-    const view = await get(`/api/b/${id}/payment`, owner);
+    const view = await get(`/api/bounties/${id}/payment`, owner);
     expect(view.payment).toMatchObject({ state: 'owed', owed: { to: SOLVER.login, amount: 60 }, recorded_paid: null });
     expect(view.payment.charge.words).toContain('above the most the owner lets one bounty be paid automatically');
     expect((await bounty(id)).payment.charge.words).toBe(view.payment.charge.words);
     expect(JSON.stringify(await bounty(id)), 'the maximum itself is private').not.toMatch(/\$25|"maximum"/);
     expect(view[provider === 'stripe' ? 'can_pay' : 'can_pay_paypal']).toBe(true);
-    const click = await post(`/api/b/${id}/${provider === 'stripe' ? 'pay' : 'pay-paypal'}`, {});
+    const click = await post(...stepOf(id, provider === 'stripe' ? 'pay' : 'pay-paypal'));
     expect(click.status).toBe(200);
     expect(provider === 'stripe' ? [...stripe.sessions.values()].at(-1)!.amount_total / 100 : Number(paypal.orders.at(-1)!.amount)).toBe(60);
   });
@@ -158,7 +158,7 @@ describe.each(['stripe'] as const)('PF59 through %s: one saved method and one ma
   // Must fail: a method is never saved without its maximum.
   it.each([0, -1, 1.5, '25', 100001])('a maximum that is not whole dollars from 1 to 100000 saves nothing: %s', async maximum => {
     const answer = await save(provider, maximum as number);
-    expect(answer).toMatchObject({ status: 400, body: { error: expect.stringContaining('Nothing was saved.') } });
+    expect(answer).toMatchObject({ status: 400, body: { detail: expect.stringContaining('Nothing was saved.') } });
     expect(answer.body.needs_maximum).toBeUndefined();
     expect((await setup()).automatic).toMatchObject({ state: 'none', maximum: 100000 });
     expect(await setup()).toMatchObject({ card: null });
@@ -182,12 +182,12 @@ describe.each(['stripe'] as const)('PF59 through %s: one saved method and one ma
 
   it('turned off, nothing is paid; turned on again, what merged meanwhile stays with the owner', async () => {
     await solver(provider); await saveOn(provider, 25);
-    const off = await post('/api/me/pay', { automatic: false });
+    const off = await post('/api/me/payment-settings', { automatic: false });
     expect(off.body.pay.automatic).toMatchObject({ state: 'off', maximum: 25 });
     const meanwhile = await merged(10); await settle();
     expect(taken()).toEqual([]);
     expect((await bounty(meanwhile)).automatic_payment).toBe(false);
-    expect((await post('/api/me/pay', { automatic: true, maximum: 25 })).body.pay.automatic).toMatchObject({ state: 'on', maximum: 25 });
+    expect((await post('/api/me/payment-settings', { automatic: true, maximum: 25 })).body.pay.automatic).toMatchObject({ state: 'on', maximum: 25 });
     await settle(); expect(taken()).toEqual([]);
     await merged(12); await settle();
     expect(taken()).toEqual([12]);
@@ -195,7 +195,7 @@ describe.each(['stripe'] as const)('PF59 through %s: one saved method and one ma
 
   it('removing the last saved method turns it off, and saving one again leaves it off at the maximum kept', async () => {
     await solver(provider); await saveOn(provider, 25);
-    const removed = provider === 'stripe' ? await post('/api/me/pay', { remove_card: true }) : await post('/api/me/paypal/vault/remove', {});
+    const removed = provider === 'stripe' ? await post('/api/me/card', REMOVE) : await post('/api/me/paypal/vault/remove', {});
     expect(removed.status).toBe(200);
     expect((await setup()).automatic).toMatchObject({ state: 'none' });
     await merged(10); await settle();
@@ -207,7 +207,7 @@ describe.each(['stripe'] as const)('PF59 through %s: one saved method and one ma
   it('a raised maximum covers later merges only; one already refused stays with the owner', async () => {
     await solver(provider); await saveOn(provider, 25);
     const refused = await merged(30); await settle();
-    expect((await post('/api/me/pay', { maximum: 50 })).status).toBe(200);
+    expect((await post('/api/me/payment-settings', { maximum: 50 })).status).toBe(200);
     await settle(); expect(taken()).toEqual([]);
     expect(await bounty(refused)).toMatchObject({ automatic_payment: false, automatic_payment_to: [] });
     await merged(30); await settle();
@@ -237,10 +237,10 @@ describe.each(['stripe'] as const)('PF59 through %s: one saved method and one ma
 
   it('only the signed-in owner, from the board\'s own page, can set it', async () => {
     await saveOn(provider, 25);
-    expect((await post('/api/me/pay', { maximum: 90 }, null)).status).toBe(401);
-    const foreign = await handle(new Request(`${ORIGIN}/api/me/pay`, { method: 'POST', headers: { origin: 'https://evil.test', 'content-type': 'application/json', cookie: `__Host-board_session=${owner}` }, body: '{"maximum":90}' }), r.env);
+    expect((await post('/api/me/payment-settings', { maximum: 90 }, null)).status).toBe(401);
+    const foreign = await handle(new Request(`${ORIGIN}/api/me/payment-settings`, { method: 'PATCH', headers: { origin: 'https://evil.test', 'content-type': 'application/json', cookie: `__Host-board_session=${owner}` }, body: '{"maximum":90}' }), r.env);
     expect(foreign.status).toBe(403);
-    expect((await post('/api/me/pay', { maximum: 90 }, await signIn({ github_id: 9100, login: 'example-someone' }))).status).toBe(200);
+    expect((await post('/api/me/payment-settings', { maximum: 90 }, await signIn({ github_id: 9100, login: 'example-someone' }))).status).toBe(200);
     expect((await setup()).automatic).toMatchObject({ maximum: 25 });
   });
 
@@ -255,7 +255,7 @@ describe.each(['stripe'] as const)('PF59 through %s: a method saved with no maxi
     expect(taken()).toEqual([]);
     expect(await bounty(early)).toMatchObject({ automatic_payment: false, automatic_payment_to: [] });
     expect((await get('/api/me', owner)).bounties.list[0]).toMatchObject({ stage: 'due', note: null });
-    expect((await post('/api/me/pay', { automatic: true, maximum: 50 })).body.pay.automatic).toEqual({ state: 'on', maximum: 50 });
+    expect((await post('/api/me/payment-settings', { automatic: true, maximum: 50 })).body.pay.automatic).toEqual({ state: 'on', maximum: 50 });
     await settle(); expect(taken(), 'merged before the maximum was set').toEqual([]);
     await merged(11); await settle();
     expect(taken()).toEqual([11]);
@@ -265,7 +265,7 @@ describe.each(['stripe'] as const)('PF59 through %s: a method saved with no maxi
     await leftover();
     expect((await save(provider)).status).toBe(200);
     expect((await setup()).automatic).toEqual({ state: 'off', maximum: 100000 });
-    expect((await post('/api/me/pay', { automatic: false })).body.pay.automatic).toEqual({ state: 'off', maximum: 100000 });
+    expect((await post('/api/me/payment-settings', { automatic: false })).body.pay.automatic).toEqual({ state: 'off', maximum: 100000 });
   });
 });
 
@@ -276,13 +276,13 @@ describe.each(['stripe'] as const)('PF59 through %s: the maximum and automatic p
     expect((await setup()).automatic).toEqual({ state: 'off', maximum: 100000 });
   });
   it('the first method keeps the owner\'s own maximum, and automatic payment stays off', async () => {
-    expect((await post('/api/me/pay', { maximum: 30 })).status).toBe(200);
+    expect((await post('/api/me/payment-settings', { maximum: 30 })).status).toBe(200);
     expect((await save(provider)).status).toBe(200);
     expect((await setup()).automatic).toEqual({ state: 'off', maximum: 30 });
   });
   it('replacing the method while automatic payment is off keeps it off', async () => {
     await saveOn(provider, 25);
-    await post('/api/me/pay', { automatic: false });
+    await post('/api/me/payment-settings', { automatic: false });
     expect((await save(provider)).status).toBe(200);
     expect((await setup()).automatic).toEqual({ state: 'off', maximum: 25 });
   });
@@ -304,17 +304,17 @@ describe.each(['stripe'] as const)('PF59 through %s: the payment line of the own
     const id = await merged(20);
     expect(await toolSays(id)).toBe('owner');
     await settle(); expect(await toolSays(id)).toBe('owner');
-    await post('/api/me/pay', { automatic: true, maximum: 50 }); await settle();
+    await post('/api/me/payment-settings', { automatic: true, maximum: 50 }); await settle();
     expect(taken()).toEqual([]);
     expect(await toolSays(id), 'merged before it was turned on').toBe('owner');
   });
 
   it('turned off the owner pays, also once it is on again', async () => {
     await solver(provider); await saveOn(provider, 25);
-    await post('/api/me/pay', { automatic: false });
+    await post('/api/me/payment-settings', { automatic: false });
     const id = await merged(10); await settle();
     expect(await toolSays(id)).toBe('owner');
-    await post('/api/me/pay', { automatic: true, maximum: 25 }); await settle();
+    await post('/api/me/payment-settings', { automatic: true, maximum: 25 }); await settle();
     expect(taken()).toEqual([]);
     expect(await toolSays(id)).toBe('owner');
   });
@@ -325,10 +325,10 @@ describe.each(['stripe'] as const)('PF59 through %s: the payment line of the own
 describe.each(['stripe'] as const)('S5 through %s: money sent by hand and not marked is never also charged', provider => {
   it('(a) automatic off, sent by hand, automatic on: no charge', async () => {
     await solver(provider); await saveOn(provider, 100);
-    await post('/api/me/pay', { automatic: false });
+    await post('/api/me/payment-settings', { automatic: false });
     const id = await merged(20); await settle();
     expect(await stateOf(id)).toBeNull();
-    expect((await post('/api/me/pay', { automatic: true, maximum: 100 })).body.pay.automatic).toMatchObject({ state: 'on' });
+    expect((await post('/api/me/payment-settings', { automatic: true, maximum: 100 })).body.pay.automatic).toMatchObject({ state: 'on' });
     await settle();
     expect(taken()).toEqual([]);
   });
@@ -344,10 +344,10 @@ describe.each(['stripe'] as const)('S5 through %s: money sent by hand and not ma
     if (provider === 'stripe') stripe.card = 'declined'; else paypal.vaultDeclined = true;
     const id = await merged(20); await settle();
     expect(await stateOf(id)).toBe('declined');
-    await post('/api/me/pay', { automatic: false });
+    await post('/api/me/payment-settings', { automatic: false });
     await r.env.DB.prepare(provider === 'stripe' ? `UPDATE pay_settings SET payment_method = 'pm_new'` : `UPDATE paypal_vault SET payment_token = 'VAULTNEW'`).run();
     stripe.card = 'ok'; paypal.vaultDeclined = false;
-    await post('/api/me/pay', { automatic: true, maximum: 100 });
+    await post('/api/me/payment-settings', { automatic: true, maximum: 100 });
     await settle();
     expect(taken()).toEqual([]);
   });
@@ -355,7 +355,7 @@ describe.each(['stripe'] as const)('S5 through %s: money sent by hand and not ma
     await saveOn(provider, 10);
     const id = await merged(20); await settle();
     expect(await stateOf(id)).toBe('refused-over-limit');
-    await post('/api/me/pay', { automatic: true, maximum: 100 });
+    await post('/api/me/payment-settings', { automatic: true, maximum: 100 });
     await settle();
     expect(taken()).toEqual([]);
   });
@@ -372,7 +372,7 @@ describe('PF59: saving a card never turns automatic payment on', () => {
     expect(await row()).toBeNull();
     const early = await merged(10); await settle();
     expect(taken()).toEqual([]);
-    expect((await get(`/api/b/${early}/payment`, owner)).payment).toMatchObject({ state: 'owed', owed: { to: SOLVER.login, amount: 10 } });
+    expect((await get(`/api/bounties/${early}/payment`, owner)).payment).toMatchObject({ state: 'owed', owed: { to: SOLVER.login, amount: 10 } });
     await switchOn(50); await settle();
     expect(taken()).toEqual([]);
     await merged(11); await settle();
@@ -390,14 +390,14 @@ describe('PF59: saving a card never turns automatic payment on', () => {
     r.clock.at += 60 * MINUTE;
     expect((await save('stripe')).status).toBe(200);
     expect(await row()).toEqual(on);
-    await post('/api/me/pay', { automatic: false });
+    await post('/api/me/payment-settings', { automatic: false });
     expect((await save('stripe')).status).toBe(200);
     expect(await row()).toEqual({ maximum: 25, on_at: null });
   });
 
   it('removed and saved again, it is off', async () => {
     await save('stripe'); await switchOn(25);
-    expect((await post('/api/me/pay', { remove_card: true })).status).toBe(200);
+    expect((await post('/api/me/card', REMOVE)).status).toBe(200);
     expect((await save('stripe')).status).toBe(200);
     expect(await row()).toEqual({ maximum: 25, on_at: null });
   });

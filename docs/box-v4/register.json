@@ -277,6 +277,8 @@
   "packages/box-platform/src/accept.ts": "not pinned",
   "packages/box-platform/src/accepted-call.ts": "not pinned",
   "packages/box-platform/src/api.ts": "not pinned",
+  "packages/box-platform/src/problems.ts": "not pinned",
+  "packages/box-platform/src/routes.ts": "not pinned",
   "packages/box-platform/src/changed-call.ts": "not pinned",
   "packages/box-platform/src/circle.ts": "not pinned",
   "packages/box-platform/src/calls.ts": "not pinned",

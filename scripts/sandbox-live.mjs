@@ -311,7 +311,7 @@ export function buildContext(o) {
       return parsed;
     },
     board: async (actor, method, path, body) => {
-      const headers = { connection: 'close', ...(actor === undefined ? {} : { cookie: `__Host-board_session=${o.sessions[actor]}` }), ...(method === 'POST' ? { origin: o.board.url, 'content-type': 'application/json' } : {}) };
+      const headers = { connection: 'close', ...(actor === undefined ? {} : { cookie: `__Host-board_session=${o.sessions[actor]}` }), ...(method === 'GET' ? {} : { origin: o.board.url, 'content-type': 'application/json' }) };
       const init = { method, headers, redirect: 'error', signal: AbortSignal.timeout(10000), ...(body === undefined ? {} : { body: JSON.stringify(body) }) };
       const response = await fetch(o.board.url + path, init);
       const text = await response.text();
@@ -382,7 +382,7 @@ export function buildContext(o) {
     },
     /** Automatic payment on or off, through the board's own pay route. Turning it on sends the maximum back; it never reaches back to a bounty. */
     setAutomatic: async (on, maximum) => {
-      const response = await ctx.board('owner', 'POST', '/api/me/pay', on ? { automatic: true, maximum } : { automatic: false });
+      const response = await ctx.board('owner', 'PATCH', '/api/me/payment-settings', on ? { automatic: true, maximum } : { automatic: false });
       if (response.status !== 200) throw new Error(`pay answered ${response.status}`);
     },
     bountyPage: id => `${o.board.url}/b/${id}/`,

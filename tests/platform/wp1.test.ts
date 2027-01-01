@@ -1,4 +1,4 @@
-// WP1: the tool tells the website of a post (POST /api/bounties/<id>/posted). The website believes nothing in the call:
+// WP1: the tool tells the website of a post (PUT /api/bounties/<id>). The website believes nothing in the call:
 // it reads the issue from GitHub and lists it by the minute run's own code. Real route, real run, the GitHub stand-in.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
@@ -20,10 +20,10 @@ afterEach(async () => { await r.close(); });
 
 const issue = (over: Partial<StandinIssue> = {}): StandinIssue => ({ id: ID, repository: REPOSITORY, number: 1, title: 'Fix it', task: 'Fix it.', poster: 'example-mara', amount: 45, createdAt: new Date(NOW).toISOString(), state: 'open', ...over });
 const call = async (path: string, body: unknown, env: Rig['env'] = r.env) => {
-  const response = await handle(new Request(`${ORIGIN}${path}`, { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) }), env);
+  const response = await handle(new Request(`${ORIGIN}${path}`, { method: 'PUT', body: typeof body === 'string' ? body : JSON.stringify(body) }), env);
   return { status: response.status, body: await response.json() as any };
 };
-const posted = (id = ID, repository = REPOSITORY, number = 1, env?: Rig['env']) => call(`/api/bounties/${id}/posted`, { repository, issue: number }, env);
+const posted = (id = ID, repository = REPOSITORY, number = 1, env?: Rig['env']) => call(`/api/bounties/${id}`, { repository, issue_number: number }, env);
 const rows = async () => (await r.env.DB.prepare('SELECT id, amount, repository, issue_number FROM bounties ORDER BY id').all<{ id: string; amount: number; repository: string; issue_number: number }>()).results;
 const used = async () => Number((await r.env.DB.prepare(`SELECT value FROM meta WHERE key = 'budget_used'`).first<{ value: string }>())?.value ?? 0);
 const repositories = async () => (await r.env.DB.prepare('SELECT name FROM repositories').all<{ name: string }>()).results;
@@ -36,7 +36,7 @@ describe('a posted call lists a bounty', () => {
   it('a. the amount posted is the amount held, though the issue is edited right after', async () => {
     r.standin.issues = [issue()];
     const answer = await posted();
-    expect(answer.status).toBe(200);
+    expect(answer.status).toBe(201);
     expect(answer.body.bounty).toMatchObject({ id: ID, reward: { amount: 45 }, state: 'open' });
     expect(await used(), 'the reads of one call are bounded').toBeLessThanOrEqual(3);
     r.standin.issues[0]!.amount = 900;
@@ -75,21 +75,21 @@ describe('a posted call lists a bounty', () => {
 
   it('b. a value of the wrong shape is refused before GitHub is read', async () => {
     r.standin.issues = [issue()];
-    const good = { repository: REPOSITORY, issue: 1 };
-    const bad: unknown[] = ['not json', null, {}, { ...good, repository: 'ledger' }, { ...good, repository: 'a/b/c' }, { ...good, repository: 'example-org/..' }, { ...good, repository: `example-org/${'x'.repeat(101)}` }, { ...good, issue: '1' }, { ...good, issue: 0 }, { ...good, issue: 1.5 }, { ...good, issue: 1e12 }];
-    for (const body of bad) expect((await call(`/api/bounties/${ID}/posted`, body)).status, JSON.stringify(body)).toBe(400);
-    expect((await call('/api/bounties/bt-nope/posted', good)).status).toBe(400);
+    const good = { repository: REPOSITORY, issue_number: 1 };
+    const bad: unknown[] = ['not json', null, {}, { ...good, repository: 'ledger' }, { ...good, repository: 'a/b/c' }, { ...good, repository: 'example-org/..' }, { ...good, repository: `example-org/${'x'.repeat(101)}` }, { ...good, issue_number: '1' }, { ...good, issue_number: 0 }, { ...good, issue_number: 1.5 }, { ...good, issue_number: 1e12 }];
+    for (const body of bad) expect((await call(`/api/bounties/${ID}`, body)).status, JSON.stringify(body)).toBe(400);
+    expect((await call('/api/bounties/bt-nope', good)).status).toBe(400);
     expect(await used()).toBe(0);
     expect(await rows()).toEqual([]);
   });
 
-  it('c. above the poster\'s maximum: the public answer\'s own 404 with not_listed, stored as the minute run stores it', async () => {
+  it('c. above the poster\'s maximum: the public answer\'s own not_listed, as 409, stored as the minute run stores it', async () => {
     const env = { ...r.env, DEFAULT_MAXIMUM_FOR_TESTING: '10' };
     r.standin.issues = [issue()];
     const answer = await posted(ID, REPOSITORY, 1, env);
-    expect(answer.status).toBe(404);
+    expect([answer.status, answer.body.type]).toEqual([409, 'https://omakasebox.dev/problems/above-maximum']);
     expect(answer.body.not_listed).toEqual({ reason: 'above-maximum', issues: [`${REPOSITORY}#1`] });
-    expect(answer.body).toEqual((await publicAnswer()).body);
+    expect(answer.body.not_listed).toEqual((await publicAnswer()).body.not_listed);
     const kept = async () => (await r.env.DB.prepare(`SELECT key, value FROM meta WHERE key LIKE 'above_maximum/%'`).all()).results;
     const afterCall = await kept();
     await refresh(env);
@@ -102,23 +102,23 @@ describe('a posted call lists a bounty', () => {
     await posted();
     for (let n = 2; n <= 10; n += 1) expect((await posted(OTHER_ID, REPOSITORY, n)).status).toBe(404);
     const over = await posted(OTHER_ID, REPOSITORY, 11);
-    expect(over.status).toBe(202);
+    expect(over.status).toBe(429);
     const before = await used();
-    expect((await posted(OTHER_ID, REPOSITORY, 12)).status).toBe(202);
+    expect((await posted(OTHER_ID, REPOSITORY, 12)).status).toBe(429);
     expect(await used()).toBe(before);
-    // The accept call still reads GitHub: a comment that is not there is its 409, not its 202.
-    expect((await call(`/api/bounties/${ID}/accepted`, { comment: 12345 })).status).toBe(409);
+    // The accept call still reads GitHub: a comment that is not there is its 409, not its 429.
+    expect((await call(`/api/bounties/${ID}/acceptance`, { comment_id: 12345 })).status).toBe(409);
   });
 
-  it('e. GitHub silent: 202, no run lists it, and the next call does', async () => {
+  it('e. GitHub silent: 503, no run lists it, and the next call does', async () => {
     r.standin.issues = [issue()];
     const answer = await posted(ID, REPOSITORY, 1, { ...r.env, GITHUB_API: 'http://127.0.0.1:9' });
-    expect(answer.status).toBe(202);
+    expect(answer.status).toBe(503);
     expect(await rows()).toEqual([]);
     r.clock.at += MINUTE;
     await refresh(r.env);
     expect(await rows()).toEqual([]);
-    expect((await posted()).status).toBe(200);
+    expect((await posted()).status).toBe(201);
     expect(await rows()).toEqual([{ id: ID, amount: 45, repository: REPOSITORY, issue_number: 1 }]);
   });
 
@@ -161,7 +161,7 @@ describe('whether a reward may be posted', () => {
     for (const one of r.standin.issues) {
       const allowed = await answer(one.amount, env, r.standin.idOf(one.poster));
       const listed = await posted(one.id, REPOSITORY, one.number, env);
-      expect([one.amount, allowed]).toEqual([one.amount, listed.status === 200]);
+      expect([one.amount, allowed]).toEqual([one.amount, listed.status === 201]);
     }
     expect((await rows()).map(row => row.amount)).toEqual([44, 45]);
   });

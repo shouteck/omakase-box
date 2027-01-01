@@ -5,7 +5,7 @@ import { handle } from '../../packages/box-platform/src/api.js';
 import { type BountyPayment, notCounted, paymentOf } from '../../packages/box-platform/src/payments.js';
 import { decidePay, payeeFacts } from '../../packages/box-platform/src/charge.js';
 import { type StandinIssue, type StandinPull } from '../../packages/box-platform/standin/standin.js';
-import { byCommand, MINUTE, NOW, rig, type Rig, refreshUntilDone, recordByHand } from './support.js';
+import { byCommand, MINUTE, NOW, rig, type Rig, refreshUntilDone, recordByHand, asSent } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const DAY = 86400000;
@@ -130,7 +130,7 @@ describe('on the real routes', () => {
     await send(jar, `${back.pathname}${back.search}`);
     return jar;
   }
-  const post = (jar: Jar | null, id: string, what: string, body: unknown, origin = ORIGIN) => send(jar, `/api/b/${id}/${what}`, { method: 'POST', headers: { 'content-type': 'application/json', origin }, body: JSON.stringify(body) });
+  const post = (jar: Jar | null, id: string, what: string, body: unknown, origin = ORIGIN) => send(jar, `/api/bounties/${id}/${what}`, { ...asSent(`/${what}`, body), headers: { 'content-type': 'application/json', origin } });
   const facts = async (id: string) => (await (await send(null, `/bounties/${id}.json`)).json() as any).bounty.payment;
   const clicks = async () => (await r.env.DB.prepare('SELECT COUNT(*) AS n FROM paid_clicks').first<{ n: number }>())?.n;
   async function reread(): Promise<void> {
@@ -227,7 +227,7 @@ describe('on the real routes', () => {
 
   it('words: nothing on any payment surface says funded, guaranteed or escrow as a claim', async () => {
     await recordByHand(r.env.DB, ID, SOLVER, new Date(r.clock.at).toISOString(), 50);
-    const paths = [`/bounties/${ID}.json`, `/bounties/${TWO}.json`, `/api/b/${ID}/payment`, '/bounties.json', '/api/board'];
+    const paths = [`/bounties/${ID}.json`, `/bounties/${TWO}.json`, `/api/bounties/${ID}/payment`, '/bounties.json', '/api/bounties'];
     for (const path of paths) {
       const text = await (await send(null, path)).text();
       for (const sentence of text.split(/(?<=[.!?])\s+|"/)) if (/\b(funded|guarantee[sd]?|escrow)\b/i.test(sentence)) expect(sentence).toMatch(/\b(never|not|no)\b/i);

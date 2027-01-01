@@ -3,12 +3,12 @@ import { handle } from '../../packages/box-platform/src/api.js';
 import { settleCharges } from '../../packages/box-platform/src/charge.js';
 import { settlePayPal } from '../../packages/box-platform/src/paypal-pay.js';
 import type { Env } from '../../packages/box-platform/src/github.js';
-import { accepting, refreshUntilDone, rig, MINUTE, NOW, type Rig } from './support.js';
+import { accepting, refreshUntilDone, rig, MINUTE, NOW, type Rig, asSent } from './support.js';
 import { StripeStandin } from './stripe-standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
 
-// The owner's click on the saved card (POST /api/b/<id>/pay-saved). Stripe only. It shares one claim with the scheduled run.
+// The owner's click on the saved card (POST /api/bounties/<id>/payment, method saved_card). Stripe only. It shares one claim with the scheduled run.
 const ORIGIN = 'https://board.test';
 const REPO = 'owner/project';
 const OWNER = { github_id: 8001, login: 'owner' };
@@ -20,7 +20,7 @@ let paypal: PayPalStandin;
 const id = 'bt-000000000012';
 let issue: StandinIssue;
 const get = async (path: string, token?: string) => handle(new Request(`${ORIGIN}${path}`, { headers: token ? { cookie: `__Host-board_session=${token}` } : {} }), r.env);
-const post = async (path: string, body: unknown, token?: string) => handle(new Request(`${ORIGIN}${path}`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', ...(token ? { cookie: `__Host-board_session=${token}` } : {}) }, body: JSON.stringify(body) }), r.env);
+const post = async (path: string, body: unknown, token?: string) => handle(new Request(`${ORIGIN}${path}`, { ...asSent(path, body), headers: { origin: ORIGIN, 'content-type': 'application/json', ...(token ? { cookie: `__Host-board_session=${token}` } : {}) } }), r.env);
 async function session(githubId = OWNER.github_id, login = OWNER.login) {
   const token = `session-${githubId}`;
   const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)))].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -45,7 +45,7 @@ async function seen() {
   r.clock.at = NOW + 20 * MINUTE;
   await refreshUntilDone(r);
 }
-const click = (amount = 45, token?: string) => post(`/api/b/${id}/pay-saved`, { amount }, token ?? undefined);
+const click = (amount = 45, token?: string) => post(`/api/bounties/${id}/payment`, { method: 'saved_card', reward: amount }, token ?? undefined);
 const clickAsOwner = async (amount = 45) => click(amount, await session());
 async function state() { return (await r.env.DB.prepare('SELECT state, provider FROM charges WHERE bounty_id = ?').bind(id).first<{ state: string; provider: string | null }>()) ?? null; }
 async function settleTwice() { await settleCharges(r.env); r.clock.at += 10 * MINUTE; await settleCharges(r.env); }
@@ -120,7 +120,7 @@ describe('pay-saved: the owner\'s click on the saved card (Stripe only)', () => 
   it('with Stripe not set up the click is refused and charges nothing', async () => {
     await cardOnly(); await connectedStripe(); await seen();
     delete (r.env as { STRIPE_SECRET_KEY?: string }).STRIPE_SECRET_KEY;
-    expect(await answer(await clickAsOwner())).toMatchObject({ status: 409, body: { state: 'refused', message: expect.stringContaining('not set up') } });
+    expect(await answer(await clickAsOwner())).toMatchObject({ status: 409, body: { state: 'refused', detail: expect.stringContaining('not set up') } });
   });
   it('a declined card says so; the same card tried again says so; a working card then pays once', async () => {
     await cardOnly(); await connectedStripe(); await seen();
@@ -192,8 +192,8 @@ describe('/api/me: how a you_owe payment is sent', () => {
 });
 
 describe('the saved card over a page left open, and the answers', () => {
-  const oneClick = async () => { const res = await post(`/api/b/${id}/pay`, { amount: 45 }, await session()); return (await res.json() as { url: string }).url; };
-  const payPal = async () => { const res = await post(`/api/b/${id}/pay-paypal`, {}, await session()); expect(res.status).toBe(200); return (await res.json() as { url: string }).url; };
+  const oneClick = async () => { const res = await post(`/api/bounties/${id}/payment`, { method: 'stripe', amount: 45 }, await session()); return (await res.json() as { url: string }).url; };
+  const payPal = async () => { const res = await post(`/api/bounties/${id}/payment`, { method: 'paypal' }, await session()); expect(res.status).toBe(200); return (await res.json() as { url: string }).url; };
   const connectPayPal = () => r.env.DB.prepare(`INSERT INTO paypal_accounts (github_id, payer_id, at) VALUES (7001, 'SOLVERPAYPAL1', ?)`).bind(NOW).run();
   const sessionOf = (url: string) => stripe.sessions.get(url.split('/').pop()!)!;
   /** The claim finds a row another run or click wrote a moment before it: the change runs first, inside the claim's own read. */
@@ -210,7 +210,7 @@ describe('the saved card over a page left open, and the answers', () => {
     return { ...r.env, DB } as Env;
   };
   const insertRow = (state: string, at: number) => `INSERT INTO charges (bounty_id, state, pull_number, solver, account_id, amount, payment_method, provider, origin, at) VALUES ('${id}', '${state}', 41, 'solver', 'acct_solver', 45, 'pm_owner', NULL, 'owner', ${at})`;
-  const clickIn = async (env: Env) => handle(new Request(`${ORIGIN}/api/b/${id}/pay-saved`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', cookie: `__Host-board_session=${await session()}` }, body: JSON.stringify({ amount: 45 }) }), env);
+  const clickIn = async (env: Env) => handle(new Request(`${ORIGIN}/api/bounties/${id}/payment`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', cookie: `__Host-board_session=${await session()}` }, body: JSON.stringify({ method: 'saved_card', reward: 45 }) }), env);
 
   it('an abandoned Stripe page does not block the saved card: charged once, and the old page is expired', async () => {
     await cardOnly(); await connectedStripe(); await seen();
@@ -277,7 +277,7 @@ describe('the saved card over a page left open, and the answers', () => {
   it('Stripe says the solver cannot receive: refused, and nothing is charged', async () => {
     await cardOnly(); await connectedStripe(); await seen();
     stripe.accounts.delete('acct_solver');
-    expect(await answer(await clickAsOwner())).toMatchObject({ status: 409, body: { state: 'refused', message: expect.stringContaining("can't receive through Stripe right now. Nothing was charged.") } });
+    expect(await answer(await clickAsOwner())).toMatchObject({ status: 409, body: { state: 'refused', detail: expect.stringContaining("can't receive through Stripe right now. Nothing was charged.") } });
     expect(stripe.charged()).toHaveLength(0);
   });
   it('the claim finds a fresh run on the bounty: coming, nothing charged', async () => {
@@ -292,7 +292,7 @@ describe('the saved card over a page left open, and the answers', () => {
   });
   it('the claim finds the bounty changed to something else: refused, and the page says so', async () => {
     await cardOnly(); await connectedStripe(); await seen();
-    expect(await answer(await clickIn(racing(insertRow('owner-must-authenticate', r.clock.at))))).toMatchObject({ status: 409, body: { state: 'refused', message: 'This payment just changed. Nothing was charged. Next: reload the page.' } });
+    expect(await answer(await clickIn(racing(insertRow('owner-must-authenticate', r.clock.at))))).toMatchObject({ status: 409, body: { state: 'refused', detail: 'This payment just changed. Nothing was charged. Next: reload the page.' } });
     expect(stripe.charged()).toHaveLength(0);
   });
 });
@@ -316,14 +316,14 @@ describe('the card is never held by a page that cannot be used', () => {
   });
   it('a PayPal order PayPal no longer has (404) is free: the card pays', async () => {
     await cardOnly(); await connectedStripe(); await connectPayPal(); await seen();
-    await (await post(`/api/b/${id}/pay-paypal`, {}, await session())).json();
+    await (await post(`/api/bounties/${id}/payment`, { method: 'paypal' }, await session())).json();
     paypal.orders.length = 0;
     expect(await answer(await click())).toMatchObject({ status: 200, body: { state: 'paid' } });
     expect(stripe.charged()).toHaveLength(1);
   });
   it('a voided PayPal order is free: the card pays, and PayPal captures nothing later', async () => {
     await cardOnly(); await connectedStripe(); await connectPayPal(); await seen();
-    await (await post(`/api/b/${id}/pay-paypal`, {}, await session())).json();
+    await (await post(`/api/bounties/${id}/payment`, { method: 'paypal' }, await session())).json();
     paypal.orders[0]!.status = 'VOIDED';
     expect(await answer(await click())).toMatchObject({ status: 200, body: { state: 'paid' } });
     expect(stripe.charged()).toHaveLength(1); expect(paypal.captures).toHaveLength(0);
@@ -331,7 +331,7 @@ describe('the card is never held by a page that cannot be used', () => {
   it('Stripe refusing the payment is refused, not declined, and charges nothing', async () => {
     await cardOnly(); await connectedStripe(); await seen();
     stripe.card = 'refused';
-    expect(await answer(await click())).toMatchObject({ status: 409, body: { state: 'refused', message: 'Stripe refused this payment. Nothing was charged.' } });
+    expect(await answer(await click())).toMatchObject({ status: 409, body: { state: 'refused', detail: 'Stripe refused this payment. Nothing was charged.' } });
     expect(stripe.charged()).toHaveLength(0);
   });
 });

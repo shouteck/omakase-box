@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
 import { settleCharges } from '../../packages/box-platform/src/charge.js';
 import { type StandinIssue } from '../../packages/box-platform/standin/standin.js';
-import { accepting, MINUTE, NOW, recordByHand, rig, type Rig, refreshUntilDone } from './support.js';
+import { accepting, MINUTE, NOW, recordByHand, rig, type Rig, refreshUntilDone, asSent } from './support.js';
 import { StripeStandin } from './stripe-standin.js';
 
 const ORIGIN = 'https://board.test';
@@ -33,11 +33,11 @@ async function signIn(github_id: number, login: string): Promise<string> {
 }
 const cookie = (token: string | null) => (token === null ? {} : { cookie: `__Host-board_session=${token}` });
 const post = async (path: string, token: string | null, body?: unknown, raw?: string) => {
-  const response = await handle(new Request(`${ORIGIN}${path}`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', ...cookie(token) }, body: raw ?? JSON.stringify(body ?? {}) }), env);
+  const response = await handle(new Request(`${ORIGIN}${path}`, { ...asSent(path, body ?? {}), headers: { origin: ORIGIN, 'content-type': 'application/json', ...cookie(token) }, ...(raw === undefined ? {} : { body: raw }) }), env);
   return { status: response.status, body: await response.json() as any };
 };
 const view = async (token: string | null) => {
-  const response = await handle(new Request(`${ORIGIN}/api/b/${ID}/payment`, { headers: cookie(token) }), env);
+  const response = await handle(new Request(`${ORIGIN}/api/bounties/${ID}/payment`, { headers: cookie(token) }), env);
   const text = await response.text();
   // No Stripe id ever leaves the server.
   expect(text).not.toMatch(/cus_|pm_saved|pm_new|acct_/);
@@ -48,17 +48,17 @@ async function saveCard(maximum?: number): Promise<string> {
   const token = await ownerToken();
   expect((await post('/api/me/card', token)).status).toBe(200);
   s.sessionCustomer = (await env.DB.prepare('SELECT customer_id FROM pay_settings WHERE github_id = ?').bind(OWNER_ID).first<{ customer_id: string }>())!.customer_id;
-  expect((await post('/api/me/card/saved', token, { session: 'cs_test_1', ...(maximum === undefined ? {} : { maximum }) })).status).toBe(200);
+  expect((await post('/api/me/card', token, { session: 'cs_test_1', ...(maximum === undefined ? {} : { maximum }) })).status).toBe(200);
   // Saving never turns automatic payment on: a test that gives a maximum turns the switch on, as How you pay does.
-  if (maximum !== undefined) expect((await post('/api/me/pay', token, { automatic: true, maximum })).status).toBe(200);
+  if (maximum !== undefined) expect((await post('/api/me/payment-settings', token, { automatic: true, maximum })).status).toBe(200);
   return token;
 }
 async function solverReady(): Promise<void> {
   const token = await signIn(SOLVER_ID, SOLVER);
-  expect((await post('/api/me/stripe/connect', token, { country: 'US' })).status).toBe(200);
+  expect((await post('/api/me/stripe', token, { country: 'US' })).status).toBe(200);
   const { account_id } = (await env.DB.prepare('SELECT account_id FROM stripe_accounts WHERE github_id = ?').bind(SOLVER_ID).first<{ account_id: string }>())!;
   s.accounts.get(account_id)!.charges_enabled = true;
-  await post('/api/me/stripe/read', token);
+  await post('/api/me/stripe/refresh', token);
 }
 async function merged(one: StandinIssue = issue()): Promise<void> {
   r.standin.repositories.set(REPOSITORY, { language: 'TypeScript', visibility: 'public' });
@@ -108,7 +108,7 @@ describe('S12: card, on the poster\'s payment answer', () => {
     await solverReady();
     await merged();
     s.card = 'declined';
-    expect((await post(`/api/b/${ID}/pay-saved`, token, { amount: 45 })).body.state).toBe('declined');
+    expect((await post(`/api/bounties/${ID}/payment`, token, { method: 'saved_card', reward: 45 })).body.state).toBe('declined');
     expect(await view(token)).toMatchObject({ can_pay: true, card: { declined: true } });
   });
   it('null for the solver, a stranger and a visitor who is not signed in', async () => {
@@ -196,7 +196,7 @@ describe('S12: where Stripe\'s card page sends the poster back', () => {
     const own = s.sessionCustomer;
     s.sessionCustomer = (await env.DB.prepare('SELECT customer_id FROM pay_settings WHERE github_id = ?').bind(OWNER_ID).first<{ customer_id: string }>())!.customer_id;
     expect(s.sessionCustomer).not.toBe(own);
-    expect((await post('/api/me/card/saved', stranger, { session: 'cs_test_1' })).status).toBe(409);
+    expect((await post('/api/me/card', stranger, { session: 'cs_test_1' })).status).toBe(409);
     expect(await env.DB.prepare('SELECT payment_method FROM pay_settings WHERE github_id = ?').bind(OTHER_ID).first<{ payment_method: string | null }>()).toEqual({ payment_method: null });
   });
 });

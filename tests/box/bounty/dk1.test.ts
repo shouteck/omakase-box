@@ -15,9 +15,9 @@ scratchHomePerTest('dk1');
 
 type Route = { status?: number; body?: unknown };
 const ASKING = '/api/posting-allowed';
-const POSTED = '/api/bounties/*/posted';
+const POSTED = '/api/bounties/*';
 const LISTED: Route = { status: 200, body: { bounty: { id: '$ID', repository: { name: '$REPOSITORY' }, links: { issue: 'https://github.com/$REPOSITORY/issues/$ISSUE' } } } };
-const ABOVE: Route = { status: 404, body: { error: 'x', not_listed: { reason: 'above-maximum', issues: ['$REPOSITORY#$ISSUE'] } } };
+const ABOVE: Route = { status: 409, body: { type: 'https://omakasebox.dev/problems/above-maximum', title: 'Above the maximum', status: 409, detail: 'x', not_listed: { reason: 'above-maximum', issues: ['$REPOSITORY#$ISSUE'] } } };
 const LOST_ANSWER = 'An issue may be open on GitHub; Omakase Box does not list it.';
 
 let folder = '';
@@ -71,7 +71,7 @@ const failure = (repo: string, reward?: string): { reason: string; message: stri
 /** What the website answers for a task it holds as the bounty of this issue. */
 const held = (context: GithubFixture, id: string, number: number, over: Record<string, unknown> = {}) =>
   ({ id, issue: number, reward: 45, commit: git(context.repo, ['rev-parse', 'HEAD']), accepted: false, solutions: 0, ...over });
-const refused = (bounty: unknown): Route => ({ status: 409, body: { reason: 'already-open', bounty } });
+const refused = (bounty: unknown): Route => ({ status: 409, body: { type: 'https://omakasebox.dev/problems/already-open', title: 'Already open', status: 409, detail: 'x', bounty } });
 /** The next post works at once. */
 const worksAgain = (context: GithubFixture): void => {
   routes({});
@@ -87,7 +87,7 @@ describe('posted and listed', { timeout: 120000 }, () => {
     setBoardAddress(address);
     const record = posted(repo);
     const [asked, told] = requests();
-    expect([asked!.method, told!.path]).toEqual(['GET', `/api/bounties/${record.id}/posted`]);
+    expect([asked!.method, told!.path]).toEqual(['GET', `/api/bounties/${record.id}`]);
     const url = new URL(asked!.path, address);
     expect([url.pathname, Object.fromEntries(url.searchParams)]).toEqual([ASKING, { poster: '8001', reward: '45', repository: 'owner/project', task: expect.stringMatching(/^[a-f\d]{64}$/) }]);
     expect(requests()).toHaveLength(2);
@@ -104,11 +104,11 @@ describe('posted and listed', { timeout: 120000 }, () => {
 
   it('told to wait, it tells again every 5 seconds until listed', () => unpostedFixture(context => {
     setBoardAddress(address);
-    routes({ [POSTED]: { status: 202, body: {} } });
+    routes({ [POSTED]: { status: 429, body: {} } });
     atPause = n => { if (n === 3) routes({}); };
     posted(context.repo);
     expect(pauses).toEqual([5000, 5000, 5000]);
-    expect(calls('/posted')).toHaveLength(4);
+    expect(requests().filter(request => request.method === 'PUT')).toHaveLength(4);
     expect(open(context)).toHaveLength(1);
   }));
 
@@ -119,7 +119,7 @@ describe('posted and listed', { timeout: 120000 }, () => {
     posted(context.repo);
     expect(open(context)).toHaveLength(1);
     expect(branches(context.bare)).toHaveLength(1);
-    expect(calls('/changed')).toEqual([]);
+    expect(calls('/refresh')).toEqual([]);
   }));
 });
 
@@ -132,7 +132,7 @@ describe('not posted: what the run made is taken away', { timeout: 180000 }, () 
     expect(pauses.reduce((sum, ms) => sum + ms, 0)).toBeLessThanOrEqual(60_000);
     expect(context.state().issues.map(issue => issue.state)).toEqual(['closed']);
     // After the close, so a bounty saved after all is closed there too.
-    expect(requests().at(-1)!.path).toMatch(/\/changed$/);
+    expect(requests().at(-1)!.path).toMatch(/\/refresh$/);
     nothingOpen(context);
     worksAgain(context);
   }));
@@ -214,7 +214,7 @@ describe('another post of the task', { timeout: 180000 }, () => {
     const other = join(runRoot('dk1-clone'), 'clone');
     cpSync(repo, other, { recursive: true });
     setBoardAddress(address);
-    routes({ [POSTED]: { status: 202, body: {} } });
+    routes({ [POSTED]: { status: 429, body: {} } });
     let second = '';
     atPause = n => {
       if (n !== 1) return;
