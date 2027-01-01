@@ -79,7 +79,7 @@ describe.each([['before', false], ['after', true]] as const)('cr1.sql on the tab
     const db = live(afterPf75);
     db.exec(read('cr1.sql'));
     for (const name of order) db.exec(read(name));
-    for (const name of ['al1.sql', 'lb1.sql', 'lb1-after.sql']) db.exec(read(name));
+    for (const name of ['al1.sql', 'dk1.sql', 'lb1.sql', 'lb1-after.sql']) db.exec(read(name));
     const fresh = new DatabaseSync(':memory:');
     fresh.exec(readFileSync(SCHEMA, 'utf8'));
     expect(shape(db)).toEqual(shape(fresh));

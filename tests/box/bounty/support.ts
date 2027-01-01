@@ -7,8 +7,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeEach } from 'vitest';
 import { resetRewardNext } from './test-env.js';
-import { bountyFolder, closeStores, dropStored, forgetRecord, recordExists as storeRecordExists, recordIds as storeRecordIds, loadRecord, repositoryIdentity, storedRaw } from '../../../packages/box-bounty/index.js';
+import { bountyFolder, closeStores, forgetRecord, recordExists as storeRecordExists, recordIds as storeRecordIds, loadRecord, repositoryIdentity, storedRaw } from '../../../packages/box-bounty/index.js';
 import type { BountyRecord } from '../../../packages/box-bounty/index.js';
+import { renderStatus as heldText } from '../../../packages/box-bounty/render.js';
+import { statusDocument as heldDocument } from '../../../packages/box-bounty/json.js';
+import { writeStored } from '../../../packages/box-bounty/keep.js';
 import { removeTree } from './remove-tree.js';
 
 // BT59: a token in the shell that runs the tests must not change what the tool does in them: with GH_TOKEN or GITHUB_TOKEN set
@@ -190,30 +193,27 @@ export const recordFilePath = (repo: string, id: string): string => join(bountyF
 // A tool file that lives beside the records (OPEN, FIRST_MERGE, hook-told.json, …).
 export const boxFile = (repo: string, name: string): string => join(recordsDir(repo), name);
 
-// BT118: a file exists only while a bounty's work is unfinished. These read what this process holds (a command run here
-// leaves the bounty it read) and then the file; writing plants the file the tool reads next.
-export const readRecordRaw = (repo: string, id: string): string => {
-  const raw = storedRaw(repo, id);
-  if (raw !== null) return raw;
-  if (existsSync(recordFilePath(repo, id))) return readFileSync(recordFilePath(repo, id), 'utf8');
-  // Nothing is kept of a posted or ended bounty: it is read from GitHub, as a command reads it.
-  return JSON.stringify(loadRecord(repo, id), null, 2) + '\n';
-};
+// Nothing of a bounty is kept on the computer. These read what this process holds (a command run here leaves the bounty it
+// read), else the bounty is read from GitHub, as a command reads it; writing plants what this process holds next.
+export const readRecordRaw = (repo: string, id: string): string => storedRaw(repo, id) ?? JSON.stringify(loadRecord(repo, id), null, 2) + '\n';
 export const readRecord = (repo: string, id: string): BountyRecord => JSON.parse(readRecordRaw(repo, id)) as BountyRecord;
-export const writeRecord = (repo: string, record: BountyRecord): void => writeRecordRaw(repo, record.id, JSON.stringify(record, null, 2) + '\n');
-export const writeRecordRaw = (repo: string, id: string, text: string): void => {
-  mkdirSync(bountyFolder(repo), { recursive: true });
-  writeFileSync(recordFilePath(repo, id), text);
-  forgetRecord(repo, id);
-};
+export const writeRecord = (repo: string, record: BountyRecord): void => writeStored(repo, record);
+export const writeRecordRaw = (repo: string, _id: string, text: string): void => writeStored(repo, JSON.parse(text) as BountyRecord);
 export const recordIds = (repo: string): string[] => storeRecordIds(repo);
-/** The id of the post that stopped on this computer. */
-export const unfinishedId = (repo: string): string | undefined => storeRecordIds(repo)[0];
+// `status` over records planted with writeRecordRaw. They are held in this process, and a command starts by forgetting what
+// it holds, so this goes to the renderers past the index.
+export function heldStatus(repo: string, args: readonly string[]): { status: number; stdout: string; stderr: string } {
+  const id = args.find(arg => /^bt-/.test(arg));
+  const options = id === undefined ? {} : { id };
+  try {
+    const stdout = args.includes('--json') ? JSON.stringify(heldDocument(repo, options, () => {})) : heldText(repo, { ...options, full: args.includes('--full') });
+    return { status: 0, stdout: `${stdout}\n`, stderr: '' };
+  } catch (error) { return { status: 3, stdout: '', stderr: String(error) }; }
+}
 export const recordExists = (repo: string, id: string): boolean => storeRecordExists(repo, id);
-export const removeRecord = (repo: string, id: string): void => dropStored(repo, id);
+export const removeRecord = (repo: string, id: string): void => forgetRecord(repo, id);
 export const openLine = (repo: string): string => readFileSync(boxFile(repo, 'OPEN'), 'utf8');
-// Read → mutate → rewrite in place, the way every "older shape" case sits on
-// disk: the write is the same pretty JSON persistRecord emits.
+// Read → mutate → write back.
 export const rewriteRecordRaw = (repo: string, id: string, change: (raw: Record<string, unknown>) => void): void => {
   const raw = JSON.parse(readRecordRaw(repo, id)) as Record<string, unknown>;
   change(raw);

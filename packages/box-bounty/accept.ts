@@ -100,7 +100,7 @@ export function readStanding(root: string, record: BountyRecord): void {
 function postedRecord(root: string, id: string): { record: BountyRecord; repository: string; number: number; poster: string; branch: string } {
   const record = loadRecord(root, id);
   const publication = record.github;
-  if (record.stage === 'posting' || publication.issue === null) throw new BountyRefused('not-github-posted', `${id} is not posted to GitHub; nothing was sent`);
+  if (publication.issue === null) throw new BountyRefused('not-github-posted', `${id} is not posted to GitHub; nothing was sent`);
   return { record, repository: publication.repository, number: publication.issue.number, poster: publication.account, branch: publication.branch };
 }
 

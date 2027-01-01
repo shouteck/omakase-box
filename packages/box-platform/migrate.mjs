@@ -14,8 +14,9 @@ const WRANGLER = 'node node_modules/wrangler/bin/wrangler.js';
 const DATABASE = 'open-bounty-board';
 // These run after the deploy: the code before it reads what they drop.
 const AFTER_DEPLOY = ['al1.sql', 'cr1-after.sql', 'pf75.sql', 'pf76.sql', 'pf77.sql', 'pf79.sql'];
-// Runs last of those before the deploy: it needs what the pf files before it made, and its name sorts ahead of them.
-const LAST_BEFORE_DEPLOY = 'cr1.sql';
+// Run last of those before the deploy, in this order: they need what the pf files before them made, and their names sort
+// ahead of them. Each adds a column of bounties, in the order schema.sql has them.
+const LAST_BEFORE_DEPLOY = ['cr1.sql', 'dk1.sql'];
 // Runs before the deploy, and once more right after it (see the top of the file).
 const AGAIN_AFTER_DEPLOY = 'pf74.sql';
 // Runs right after the deploy, before the other files that do: until it has, the new code reads old rows its own way.
@@ -52,7 +53,7 @@ const files = readdirSync(folder).filter(name => name.endsWith('.sql')).sort();
 const missing = recorded === null ? ['pf37.sql', ...files.filter(name => name !== 'pf37.sql' && (name > 'pf37.sql' || !name.startsWith('pf')))] : files.filter(name => !recorded.has(name));
 if (recorded === null) console.log('The board has no record yet (a board from before PF37): pf37.sql records the seven older files, then any newer ones follow.');
 if (missing.length === 0) { console.log('Nothing to apply: the board has recorded every file in migrations/.'); process.exit(0); }
-const before = missing.filter(name => ![FIRST_AFTER_DEPLOY, ...AFTER_DEPLOY, ...A_DAY_LATER].includes(name)).sort((a, b) => Number(a === LAST_BEFORE_DEPLOY) - Number(b === LAST_BEFORE_DEPLOY));
+const before = missing.filter(name => ![FIRST_AFTER_DEPLOY, ...AFTER_DEPLOY, ...A_DAY_LATER].includes(name)).sort((a, b) => LAST_BEFORE_DEPLOY.indexOf(a) - LAST_BEFORE_DEPLOY.indexOf(b));
 const after = [...missing.filter(name => name === AGAIN_AFTER_DEPLOY), ...missing.filter(name => name === FIRST_AFTER_DEPLOY), ...missing.filter(name => AFTER_DEPLOY.includes(name))];
 const later = missing.filter(name => A_DAY_LATER.includes(name));
 console.log('From packages/box-platform:');

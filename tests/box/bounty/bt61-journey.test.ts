@@ -51,7 +51,7 @@ describe('BT61: a document per command', { timeout: 300000 }, () => {
   it('post: facts a program reads instead of sentences', () => world.run(() => {
     const asked = ['post', '--task', 'TASK.md', '--reward', '10'];
     const posted = doc(repo, [...asked, '--json']);
-    expect(posted['schema']).toBe('box-bounty/post@3');
+    expect(posted['schema']).toBe('box-bounty/post@4');
     id = String(posted['id']);
     expect(id).toMatch(/^bt-[a-f\d]{12}$/);
     expect(posted).toMatchObject({ outcome: 'posted', reward: 10, branch: `box-bounty/${id}` });
@@ -102,7 +102,7 @@ describe('BT61: setup --json', { timeout: 120000 }, () => {
     expect(typo.status).toBe(2);
     expect(typo.stderr).toBe('');
     const refusal = JSON.parse(typo.stdout) as Doc;
-    expect(refusal['schema']).toBe('box-bounty/refusal@3');
+    expect(refusal['schema']).toBe('box-bounty/refusal@4');
     expect(refusal).toMatchObject({ command: 'setup', refused: 'usage', exitCode: 2 });
     expect(refusal['message']).toBe('omakase-box help lists the commands');
 

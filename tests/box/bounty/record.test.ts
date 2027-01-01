@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BountyRefused, closeBounty, loadRecord, postBounty, renderStatus, resolveRepoRoot } from '../../../packages/box-bounty/index.js';
-import { CLI_DIST, RECORDS_DIR_REL, git, recordFilePath, listTree, makeRepo, ownerSays, readRecord, recordExists, runRoot, write, unfinishedId } from './support.js';
+import { CLI_DIST, RECORDS_DIR_REL, git, recordFilePath, listTree, makeRepo, ownerSays, readRecord, recordExists, runRoot, write } from './support.js';
 
 // The record and the lifecycle: the record file is written at create
 // and the bounty moves drafted → posted through recorded events — or ends as
@@ -34,18 +34,6 @@ const expectRefusal = (fn: () => unknown, reason: string): BountyRefused => {
 };
 
 describe('the bounty record', () => {
-  it(`a post that stops keeps ${RECORDS_DIR_REL}/<id>.json at stage posting — no snapshot field`, () => unpostedFixture(({ repo, update }) => {
-    update({ fail: '/issues', failWritesOnly: true });
-    refused(() => postBounty({ root: repo, taskPath: join(repo, 'TASK.md'), reward: '1' }), 'github-post-incomplete');
-    const record = readRecord(repo, unfinishedId(repo)!);
-    expect(record.kind).toBe('box-bounty-record');
-    expect(record.stage).toBe('posting');
-    expect('level' in record).toBe(false); // records written now carry no level
-    expect(record.createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
-    expect('snapshot' in record).toBe(false); // records written now keep no snapshot
-    expect('folder' in record).toBe(false);
-    expect('events' in record).toBe(false);
-  }));
 
   it('status says what to do on an empty project — never nothing', () => {
     const repo = makeRepo({ 'src/app.py': 'x\n' });

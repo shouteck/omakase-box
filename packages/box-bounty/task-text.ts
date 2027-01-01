@@ -18,6 +18,9 @@ export const taskWords = (task: string): string => task.replace(/\r\n/g, '\n').t
 /** A task cannot hold our marks or a hidden comment: only "<!--" is written otherwise, everything else stays. */
 export const writtenTask = (task: string): string => taskWords(task).replaceAll('<!--', '&lt;!--');
 const readComment = (text: string): string => text.replaceAll('&lt;!--', '<!--');
+/** What two posts of one task share, whether read from the poster's words or from the issue: its fingerprint is the SHA-256
+    of this. The website keeps at most 65,536 units of a task, so no more is compared. */
+export const taskKeyText = (task: string): string => readComment(taskWords(task)).slice(0, 65536).trim();
 
 /** Where the task stands in a body: `body.slice(from, to)`, and which form it is written in. */
 export interface TaskPart {

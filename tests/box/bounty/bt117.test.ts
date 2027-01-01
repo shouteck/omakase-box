@@ -7,7 +7,7 @@ import { acceptBounty, closeBounty, loadRecord, lookBounty, postBounty, renderHe
 import { acceptOnly, mergeAndAccept } from './finish.js';
 import { readFormat, renderFormat } from '../../../packages/box-bounty/format.js';
 import { fixture, headOfPull, postedFixture, refused, sharedFixture, type GithubFixture, unpostedFixture } from './github-fixture.js';
-import { git, readRecordRaw, runRoot, writeRecordRaw, unfinishedId } from './support.js';
+import { git, readRecordRaw, runRoot, writeRecordRaw } from './support.js';
 
 // A second computer: its own clone and owner settings.
 function otherCopy(world: GithubFixture) {
@@ -117,25 +117,4 @@ describe('BT117: no command touches a ref of shared notes', { timeout: 180000 },
     expect([git(repo, ['status', '--porcelain']), git(repo, ['branch', '--list'])]).toEqual(before);
   }));
 
-});
-
-describe('BT117: posting again after a stop makes no second issue', { timeout: 180000 }, () => {
-  it('a stop between the branch push and the issue', () => unpostedFixture(({ repo, bare, state, update }) => {
-    update({ fail: '/issues', failWritesOnly: true });
-    expect(() => post(repo)).toThrow();
-    expect(git(bare, ['for-each-ref', 'refs/heads/box-bounty'])).not.toBe('');
-    expect(state().issues).toEqual([]);
-    update({ fail: undefined });
-    expect(postBounty({ root: repo, taskPath: join(repo, 'TASK.md'), reward: '1' }).outcome).toBe('finished');
-    expect(state().issues).toHaveLength(1);
-  }));
-
-  it('a stop between the issue and the record', () => unpostedFixture(({ repo, state, update }) => {
-    update({ loseIssueResponse: true });
-    refused(() => post(repo), 'github-post-incomplete');
-    expect(state().issues).toHaveLength(1);
-    expect(loadRecord(repo, unfinishedId(repo)!).github!.issue).toBeNull();
-    expect(postBounty({ root: repo, taskPath: join(repo, 'TASK.md'), reward: '1' }).outcome).toBe('finished');
-    expect(state().issues).toHaveLength(1);
-  }));
 });

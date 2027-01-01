@@ -74,7 +74,7 @@ function add(n: number, owner = OWNER, solver = SOLVER, over: Partial<StandinIss
   r.standin.accountIds.set(owner.login, owner.id);
   r.standin.accountIds.set(solver.login, solver.id);
   r.standin.repositories.set(REPOSITORY, { language: 'TypeScript', visibility: 'public' });
-  r.standin.issues.push({ id: idOf(n), repository: REPOSITORY, number: n, title: 'Fix it', task: 'Fix it.', poster: owner.login, amount: 45, createdAt: at(-30), state: 'open',
+  r.standin.issues.push({ id: idOf(n), repository: REPOSITORY, number: n, title: 'Fix it', task: `Fix it. ${n}`, poster: owner.login, amount: 45, createdAt: at(-30), state: 'open',
     pulls: [{ number: 100 + n, author: solver.login, state: 'open', created_at: at(-20), commits: [sha(100 + n)] }], comments: [], ...over });
 }
 /** The board reads GitHub. Never pays. */

@@ -1,5 +1,5 @@
 // BT61: a program gets every answer as data, refusals included. Under --json a refusal or a usage error is one document
-// (`box-bounty/refusal@3`) on standard output with standard error empty, the exit code is today's, and a command that
+// (`box-bounty/refusal@4`) on standard output with standard error empty, the exit code is today's, and a command that
 // could not take --json before takes it now. The text of every command is frozen by bt61-text.test.ts.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
@@ -48,7 +48,7 @@ describe('BT61: a refusal or a usage error under --json is one document', { time
       expect(withoutJson.status, `${row.command} without --json`).toBe(row.exit);
       expect(withJson.stderr, `${row.command} wrote to standard error under --json`).toBe('');
       const doc = one(withJson.stdout);
-      expect(doc['schema']).toBe('box-bounty/refusal@3');
+      expect(doc['schema']).toBe('box-bounty/refusal@4');
       expect(doc['command']).toBe(row.command);
       expect(typeof doc['refused']).toBe('string');
       expect(doc['refused']).not.toBe('');
@@ -72,7 +72,7 @@ describe('BT61: a refusal or a usage error under --json is one document', { time
       expect(ran.status, `${args.join(' ')}: ${ran.stdout}${ran.stderr}`).toBe(2);
       expect(ran.stderr).toBe('');
       const doc = one(ran.stdout);
-      expect(doc['schema']).toBe('box-bounty/refusal@3');
+      expect(doc['schema']).toBe('box-bounty/refusal@4');
       expect(doc['refused']).toBe('usage');
       expect(doc['exitCode']).toBe(2);
       expect(Array.isArray(doc['usage'])).toBe(true);

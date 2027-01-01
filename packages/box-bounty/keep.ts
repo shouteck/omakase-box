@@ -1,8 +1,7 @@
-// What this computer keeps of a bounty: one file, only while its post is unfinished (bounty-file.ts). Every other bounty is
-// read from GitHub each time and lives in this process's memory alone.
-import { atCommandStart, git, gitOutcome } from './git.js';
-import { bountyFileIds, bountyFolder, readBountyFile, removeBountyFile, unreadable, withBountyLock, writeBountyFile } from './bounty-file.js';
-import { publicationRef } from './refs.js';
+// The bounties this process holds: read from GitHub by each command and kept in its memory alone. Nothing of a bounty is
+// written to this computer; the lock of a command that changes one is (bounty-file.ts).
+import { atCommandStart } from './git.js';
+import { bountyFolder, withBountyLock } from './bounty-file.js';
 import type { BountyRecord, ListedBounty } from './record.js';
 
 let codec: ((parsed: unknown) => BountyRecord | null) | undefined;
@@ -33,9 +32,7 @@ atCommandStart(forgetRecords);
 
 export interface StoredRead {
   readonly record: BountyRecord | null;
-  readonly state: 'ok' | 'corrupt' | 'missing';
-  /** Of an unreadable file, so it can be named. */
-  readonly path?: string;
+  readonly state: 'ok' | 'missing';
 }
 
 const parse = (id: string, text: string): BountyRecord | null => {
@@ -46,14 +43,9 @@ const parse = (id: string, text: string): BountyRecord | null => {
 };
 
 export function readStored(root: string, id: string): StoredRead {
-  if (!/^bt-[a-f\d]{12}$/.test(id)) return { record: null, state: 'missing' };
-  const folder = folderOf(root);
-  const held = remembered(folder).get(id);
-  if (held !== undefined) return { record: parse(id, held), state: 'ok' };
-  const file = readBountyFile(folder, id);
-  if (file.state === 'missing') return { record: null, state: 'missing' };
-  const record = file.state === 'read' ? parse(id, JSON.stringify(file.value)) : null;
-  return record === null ? { record: null, state: 'corrupt', path: file.path } : { record, state: 'ok' };
+  const held = remembered(folderOf(root)).get(id);
+  const record = held === undefined ? null : parse(id, held);
+  return record === null ? { record: null, state: 'missing' } : { record, state: 'ok' };
 }
 
 export const storedRaw = (root: string, id: string): string | null => {
@@ -61,50 +53,24 @@ export const storedRaw = (root: string, id: string): string | null => {
   return record === null ? null : `${JSON.stringify(record, null, 2)}\n`;
 };
 
-/** Memory always; the file only while a post has not finished, and no file once it has. */
 export function writeStored(root: string, record: BountyRecord): void {
-  const folder = folderOf(root);
-  if (record.stage === 'posting') writeBountyFile(folder, record.id, record as unknown as Record<string, unknown>);
-  else if (readBountyFile(folder, record.id).state !== 'missing') {
-    removeBountyFile(folder, record.id);
-    // A ref held the commit of the post while there was a file to finish it from.
-    dropPostedRef(root, record.id);
-  }
-  remembered(folder).set(record.id, JSON.stringify(record));
-}
-
-function dropPostedRef(root: string, id: string): void {
-  if (gitOutcome(root, ['rev-parse', '-q', '--verify', publicationRef(id)]).status === 0) git(root, ['update-ref', '-d', publicationRef(id)]);
-}
-
-export function dropStored(root: string, id: string): void {
-  const folder = folderOf(root);
-  removeBountyFile(folder, id);
-  remembered(folder).delete(id);
+  remembered(folderOf(root)).set(record.id, JSON.stringify(record));
 }
 
 export function forgetRecord(root: string, id: string): void { remembered(folderOf(root)).delete(id); }
 
-export function recordIds(root: string): string[] {
-  const folder = folderOf(root);
-  return [...new Set([...bountyFileIds(folder), ...remembered(folder).keys()])].sort();
-}
+export const recordIds = (root: string): string[] => [...remembered(folderOf(root)).keys()].sort();
 
 export const recordExists = (root: string, id: string): boolean => readStored(root, id).state !== 'missing';
 
-/** Every bounty this process holds or this clone keeps a file of; an unreadable file is listed with its path. */
+/** Every bounty this process holds. */
 export function allRecords(root: string): ListedBounty[] {
   return recordIds(root)
-    .map((id): ListedBounty => {
-      const read = readStored(root, id);
-      return { record: read.record, file: read.record === null ? read.path ?? `${id}.json` : `${id}.json` };
+    .flatMap((id): ListedBounty[] => {
+      const { record } = readStored(root, id);
+      return record === null ? [] : [{ record }];
     })
-    .sort((a, b) => (a.record?.createdAt ?? a.file).localeCompare(b.record?.createdAt ?? b.file));
-}
-
-export function refuseUnreadable(root: string, id: string): void {
-  const read = readStored(root, id);
-  if (read.state === 'corrupt') throw unreadable(read.path ?? `${id}.json`);
+    .sort((a, b) => a.record.createdAt.localeCompare(b.record.createdAt));
 }
 
 export const locked = <T>(root: string, id: string, work: () => T, what?: string): T => /^bt-[a-f\d]{12}$/.test(id) ? withBountyLock(folderOf(root), id, work, what) : work();

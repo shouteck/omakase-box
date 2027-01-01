@@ -47,7 +47,6 @@ const PUBLIC_ONLY = 'posting outside would publish the code, so GitHub posting i
 export const digest = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
 export const redact = (text: string): string => text.replace(/(?:gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|glpat-[A-Za-z0-9_-]+)/g, '[credential redacted]');
 export const invalid = (reason: string, message: string): never => { throw new BountyRefused(reason, message); };
-export { publicationRef } from './refs.js';
 export const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
 export const READABLE_LOGIN = /^[a-z\d][a-z\d-]{0,38}(?:\[bot\])?$/i;
 export const login = (value: unknown): string => typeof value === 'string' && READABLE_LOGIN.test(value) ? value : invalid('github-response-invalid', 'GitHub returned an unreadable account name; nothing was executed');
@@ -344,8 +343,8 @@ export function remoteGit(root: string, repository: string, args: readonly strin
 /** The push of a bounty branch or of a solution. When GitHub or Git refuses the ref, the refusal carries the remote's own
     "remote:" lines (Git's rejection line when the remote said nothing); any other failure keeps its own name. */
 const REMOTE_LINES_MAX = 40;
-export function pushOrRefuse(root: string, repository: string, refspec: string): void {
-  const result = gitOutcome(root, ['push', remoteUrl(repository), refspec]);
+export function pushOrRefuse(root: string, repository: string, refspec: string, lease?: { readonly branch: string; readonly at: string }): void {
+  const result = gitOutcome(root, ['push', ...(lease === undefined ? [] : [`--force-with-lease=refs/heads/${lease.branch}:${lease.at}`]), remoteUrl(repository), refspec]);
   if (result.status === 0 && result.error === undefined) return;
   // A sideband line redraws itself with carriage returns: the last state is the one a terminal shows.
   const lines = result.stderr.split('\n').map(line => line.trimEnd().split('\r').at(-1)!);
@@ -375,13 +374,6 @@ export function ensureLabel(root: string, repository: string): void {
   api(root, `repos/${repository}/labels`, { name: 'box-bounty' });
 }
 
-export function recoverIssue(root: string, publication: GitHubPublication) {
-  const existing = pages(root, `repos/${publication.repository}/issues?state=all`);
-  const found = existing.find(entry => isObject(entry) && entry['title'] === publication.title
-    && typeof entry['body'] === 'string' && entry['body'].includes(`<!-- box-bounty:${publication.branch.slice('box-bounty/'.length)} -->`)
-    && isObject(entry['user']) && entry['user']['login'] === publication.account);
-  return found === undefined ? null : issueNumber(found, publication.repository);
-}
 export const remoteUrl = (repository: string): string => `https://github.com/${repository}.git`;
 
 // The sha the remote's bounty branch points at now, or null when it is gone.

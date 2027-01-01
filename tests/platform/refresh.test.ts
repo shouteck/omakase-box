@@ -7,7 +7,8 @@ import { bodyOf, commitFor, type StandinIssue } from '../../packages/box-platfor
 import { askJson, MINUTE, NOW, refreshUntilDone, rig, tellPosted, type Rig } from './support.js';
 
 const issue = (over: Partial<StandinIssue> = {}): StandinIssue => ({
-  id: 'bt-aaaaaaaaaaaa', repository: 'example-tidepool/ledger', number: 44, title: 'Skip no months', task: 'Fix the 31st.',
+  id: 'bt-aaaaaaaaaaaa', repository: 'example-tidepool/ledger', number: 44, title: 'Skip no months', // Two open bounties of one poster cannot have one task (DK1).
+  task: over.number === undefined ? 'Fix the 31st.' : `Fix the 31st. (${over.number})`,
   poster: 'example-mara', amount: 45, createdAt: new Date(NOW - 4 * 86400000).toISOString(), ...over
 });
 const logged = async (r: Rig) => (await r.env.DB.prepare('SELECT reason, issue FROM log').all<{ reason: string; issue: string | null }>()).results;

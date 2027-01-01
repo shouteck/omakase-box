@@ -119,8 +119,6 @@ describe('IL1: edit', { timeout: 180000 }, () => {
     expect(edit(posted, HARD).outcome).toBe('unchanged');
     expect(edit(posted, `Another.\n\n---`).outcome).toBe('changed');
     expect(markedTask(issueOf(context).body)).toBe('Another.\n\n---');
-    closeStores();
-    expect(postBounty({ root: context.repo, taskPath: taskFile('Another.\n\n---'), reward: '1' })).toMatchObject({ outcome: 'already-open', found: { id: posted.id } });
   }));
 
   it('keeps what was changed on GitHub outside the task, and the line endings of GitHub\'s own form', () => fixture(context => {
@@ -150,8 +148,6 @@ describe('IL1: edit', { timeout: 180000 }, () => {
     expect(edit(context, 'Use <b> now.').outcome).toBe('changed');
     expect(issueOf(context).body).toBe(`## What is wanted\n\nUse &lt;b> now.\n\n## How to answer\n\nx\n\n<!-- box-bounty:${context.id} -->\n`);
     expect(status(context)).toContain(context.id);
-    closeStores();
-    expect(postBounty({ root: context.repo, taskPath: taskFile('Use <b> now.'), reward: '1' })).toMatchObject({ outcome: 'already-open' });
   }));
 
   it('refuses another account, an unknown id, a removed mark and a text too long, writing nothing', () => fixture(context => {
@@ -166,15 +162,6 @@ describe('IL1: edit', { timeout: 180000 }, () => {
     expect(writes(context)).toBe(0);
   }));
 
-  it('post after an edit: the same words show the open bounty, the old words are a new task', () => unpostedFixture(context => {
-    const post = (text: string) => { closeStores(); return postBounty({ root: context.repo, taskPath: taskFile(text), reward: '1' }); };
-    const first = post('First words.');
-    if (first.outcome !== 'posted') throw new Error(first.outcome);
-    closeStores();
-    editBounty(context.repo, first.record.id, taskFile('Second words.'));
-    expect(post('Second words.')).toMatchObject({ outcome: 'already-open', found: { id: first.record.id } });
-    expect(post('First words.').outcome).toBe('posted');
-  }));
 });
 
 const STANDIN = fileURLToPath(new URL('./board-standin.cjs', import.meta.url));
@@ -202,11 +189,9 @@ describe('IL1: the issue\'s whole text replaced', { timeout: 180000 }, () => {
     return commit;
   };
 
-  it('status, look, post, edit\'s refusal and close still know the bounty', () => fixture(context => {
+  it('status, look, edit\'s refusal and close still know the bounty', () => fixture(context => {
     replace(context);
     expect(status(context)).toContain(context.id);
-    closeStores();
-    expect(postBounty({ root: context.repo, taskPath: taskFile('My own words now.'), reward: '1' })).toMatchObject({ outcome: 'already-open', found: { id: context.id } });
     context.pr('solver');
     closeStores();
     expect(lookBounty(context.repo, context.id, 1).solution.n).toBe(1);

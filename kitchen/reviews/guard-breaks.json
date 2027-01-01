@@ -62,8 +62,8 @@
     "PY2"
    ],
    "file": "packages/box-platform/src/refresh.ts",
-   "find": "work_commit = excluded.work_commit`",
-   "replace": "work_commit = excluded.work_commit, amount = excluded.amount`",
+   "find": "task_key = excluded.task_key`",
+   "replace": "task_key = excluded.task_key, amount = excluded.amount`",
    "note": "the stored amount follows an edit of the issue: every payment way charges the edited figure",
    "tests": [
     "tests/platform/rw1.test.ts"

@@ -11,7 +11,7 @@ import { acceptBounty, BOARD_DEFAULT, boardAddress, closeBounty, loadRecord, loo
 import { mergeAndAccept } from './finish.js';
 import { acceptRoutes, websiteHolds, websiteNames } from './website-record.js';
 import { fixture, postedFixture, sharedPostedFixture, unpostedFixture } from './github-fixture.js';
-import { CLI_DIST, git, readRecord, rewriteRecordRaw, runRoot, write, writeRecord } from './support.js';
+import { CLI_DIST, git, readRecord, rewriteRecordRaw, runRoot, write } from './support.js';
 import { setBoardAddress } from './test-env.js';
 
 const STANDIN = fileURLToPath(new URL('./board-standin.cjs', import.meta.url));
@@ -241,7 +241,7 @@ describe('status', { timeout: 180000 }, () => {
   it('not listed yet, then not reachable: each names its next step, and the status still prints', () => fixture(({ repo, id, scratch }) => {
     rewarded(scratch, board);
     readBoardFacts(repo);
-    expect(renderStatus(repo)).toContain('Omakase Box: not listed yet; run post again');
+    expect(renderStatus(repo)).toContain('Omakase Box: not listed yet');
     rewarded(scratch, CLOSED_PORT);
     readBoardFacts(repo);
     expect(renderStatus(repo)).toContain('Omakase Box could not be reached.');
@@ -268,11 +268,14 @@ describe('status', { timeout: 180000 }, () => {
     expect(renderStatus(repo, { id }).split('\n').filter(line => /^ *(?:payment:|board:|pay:)/i.test(line)).map(line => line.trim())).toEqual(['Payment: $5 to @solver1, disputed.']);
   }, undefined, undefined, 5));
 
-  it('asks for every open bounty in one batch and keeps each one\'s facts', { timeout: 120000 }, () => fixture(({ repo, id, scratch }) => {
+  it('asks for every open bounty in one batch and keeps each one\'s facts', { timeout: 120000 }, () => fixture(({ repo, id, scratch, state, update }) => {
     rewarded(scratch, board);
-    // K69: five more posted bounties, as records. Every open posted record is asked about in one command; reaching them by creating and posting five bounties through the real flow (about 25 s) said nothing more.
-    const posted = readRecord(repo, id);
-    for (let n = 0; n < 5; n += 1) writeRecord(repo, { ...posted, id: `bt-${String(n + 1).padStart(12, '0')}` });
+    // K69: five more open bounties, as issues on GitHub. Every open one is asked about in one command; reaching them by posting five bounties through the real flow (about 25 s) said nothing more.
+    const [first] = state().issues;
+    update({ issues: [first!, ...Array.from({ length: 5 }, (_one, n) => {
+      const other = `bt-${String(n + 1).padStart(12, '0')}`;
+      return { ...JSON.parse(JSON.stringify(first).replaceAll(id, other)), number: n + 2, html_url: first!.html_url.replace(/\d+$/, String(n + 2)) };
+    })] });
     writeFileSync(join(folder, 'requests.jsonl'), '');
     // BT118: one status command, as the CLI runs it — board answers are not kept between commands.
     const said = renderStatus(repo);

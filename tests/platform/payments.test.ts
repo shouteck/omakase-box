@@ -105,7 +105,7 @@ describe('on the real routes', () => {
   const LATE = 'bt-aaaaaaaaaaa4';
   const repository = 'example-tidepool/ledger-lite';
   const pull = (number: number, author: string, over: Partial<StandinPull> = {}): StandinPull => ({ number, author, state: 'closed', created_at: ago(9), merged_at: ago(6), ...over });
-  const issue = (id: string, number: number, poster: string, pulls: StandinPull[], over: Partial<StandinIssue> = {}): StandinIssue => ({ id, repository, number, title: `Bounty ${number}`, task: 'Do it.', poster, amount: 50, createdAt: ago(10), pulls, ...over });
+  const issue = (id: string, number: number, poster: string, pulls: StandinPull[], over: Partial<StandinIssue> = {}): StandinIssue => ({ id, repository, number, title: `Bounty ${number}`, task: `Do it. ${number}`, poster, amount: 50, createdAt: ago(10), pulls, ...over });
 
   const accepts = (id: string, number: number, poster: string): Partial<StandinIssue> => ({ comments: [byCommand({ login: poster, association: 'OWNER', body: `omakase accept ${id} #${number} ${'a'.repeat(40)}`, created_at: ago(2), updated_at: ago(2) })] });
 

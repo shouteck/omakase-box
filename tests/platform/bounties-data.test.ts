@@ -6,7 +6,8 @@ import { askJson, NOW, refreshUntilDone, rig, tellPosted, type Rig } from './sup
 
 const DAY = 86400000;
 const issue = (over: Partial<StandinIssue> = {}): StandinIssue => ({
-  id: 'bt-aaaaaaaaaaaa', repository: 'example-tidepool/ledger', number: 44, title: 'Skip no months', task: 'Fix the 31st.',
+  id: 'bt-aaaaaaaaaaaa', repository: 'example-tidepool/ledger', number: 44, title: 'Skip no months', // Two open bounties of one poster cannot have one task (DK1).
+  task: over.number === undefined ? 'Fix the 31st.' : `Fix the 31st. (${over.number})`,
   poster: 'example-mara', amount: 45, createdAt: new Date(NOW - 4 * DAY).toISOString(), ...over
 });
 const pull = (number: number, author: string, daysAgo: number) => ({ number, author, state: 'open' as const, created_at: new Date(NOW - daysAgo * DAY).toISOString() });

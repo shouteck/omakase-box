@@ -57,7 +57,7 @@ const boardOn = (): boolean => boardAddress() !== '';
 
 // ---- the one way out -------------------------------------------------------
 
-/** A call with a body is a POST; the two made are the telling of a post (`tellPosted`) and of an accept (`tellAccepted`). */
+/** A call with a body is a POST: the tellings of a post, a change and an accept. */
 type Call = { readonly path: string; readonly body?: string };
 type Reply = { readonly status: number; readonly text: string } | { readonly failed: string };
 
@@ -204,21 +204,26 @@ function recordOf(id: string, detail: Record<string, unknown>, repository: strin
 const TELL_DEADLINE_MS = 10_000;
 
 export const ABOVE_MAXIMUM_LINE = 'Not listed: above your maximum per bounty. Change it: omakasebox.dev/me';
-export const NOT_LISTED_YET_LINE = 'Omakase Box: not listed yet; run post again';
+export const NOT_LISTED_YET_LINE = 'Omakase Box: not listed yet';
 /** Said once by a command that got no usable answer: it then states nothing of the reward, the accepted solution or payment. */
 export const UNREACHABLE_LINE = 'Omakase Box could not be reached.';
 
 /**
  * Tells the website of a posted bounty, naming the repository and the issue and nothing else; the website reads GitHub for
- * itself. The line `post` prints, or null: listed, or no website. No answer is a bounty not listed yet.
+ * itself. It lists this bounty now; or another open bounty has the same task, which is returned; or it refuses it for the
+ * owner's maximum; or none of these yet, which is also what no answer and "ask again" are.
  */
-export function tellPosted(id: string, repository: string, number: number): string | null {
-  if (boardAddress() === '') return null;
-  const reply = boardCalls([{ path: `/api/bounties/${id}/posted`, body: JSON.stringify({ repository, issue: number }) }], ANSWER_BYTES_MAX, TELL_DEADLINE_MS)[0]!;
-  if ('failed' in reply) return NOT_LISTED_YET_LINE;
-  if (reply.status === 404 && aboveMaximumOf(reply.text, repository, number)) return ABOVE_MAXIMUM_LINE;
+export function tellPosted(id: string, repository: string, number: number, deadline: number): 'listed' | 'above-maximum' | 'not-yet' | SameTask {
+  const reply = boardCalls([{ path: `/api/bounties/${id}/posted`, body: JSON.stringify({ repository, issue: number }) }], ANSWER_BYTES_MAX, Math.min(deadline, TELL_DEADLINE_MS))[0]!;
+  if ('failed' in reply) return 'not-yet';
+  if (reply.status === 404 && aboveMaximumOf(reply.text, repository, number)) return 'above-maximum';
+  if (reply.status === 409) {
+    const answer = jsonOf({ ...reply, status: 200 });
+    const open = answer !== null && keysOf(answer) === 'bounty,reason' && answer['reason'] === 'already-open' ? sameTaskOf(answer['bounty']) : null;
+    return open ?? 'not-yet';
+  }
   const detail = jsonOf(reply);
-  return detail !== null && bountyOf(id, detail, repository, number) !== null ? null : NOT_LISTED_YET_LINE;
+  return detail !== null && bountyOf(id, detail, repository, number) !== null ? 'listed' : 'not-yet';
 }
 
 /**
@@ -230,16 +235,39 @@ export function tellChanged(id: string): void {
   boardCalls([{ path: `/api/bounties/${id}/changed`, body: '' }], ANSWER_BYTES_MAX, TELL_DEADLINE_MS);
 }
 
+/** An open bounty of the same task, as the website holds it. `solutions`: open ones by others than the poster. */
+export interface SameTask { readonly id: string; readonly issue: number; readonly reward: number; readonly commit: string; readonly accepted: boolean; readonly solutions: number }
+
+/** What `post` asks about: its reward, project and task's fingerprint. */
+export interface PostingAsk { readonly reward: number; readonly repository: string; readonly task: string }
+
+const BOUNTY_ID = /^bt-[a-f\d]{12}$/;
+const keysOf = (value: Record<string, unknown>): string => Object.keys(value).sort().join();
+
+function sameTaskOf(value: unknown): SameTask | null {
+  if (!isObject(value) || keysOf(value) !== 'accepted,commit,id,issue,reward,solutions') return null;
+  const { id, commit, accepted } = value;
+  const issue = countOr(value['issue']);
+  const reward = countOr(value['reward']);
+  const solutions = countOr(value['solutions']);
+  if (typeof id !== 'string' || !BOUNTY_ID.test(id) || typeof commit !== 'string' || !/^[a-f\d]{40}$/.test(commit)
+    || typeof accepted !== 'boolean' || issue === null || issue < 1 || reward === null || solutions === null) return null;
+  return { id, issue, reward, commit, accepted, solutions };
+}
+
 /**
- * Before `post` creates anything: asks whether this poster may post this reward, and refuses on anything but a clear yes.
- * With no website set nothing is asked.
+ * Before `post` creates anything: asks whether this task is open already, and refuses on anything but a yes or that open
+ * bounty, which is returned; null is the yes. Only with a website set.
  */
-export function refuseUnlessAllowed(posterId: () => number, reward: number): void {
-  if (boardAddress() === '') return;
-  const answer = jsonOf(boardCalls([{ path: `/api/posting-allowed?poster=${posterId()}&reward=${reward}` }], ANSWER_BYTES_MAX, TELL_DEADLINE_MS)[0]!);
-  const allowed = answer !== null && Object.keys(answer).length === 1 ? answer['allowed'] : undefined;
-  if (allowed === true) return;
-  if (allowed === false) throw new BountyRefused('above-maximum', 'Not posted: above your maximum per bounty (omakasebox.dev/me)');
+export function refuseUnlessAllowed(posterId: () => number, ask: PostingAsk): SameTask | null {
+  const query = new URLSearchParams({ poster: String(posterId()), reward: String(ask.reward), repository: ask.repository, task: ask.task });
+  const answer = jsonOf(boardCalls([{ path: `/api/posting-allowed?${query}` }], ANSWER_BYTES_MAX, TELL_DEADLINE_MS)[0]!);
+  if (answer !== null && answer['allowed'] === true && keysOf(answer) === 'allowed') return null;
+  if (answer !== null && answer['allowed'] === false) {
+    if (keysOf(answer) === 'allowed,reason' && answer['reason'] === 'above-maximum') throw new BountyRefused('above-maximum', 'Not posted: above your maximum per bounty (omakasebox.dev/me)');
+    const open = keysOf(answer) === 'allowed,bounty,reason' && answer['reason'] === 'already-open' ? sameTaskOf(answer['bounty']) : null;
+    if (open !== null) return open;
+  }
   throw new BountyRefused('board-unread', 'Not posted: Omakase Box could not be reached');
 }
 
@@ -366,7 +394,7 @@ function storedFact(root: string, id: string): BoardFact | null {
   return JSON.parse(metaGet(root, readKey(id)) ?? 'null') as BoardFact | null;
 }
 
-const postedOnGitHub = (record: BountyRecord): boolean => record.stage !== 'posting' && record.github.issue !== null;
+const postedOnGitHub = (record: BountyRecord): boolean => record.github.issue !== null;
 
 // The website's 404 answer names the issues it does not list for the owner's maximum, as `owner/repo#number`. Another
 // issue of the same bounty id is not this one.

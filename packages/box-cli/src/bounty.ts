@@ -207,12 +207,11 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       const reward = parsed.values['--reward'];
       const options = { root, taskPath: task === '-' ? '-' : resolve(task), ...(reward === undefined ? {} : { reward }) };
       const result = postBounty(options);
-      if (result.outcome === 'already-open') for (const line of alreadyOpenLines(result.found)) say(line);
+      if (result.outcome === 'already-open') for (const line of [...alreadyOpenLines(result.found), ...result.left]) say(line);
       else {
         say(`${result.record.id} — posted — ${result.record.github.issue!.url}`);
         if (result.notIncluded > 0) say(notIncludedLine(result.notIncluded));
       }
-      if (result.website !== null) say(result.website);
       if (jsonRequested) printDocument(postDocument(result, out, notices));
     } else if (subcommand === 'edit') {
       const parsed = parse('edit');

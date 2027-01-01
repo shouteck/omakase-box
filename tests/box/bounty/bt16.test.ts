@@ -1,10 +1,11 @@
 
-import { rmSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadRecord, postBounty, renderStatus } from '../../../packages/box-bounty/index.js';
 import { repositoryIdentity, requireRepository } from '../../../packages/box-bounty/repository.js';
-import { git, makeRepo, unfinishedId } from './support.js';
+import { git, makeRepo } from './support.js';
+import { bountyFolder } from '../../../packages/box-bounty/index.js';
 import { githubRepository, refused } from './github-fixture.js';
 
 // BT16: a checkout with several GitHub remotes — the fork workflow and the
@@ -99,7 +100,7 @@ describe('the repository of a checkout with several GitHub remotes: origin', () 
     git(root, ['remote', 'add', 'backup', 'https://github.com/me/project.git']);
     expect(() => postBounty(asked(root))).toThrow('several GitHub repositories, and none is origin');
     refused(() => postBounty(asked(root)), 'repository-choice-needed');
-    expect(unfinishedId(root)).toBeUndefined();
+    expect(existsSync(bountyFolder(root))).toBe(false);
   });
 
   it('a posted bounty keeps its repository: origin changed afterwards is refused, nothing changes', () => {

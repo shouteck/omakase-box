@@ -66,7 +66,7 @@ describe('status --json', () => {
   it('reads the whole journey as one document that agrees with the text view — allowed, a pull request seen', () => journey.run(() => {
     // Nothing posted yet: the document is there and lists no bounty.
     const empty = document(box(repo, ['status', '--json']));
-    expect(empty['schema']).toBe('box-bounty/status@12');
+    expect(empty['schema']).toBe('box-bounty/status@13');
     expect(empty['repository']).toBe('owner/project');
     expect(empty['bounties']).toEqual([]);
     const posting = box(repo, ['post', '--task', 'TASK.md', '--reward', '10']);
@@ -77,7 +77,7 @@ describe('status --json', () => {
     expect(paid['stage']).toBe('posted');
     expect(paid['reward']).toBe(10);
     expect(paid['waiting']).toBeUndefined(); // BT106: no owner decision waits
-    expect(paid['corrupt']).toBe(false);
+    expect(paid).not.toHaveProperty('corrupt');
     expect(paid).not.toHaveProperty('resume');
     const text = box(repo, ['status']).stdout;
     expect(text).not.toContain('next:');

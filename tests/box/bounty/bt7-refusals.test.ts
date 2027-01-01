@@ -1,6 +1,8 @@
 import { post } from './github-solver.js';
 import { expect, it } from 'vitest';
-import { loadRecord, renderStatus } from '../../../packages/box-bounty/index.js';
+// Not through the index: a command starts by forgetting what this process holds, and the planted record is held here.
+import { loadRecord } from '../../../packages/box-bounty/record.js';
+import { renderStatus } from '../../../packages/box-bounty/render.js';
 import { makeRepo, readRecordRaw, write, writeRecordRaw } from './support.js';
 
 // A "Done when" case of BT7 that had no test of its own: a record from before the wave.

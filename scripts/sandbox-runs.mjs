@@ -181,6 +181,9 @@ export async function drive(ctx, state) {
   // A finished run closes its bounty: an accepted one stays open until then, and posting the same task would show it again.
   const done = async () => {
     await ctx.tool('owner', 'close', state.bounty, '--json');
+    // The website reads one bounty once in five seconds: a close it was told of sooner waits for its next reading, and
+    // until then it answers that the task is open.
+    await ctx.refresh();
     save('done');
   };
   return { once, save, done };

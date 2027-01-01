@@ -3,13 +3,14 @@
 import { RepositoryUnanswered } from './github.js';
 import { type FormatRead, MINIMUM_REWARD_USD, readFormat } from '../../box-bounty/format.js';
 import { samePerson } from '../../box-bounty/decisions.js';
-import { markedTask, titleId, titleIn, visibleText } from '../../box-bounty/task-text.js';
+import { markedTask, taskKeyText, titleId, titleIn, visibleText } from '../../box-bounty/task-text.js';
 import { BudgetSpent, type Env, GitHub, GitHubUnavailable, isPublicRepository } from './github.js';
 import { defaultMaximum } from './automatic.js';
-import { aboveMaximumKey, claimedBefore, claimText, type Db, getMeta, getMetas, log, metaStatement, promiseKey, purgeRepository, removeBounty, runAll, setMeta, type Statement, isGone, isOwed, OWED } from './store.js';
+import { aboveMaximumKey, claimedBefore, claimText, type Db, digestOf, getMeta, getMetas, log, metaStatement, promiseKey, purgeRepository, removeBounty, runAll, setMeta, type Statement, isGone, isOwed, OWED } from './store.js';
 import { REWARD_REMOVED } from './charge.js';
 import { DAY_MS, fillToDo, PASS_KEY, payLine, pictureLine, pictureLineForPulls, pictureLineOnChange } from './to-do.js';
 import { circle } from './circle.js';
+import { OPEN_SAME_TASK } from './conditions.js';
 
 const TITLE_MAX = 300;
 const TASK_MAX = 65536;
@@ -130,7 +131,11 @@ async function admittedPoster(env: Env, github: GitHub, listed: Listed, held: He
   return false;
 }
 
-function issueStatements(db: Db, listed: Listed, now: number): Statement[] {
+/** Whose open bounty of a task there may be only one of: repository, poster and fingerprint. */
+export type SameAs = readonly [repository: string, posterId: number | null, taskKey: string];
+
+/** `first`: no row of this bounty was held when it was read. */
+async function issueStatements(db: Db, listed: Listed, now: number, first: boolean): Promise<{ readonly statements: Statement[]; readonly same: SameAs }> {
   const { issue } = listed;
   const body = issue['body'] as string;
   const { format } = listed;
@@ -138,14 +143,28 @@ function issueStatements(db: Db, listed: Listed, now: number): Statement[] {
   const posterId = (issue['user'] as Record<string, unknown>)['id'];
   // PF63: amount is written once. A bounty that left the board and came back takes the reward it was first listed at.
   const state = issue['state'] === 'closed' ? 'closed' : 'open';
-  return [pictureLineOnChange(db, value.id, state, now), db.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, closed_at, amount, created_at, work_commit, mark)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT CAST(value AS INTEGER) FROM meta WHERE key = ?), ?), ?, ?, '')
-    ON CONFLICT (id) DO UPDATE SET title = excluded.title, task = excluded.task, poster = excluded.poster, poster_id = excluded.poster_id, issue_state = excluded.issue_state, closed_at = excluded.closed_at, work_commit = excluded.work_commit`)
-    .bind(value.id, listed.repository, issue['number'] as number, titleOf(issue['title'] as string, value.id, body), taskOf(body, format.start),
-      (issue['user'] as Record<string, string>)['login']!, Number.isSafeInteger(posterId) ? posterId as number : null, state,
-      typeof issue['closed_at'] === 'string' ? issue['closed_at'] : null, promiseKey(listed.repository, value.id), value.reward.amount, value.createdAt, value.workCommit),
+  const task = taskOf(body, format.start);
+  const key = await digestOf(taskKeyText(task));
+  const same: SameAs = [listed.repository, Number.isSafeInteger(posterId) ? posterId as number : null, key];
+  // DK1: a first saving is refused while another open bounty has this task. The one statement that inserts decides. A
+  // bounty held, or listed before (its promise, claim or acceptance is kept), is always saved, and so is a closed issue.
+  const row = db.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, closed_at, amount, created_at, work_commit, mark, task_key)
+    SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT CAST(value AS INTEGER) FROM meta WHERE key = ?), ?), ?, ?, '', ?
+    WHERE ? != 'open'
+      OR EXISTS (SELECT 1 FROM bounties WHERE id = ?)
+      OR EXISTS (SELECT 1 FROM meta WHERE key IN (?, ?))
+      OR EXISTS (SELECT 1 FROM acceptances WHERE bounty_id = ?)
+      OR NOT EXISTS (SELECT 1 FROM bounties b WHERE ${OPEN_SAME_TASK})
+    ON CONFLICT (id) DO UPDATE SET title = excluded.title, task = excluded.task, poster = excluded.poster, poster_id = excluded.poster_id, issue_state = excluded.issue_state, closed_at = excluded.closed_at, work_commit = excluded.work_commit, task_key = excluded.task_key`)
+    .bind(value.id, listed.repository, issue['number'] as number, titleOf(issue['title'] as string, value.id, body), task,
+      (issue['user'] as Record<string, string>)['login']!, same[1], state,
+      typeof issue['closed_at'] === 'string' ? issue['closed_at'] : null, promiseKey(listed.repository, value.id), value.reward.amount, value.createdAt, value.workCommit, key,
+      state, value.id, promiseKey(listed.repository, value.id), `removed_claim/${value.id}`, value.id, ...same);
+  // The picture's line is queued before a held row changes, and after a new one is inserted: a refused one queues none.
   // The poster's id is what the card and the switch hang on, and a returning bounty may hold an acceptance already.
-  payLine(db, now, 'b.id = ?', [value.id])];
+  const statements = [...first ? [row, pictureLine(db, now, 'b.id = ?', [value.id])] : [pictureLineOnChange(db, value.id, state, now), row],
+    payLine(db, now, 'b.id = ?', [value.id])];
+  return { statements, same };
 }
 
 /**
@@ -210,10 +229,12 @@ function aboveMaximumStatements(db: Db, listed: Listed, now: number): Statement[
 }
 
 /** PF68: a listed issue's key is removed when it is first listed: a held bounty has none. */
-const aboveMaximumForget = (db: Db, listed: Listed): Statement => db.prepare('DELETE FROM meta WHERE key = ?').bind(aboveMaximumKey(listed.repository, listed.id));
+const aboveMaximumForget = (db: Db, listed: Listed): Statement => db.prepare('DELETE FROM meta WHERE key = ? AND EXISTS (SELECT 1 FROM bounties WHERE id = ?)')
+  .bind(aboveMaximumKey(listed.repository, listed.id), listed.id);
 
-/** False when the issue may not hold this id, or states no reward: a row already stored for it is removed. */
-async function storeIssue(env: Env, github: GitHub, listed: Listed, now: number): Promise<boolean> {
+/** False when the issue may not hold this id, or states no reward: a row already stored for it is removed. A first saving
+    refused for another open bounty of the same task answers whose. */
+async function storeIssue(env: Env, github: GitHub, listed: Listed, now: number): Promise<boolean | SameAs> {
   const db = env.DB;
   const held = await db.prepare(`SELECT id, repository, issue_number, gone_at, amount FROM bounties b WHERE id = ?`).bind(listed.id).first<Held>();
   const back = await comingBack(db, listed, held ?? undefined, now);
@@ -233,9 +254,9 @@ async function storeIssue(env: Env, github: GitHub, listed: Listed, now: number)
     await runAll(db, aboveMaximumStatements(db, listed, now));
     return false;
   }
-  const statements = issueStatements(db, listed, now);
+  const { statements, same } = await issueStatements(db, listed, now, held === null);
   await runAll(db, [...back, ...statements, ...(held === null ? [aboveMaximumForget(db, listed)] : [])]);
-  return true;
+  return held !== null || await db.prepare('SELECT 1 AS held FROM bounties WHERE id = ?').bind(listed.id).first() !== null ? true : same;
 }
 
 /** Reads one repository and applies the private rule. True while it stays public. */
@@ -360,7 +381,8 @@ export async function readIssueAgain(env: Env, github: GitHub, id: string, repos
     if (!removed) await rewardRemoved(env.DB, id).run();
     return removed ? 'removed' : 'read';
   }
-  return await storeIssue(env, github, listed, now) ? 'read' : 'removed';
+  // A held bounty is never refused as a second one of its task.
+  return await storeIssue(env, github, listed, now) === true ? 'read' : 'removed';
 }
 
 /**
@@ -383,7 +405,7 @@ const labelled = (issue: Record<string, unknown>): boolean => Array.isArray(issu
  * repository, then storeIssue. An issue that is not this id's bounty in this repository changes nothing. The repository is
  * read only for such an issue, so a name alone adds no repository to the ones the runs ask about.
  */
-export async function listNamedIssue(env: Env, github: GitHub, id: string, repository: string, number: number, now: number): Promise<void> {
+export async function listNamedIssue(env: Env, github: GitHub, id: string, repository: string, number: number, now: number): Promise<SameAs | void> {
   // A repository the setting names is never listed, and nothing of it is read.
   if (unlisted(env, repository)) return;
   const answer = await github.get(`/repos/${repository}/issues/${number}`);
@@ -394,7 +416,8 @@ export async function listNamedIssue(env: Env, github: GitHub, id: string, repos
   if ('refused' in listed || listed.id !== id || listed.repository.toLowerCase() !== repository.toLowerCase() || !labelled(listed.issue)) return;
   const known = await env.DB.prepare('SELECT 1 AS held FROM repositories WHERE name = ?').bind(listed.repository).first() !== null;
   if (!known && !await readRepository(env, github, listed.repository, now)) return;
-  await storeIssue(env, github, listed, now);
+  const stored = await storeIssue(env, github, listed, now);
+  if (typeof stored !== 'boolean') return stored;
 }
 
 export type RefreshResult = { readonly requests: number; readonly state: 'done' | 'budget-spent' | 'github-unavailable'; readonly reason?: string };

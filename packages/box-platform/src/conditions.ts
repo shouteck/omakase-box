@@ -8,3 +8,8 @@ export const UNSETTLED_WHERE = [`NOT EXISTS (SELECT 1 FROM charges c WHERE c.bou
 
 /** A bounty kept only for what is owed (PF74): its issue or repository can no longer be read. Every public read has this. */
 export const ON_GITHUB = 'b.gone_at IS NULL';
+
+/** DK1: an open bounty of one task: what the question answers and what stops a second one being saved. A settled bounty is
+    not one, whatever its issue says here: it left the circle, so a close on GitHub is not read. `b` is a row of bounties.
+    Takes the repository, the poster's id and the task's key. */
+export const OPEN_SAME_TASK = ['b.repository = ?', 'b.poster_id = ?', 'b.task_key = ?', `b.issue_state = 'open'`, ON_GITHUB, ...UNSETTLED_WHERE].join(' AND ');

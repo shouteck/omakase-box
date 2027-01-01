@@ -20,10 +20,13 @@ CREATE TABLE IF NOT EXISTS bounties (
   amount INTEGER NOT NULL,
   created_at TEXT NOT NULL,
   work_commit TEXT NOT NULL
-, gone_at TEXT, mark TEXT);
+, gone_at TEXT, mark TEXT, task_key TEXT);
 -- CR1: the bounties the circle asks GitHub about (circle.ts). NULL: not in it. '': to be read whatever GitHub says.
 CREATE INDEX IF NOT EXISTS bounties_circle ON bounties (id) WHERE mark IS NOT NULL;
 CREATE INDEX IF NOT EXISTS bounties_board ON bounties (issue_state, created_at);
+-- DK1: the fingerprint of the task (task-text.ts taskKeyText), which `post` asks by. Not unique: GitHub decides the text,
+-- and an edit or a reopening may make two open bounties equal.
+CREATE INDEX IF NOT EXISTS bounties_task ON bounties (repository, poster_id, task_key) WHERE task_key IS NOT NULL;
 CREATE TABLE IF NOT EXISTS pull_requests (
   bounty_id TEXT NOT NULL,
   number INTEGER NOT NULL,
@@ -189,5 +192,6 @@ INSERT OR IGNORE INTO migrations (name, applied_at, note) VALUES
   ('al1.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
   ('cr1.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
   ('cr1-after.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
+  ('dk1.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
   ('lb1.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
   ('lb1-after.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board');

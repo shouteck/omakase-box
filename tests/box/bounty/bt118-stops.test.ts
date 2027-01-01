@@ -83,10 +83,11 @@ const once = (context: GithubFixture): void => {
 
 const ROWS: readonly Row[] = [
   {
+    // A stopped post is not remembered: running it again is a new post, which may leave the stopped one's branch or issue.
     command: 'post',
     world: go => unpostedFixture(context => go(context, ['post', '--task', 'TASK.md', '--reward', '5'])),
-    done: context => { once(context); expect(context.state().issues[0]!.state).toBe('open'); },
-    calls: ['GET repos/owner/project', 'GET user', 'GET repos/owner/project/issues', 'git fetch', 'git ls-remote', 'git push', 'GET repos/owner/project/issues', 'GET repos/owner/project/labels/box-bounty', 'POST repos/owner/project/labels', 'POST repos/owner/project/issues']
+    done: context => { expect(context.state().issues.at(-1)!.state).toBe('open'); },
+    calls: ['GET repos/owner/project', 'GET user', 'git fetch', 'git push', 'GET repos/owner/project/labels/box-bounty', 'POST repos/owner/project/labels', 'POST repos/owner/project/issues']
   },
   {
     command: 'accept',

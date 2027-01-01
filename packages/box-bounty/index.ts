@@ -67,7 +67,7 @@ export { ProgramLaunchUnsupported, ProgramUnavailable, resolveProgram } from './
 export type { ResolvedProgram } from './program.js';
 export { NOTHING_RUN } from './notice.js';
 export { isOpenStage, listRecords, loadRecord, openRecords, saveRecord, refName } from './record.js';
-export { dropStored, forgetRecords as closeStores, recordExists, recordIds, readStored, storedRaw } from './keep.js';
+export { forgetRecords as closeStores, recordExists, recordIds, readStored, storedRaw } from './keep.js';
 export { forgetRecord };
 export { bountyFolder } from './bounty-file.js';
 export { ENDED_OVERVIEW_LIMIT, renderHelp } from './render.js';

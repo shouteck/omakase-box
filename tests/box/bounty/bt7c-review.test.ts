@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { BountyRefused, closeBounty, loadRecord, lookBounty, postBounty, renderHelp, renderStatus, resolveRepoRoot } from '../../../packages/box-bounty/index.js';
 import { acceptOnly } from './finish.js';
 import { postedFixture, sharedPostedFixture } from './github-fixture.js';
-import { CLI_DIST, git, makeRepo, runRoot, write, writeRecordRaw } from './support.js';
+import { CLI_DIST, git, makeRepo, runRoot, write } from './support.js';
 
 
 // The done-when asks for one test that searches every message the tool can
@@ -43,8 +43,7 @@ describe('no output names a removed command', () => {
   };
 
   it('scans every renderer and every stored-record path the tool can reach', () => world.run(() => {
-    // A corrupt record exercises the not-a-readable-record line, and a closed bounty the ended rendering.
-    writeRecordRaw(repo, 'bt-corrupt', 'not json {');
+    // A closed bounty exercises the ended rendering.
     write(repo, 'ended.md', 'an ended one\n');
     const made = postBounty({ root: repo, taskPath: join(repo, 'ended.md'), reward: '1' });
     if (made.outcome !== 'posted') throw new Error(made.outcome);

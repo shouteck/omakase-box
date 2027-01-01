@@ -91,7 +91,7 @@ const hidden = (db: Db, where: string, value: string, now: number): Statement[] 
   pictureLine(db, now, `${where} AND ${OWED}`, [value]),
   // A bounty kept hidden is neither read nor paid by the run. A refund of what was paid is still looked for.
   db.prepare(`DELETE FROM to_do WHERE what NOT IN ('picture', 'refund') AND bounty_id IN (SELECT b.id FROM bounties b WHERE ${where} AND ${OWED})`).bind(value),
-  db.prepare(`UPDATE bounties AS b SET gone_at = ?, title = '', task = '', repository = '', issue_number = 0, work_commit = '', issue_state = 'closed', closed_at = NULL WHERE ${where} AND b.gone_at IS NULL AND ${OWED}`).bind(new Date(now).toISOString(), value),
+  db.prepare(`UPDATE bounties AS b SET gone_at = ?, title = '', task = '', task_key = NULL, repository = '', issue_number = 0, work_commit = '', issue_state = 'closed', closed_at = NULL WHERE ${where} AND b.gone_at IS NULL AND ${OWED}`).bind(new Date(now).toISOString(), value),
   // Of its pull requests, what paying needs: the accepted one and any a payment record points to.
   db.prepare(`DELETE FROM pull_requests WHERE bounty_id IN (SELECT id FROM bounties WHERE gone_at IS NOT NULL)
     AND NOT EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = pull_requests.bounty_id AND a.pull_number = pull_requests.number)
@@ -124,7 +124,7 @@ export async function notListedIssues(db: Db, id: string): Promise<string[]> {
 
 /** One issue's claim to a bounty id. */
 export const claimText = (id: string, repository: string, issue: number): string => `${id} ${repository.toLowerCase()}#${issue}`;
-const digestOf = async (text: string): Promise<string> =>
+export const digestOf = async (text: string): Promise<string> =>
   [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map(byte => byte.toString(16).padStart(2, '0')).join('');
 /** Kept when bounties leave the board, as a digest: the row names no repository. */
 async function claimStatements(db: Db, where: string, value: string): Promise<Statement[]> {

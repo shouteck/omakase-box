@@ -260,54 +260,15 @@ describe('the website cannot be reached', { timeout: 120000 }, () => {
   });
 });
 
-describe('posting an open task again with another reward', { timeout: 240000 }, () => {
-  const again = (repo: string, reward: string) => postBounty({ root: repo, taskPath: join(repo, 'TASK.md'), reward });
-  const refusal = (id: string, also: string) => expect.objectContaining({
-    reason: 'already-open',
-    message: `${id} is already open for $1${also}; nothing was posted; the reward of an open bounty cannot change`
-  });
-
-  it('refuses, saying how many solutions wait, and writes nothing to GitHub; the same reward shows the bounty', () => postedFixture(({ repo, id, pr, update, state }) => {
-    const waiting = state().prs;
-    update({ prs: waiting.map(one => ({ ...one, state: 'closed' })) });
-    const before = writes(state).length;
-    expect(() => again(repo, '3')).toThrow(refusal(id, ''));
-    pr('solver1');
-    expect(() => again(repo, '3')).toThrow(refusal(id, ' with 1 solution waiting'));
-    pr('solver2');
-    expect(() => again(repo, '3')).toThrow(refusal(id, ' with 2 solutions waiting'));
-    expect(again(repo, '1')).toMatchObject({ outcome: 'already-open', found: { id, reward: 1 } });
-    const run = cli('post', '--task', join(repo, 'TASK.md'), '--reward', '3', '--repo', repo, '--json');
-    expect(run.status).toBe(3);
-    expect(JSON.parse(run.stdout)).toMatchObject({ refused: 'already-open' });
-    expect(JSON.parse(run.stdout)).not.toHaveProperty('next');
-    const text = cli('post', '--task', join(repo, 'TASK.md'), '--reward', '3', '--repo', repo);
-    expect(text.stderr.trimEnd()).toBe(`post refused (already-open): ${id} is already open for $1 with 2 solutions waiting; nothing was posted; the reward of an open bounty cannot change`);
-    expect(writes(state)).toHaveLength(before);
-  }, { reward: 1 }));
-
-  it('with an accepted solution and the issue open, every reward is refused and nothing is offered', () => postedFixture(({ bare, repo, id, waitingPr, update, state }) => {
+describe('an accepted solution with the issue open', { timeout: 240000 }, () => {
+  it('a solver with nothing submitted reads who was accepted, while the issue is still open', () => postedFixture(({ bare, repo, id, waitingPr, update, state }) => {
     acceptBounty(repo, id, 1, waitingPr);
     expect(state().issues[0]!.state).toBe('open');
-    const before = writes(state).length;
-    const closeFirst = expect.objectContaining({
-      reason: 'already-open',
-      message: `${id} has an accepted solution and is not closed yet; nothing was posted`
-    });
-    expect(() => again(repo, '3')).toThrow(closeFirst);
-    expect(() => again(repo, '1')).toThrow(closeFirst);
-    expect(writes(state)).toHaveLength(before);
     // A solver with nothing submitted reads who was accepted, not that the work is in progress.
     update({ account: 'other' });
     listed(bare, id, { ...websiteNames(repo, id), ...websiteHolds(1, waitingPr, 'solver') });
     takeBounty(id);
     expect(attemptStatus(id)).toBe(`${id}: #1 was accepted`);
-  }, { reward: 1, prAuthor: 'solver' }));
-
-  // @guards D5
-  it('a merged solution nobody accepted counts as one that waits, not as accepted', () => postedFixture(({ repo, id, state, update }) => {
-    update({ prs: state().prs.map(pr => ({ ...pr, state: 'closed', merged: true, merged_at: '2026-12-25T10:00:00Z', merge_commit_sha: 'b'.repeat(40) })) });
-    expect(() => again(repo, '3')).toThrow(refusal(id, ' with 1 solution waiting'));
   }, { reward: 1, prAuthor: 'solver' }));
 });
 

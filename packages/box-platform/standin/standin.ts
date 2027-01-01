@@ -350,13 +350,14 @@ export function seedStates(standin: Standin, now: number): void {
   standin.repositories.set('example-hidden/vault', { language: 'Go', visibility: 'private' });
   const base = { repository, poster: 'example-mara', task: 'Recurring transactions skip the 31st in short months. Make them land on the last day.', amount: 45, createdAt: ago(4) };
   const pull = (number: number, author: string, merged?: string): StandinPull => ({ number, author, state: merged ? 'closed' : 'open', created_at: ago(3), ...(merged ? { merged_at: merged } : {}) });
+  // Each open bounty has its own task: the website saves one open bounty of a poster's task.
   standin.issues.push(
     { ...base, id: STATE_IDS.open, number: 48, title: 'Recurring transactions skip the 31st' },
-    { ...base, id: STATE_IDS.waiting, number: 49, title: 'Import fails on a BOM', pulls: [pull(61, 'example-fern'), pull(62, 'example-quill')] },
+    { ...base, id: STATE_IDS.waiting, number: 49, title: 'Import fails on a BOM', task: 'A file that starts with a byte order mark is not imported.', pulls: [pull(61, 'example-fern'), pull(62, 'example-quill')] },
     { ...base, id: STATE_IDS.merged, number: 50, title: 'Totals round the wrong way', state: 'closed', closedAt: ago(1), pulls: [pull(63, 'example-fern'), pull(64, 'example-quill', ago(1))] },
     { ...base, id: STATE_IDS.moreThanOne, number: 51, title: 'Dates drift across time zones', state: 'closed', closedAt: ago(1), pulls: [pull(65, 'example-fern', ago(2)), pull(66, 'example-rook', ago(1))] },
     { ...base, id: STATE_IDS.closed, number: 52, title: 'Export to a format nobody uses', state: 'closed', closedAt: ago(2), pulls: [{ ...pull(67, 'example-fern'), state: 'closed' }] },
-    { ...base, id: STATE_IDS.noReward, number: 53, title: 'Tidy the settings page', amount: 0 },
+    { ...base, id: STATE_IDS.noReward, number: 53, title: 'Tidy the settings page', task: 'Group the settings by what they change.', amount: 0 },
     { ...base, id: STATE_IDS.hostile, number: 54, title: `Hostile title ${HOSTILE}`, task: `Hostile task ${HOSTILE}` },
     { ...base, id: STATE_IDS.owed, number: 55, title: 'Duplicate rows after a retry', state: 'closed', closedAt: ago(1), pulls: [pull(68, 'example-quill', ago(1))] },
     { ...base, id: STATE_IDS.private, repository: 'example-hidden/vault', number: 3, title: 'PRIVATE SAMPLE', task: 'PRIVATE SAMPLE TASK' }

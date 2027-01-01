@@ -108,15 +108,14 @@ const unavailableLines = (record: BountyRecord): string[] => {
 // prints nothing.
 export function renderStatus(repoRoot: string, options: { readonly id?: string; readonly full?: boolean } = {}): string {
   const account = options.id === undefined ? readAccountBounties(repoRoot) : undefined;
-  const listed: ListedBounty[] = options.id === undefined ? listRecords(repoRoot) : [{ record: loadRecord(repoRoot, options.id), file: `${options.id}.json` }];
+  const listed: ListedBounty[] = options.id === undefined ? listRecords(repoRoot) : [{ record: loadRecord(repoRoot, options.id) }];
   // The website first: its record of an acceptance is what the GitHub read goes by.
   const keepBoardFacts = readBoardFacts(repoRoot, options.id, onTheWebsite(listed));
-  for (const entry of listed) if (entry.record !== null && entry.record.stage !== 'posting') refreshGitHubStatus(repoRoot, entry.record);
+  for (const { record } of listed) refreshGitHubStatus(repoRoot, record);
   keepBoardFacts();
-  const records = listed.flatMap(entry => entry.record ?? []);
+  const records = listed.map(entry => entry.record);
   const open = records.filter(record => record.github.issueState !== 'closed');
   const ended = records.filter(record => record.github.issueState === 'closed');
-  const corrupt = listed.filter(entry => entry.record === null);
   const down = records.some(record => dealUnknown(repoRoot, record));
   const githubLine = (record: BountyRecord): string => `github: ${record.github.repository} ${record.github.branch} ${record.github.issue?.url ?? 'issue pending'} (${record.github.state})`;
   const lines: string[] = [...account?.lines ?? []];
@@ -125,14 +124,10 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
   const closed: readonly ClosedBounty[] = (account?.closed ?? []).filter(entry => !records.some(held => held.id === entry.id));
   const endedTotal = ended.length + closed.length;
   if (open.length === 0) {
-    lines.push(read ? `omakase-box status — no open bounties in ${repoRoot}` : `omakase-box status — no unfinished bounties on this computer in ${repoRoot}`);
+    lines.push(read ? `omakase-box status — no open bounties in ${repoRoot}` : `omakase-box status — no bounties read in ${repoRoot}`);
   } else {
     lines.push(`omakase-box status — ${open.length} open ${open.length === 1 ? 'bounty' : 'bounties'} in ${repoRoot}`);
     for (const record of open) {
-      if (record.stage === 'posting') {
-        lines.push(`  ${record.id} — not finished posting — "${record.title}"`);
-        continue;
-      }
       lines.push(`  ${record.id}  ${record.stage}  "${record.title}"  — ${ageClause(record)}`);
       // What waits for the agent leads (BT14): each waiting solution with its pay fact.
       const accepted = record.accepted;
@@ -179,7 +174,6 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
     if (owed !== null) lines.push(`  ${owed}`);
     lines.push(...unavailableLines(record));
   }
-  for (const entry of corrupt) lines.push(`  ! ${entry.file} — not a readable record`);
   if (down || paying.down) lines.push(UNREACHABLE_LINE);
   return lines.join('\n');
 }

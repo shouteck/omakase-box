@@ -19,7 +19,7 @@ import { mergeAndAccept, mergeByHand } from './finish.js';
 import type { ForeignField } from '../../../packages/box-bounty/index.js';
 import { fixture, headOfPull, sharedFixture, prHead } from './github-fixture.js';
 import type { GithubFixture } from './github-fixture.js';
-import { CLI_DIST, git, makeRepo, readRecordRaw, ROOT, runRoot, write, writeRecordRaw } from './support.js';
+import { CLI_DIST, git, heldStatus, makeRepo, readRecordRaw, ROOT, runRoot, write, writeRecordRaw } from './support.js';
 import { setBoardAddress } from './test-env.js';
 
 
@@ -512,7 +512,7 @@ describe('BT43 the reading boundary on the built CLI', () => {
     try {
       const ended = makeRepo({ 'app.txt': 'seed\n' });
       hostileApplied(ended, { reward: 5 });
-      applied = JSON.parse(inRepo(ended, ['status', RID, '--json']).stdout);
+      applied = JSON.parse(heldStatus(ended, ['status', RID, '--json']).stdout);
       onBoard = JSON.parse(box(repo, ['status', id, '--json']).stdout);
     } finally { setBoardAddress(''); }
     // A path resolves when its last key is present on an object it reaches:
@@ -592,9 +592,7 @@ describe('BT43 a hostile account name stored on an applied record', () => {
       const repo = makeRepo({ 'app.txt': 'seed\n' });
       hostileApplied(repo, scenario);
       for (const args of [[], ['status'], ['status', RID], ['status', '--full']]) {
-        // A command keeps a file only for an unfinished post, so the record is written again before each one.
-        hostileApplied(repo, scenario);
-        const run = inRepo(repo, args);
+        const run = heldStatus(repo, args);
         expect(run.status, `${args.join(' ')}: ${run.stderr}`).toBe(0);
         expectNoInjectedLine(run.stdout);
         // The name is still there, escaped, never stripped.

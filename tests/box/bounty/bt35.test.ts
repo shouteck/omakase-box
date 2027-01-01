@@ -3,22 +3,22 @@
 // been open and how long since anything happened; when a posted bounty has
 // had no new solution for 14 days, the tool says so once — for that bounty,
 // ever — and never again, and never acts on it.
-import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { CLI_DIST, git, makeRepo, readRecordRaw, recordExists, writeRecordRaw } from './support.js';
+import { git, heldStatus, makeRepo, readRecordRaw, recordExists, writeRecordRaw } from './support.js';
 
-// The pinned "now" — read by the built CLI through the test-only
+// The pinned "now", through the test-only
 // BOX_BOUNTY_NOW the wave documents. Everything below computes days from it.
 const NOW = '2026-02-14T12:00:00.000Z';
 const iso = (daysAgo: number): string => new Date(Date.parse(NOW) - daysAgo * 86_400_000).toISOString();
 
-const box = (cwd: string, args: string[], now: string = NOW) =>
-  spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd, encoding: 'utf8', env: { ...process.env, BOX_BOUNTY_NOW: now }, timeout: 60000 });
+const box = (cwd: string, args: string[]) => {
+  process.env['BOX_BOUNTY_NOW'] = NOW;
+  try { return heldStatus(cwd, args); } finally { delete process.env['BOX_BOUNTY_NOW']; }
+};
 
 const id = (n: number) => `bt-${String(n).padStart(12, '0')}`;
 
-// A record written straight to disk (the bt28 way): seeded through the
-// support helpers for the store to import, never posted for real.
+// A record planted as a command holds one (the bt28 way), never posted for real.
 const seedOpen = (repo: string, n: number, stage: string, events: { stage: string; at: string }[], fields: Record<string, unknown> = {}) => {
   const rid = id(n);
   writeRecordRaw(repo, rid, JSON.stringify({
@@ -97,7 +97,6 @@ describe('nothing changes the records', () => {
     const ids = [
       posted(repo, 1, 14),
       posted(repo, 2, 30),
-      seedOpen(repo, 3, 'posting', [{ stage: 'posting', at: iso(0) }]),
       seedOpen(repo, 4, 'closed', [{ stage: 'posting', at: iso(40) }, { stage: 'posted', at: iso(30) }, { stage: 'closed', at: iso(5) }])
     ];
     const before = bytes(repo, ids);
