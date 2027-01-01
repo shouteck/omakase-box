@@ -279,7 +279,6 @@
   "packages/box-platform/src/api.ts": "not pinned",
   "packages/box-platform/src/problems.ts": "not pinned",
   "packages/box-platform/src/routes.ts": "not pinned",
-  "packages/box-platform/components/bounty-calls.js": "not pinned",
   "packages/box-platform/src/changed-call.ts": "not pinned",
   "packages/box-platform/src/circle.ts": "not pinned",
   "packages/box-platform/src/calls.ts": "not pinned",
