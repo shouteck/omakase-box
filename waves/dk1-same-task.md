@@ -73,6 +73,17 @@ Base: `f85b7c51` (`origin/master`) · Branch: `wave/dk1-same-task`
 - wp1.test.ts::agrees with the listing for the same amounts — each bounty has its own task, as two open ones of one task are no longer saved
 - wp1.test.ts::below, at and above the maximum; a poster not known has the default; the answer holds nothing else — the question now names project and task, and a no says its reason
 - wp1.test.ts::a value of the wrong shape is 400, and nothing is read from GitHub or written — retitled; tests/platform/dk1.test.ts checks each value of the new question
+- bt18.test.ts::3. post --task=TASK.md --reward=1 is the same as the spaced form — with no website set nothing says the task is open, so the second form posts again
+- tests/box/bounty/bt23-review.test.ts — its last test read a planted record file, and a bounty has no file any more
+- bt62.test.ts::the static surface is not empty: the walkers found the table, the codes and the refusals — the refusals of kept files and unfinished posts are removed: 76
+- fx1.test.ts::refuses, saying how many solutions wait, and writes nothing to GitHub; the same reward shows the bounty — the website answers whether the task is open; tests/box/bounty/dk1.test.ts, found by the first question
+- fx1.test.ts::with an accepted solution and the issue open, every reward is refused and nothing is offered — retitled to its solver part; the refusal is in tests/box/bounty/dk1.test.ts, found by the first question
+- fx1.test.ts::a merged solution nobody accepted counts as one that waits, not as accepted — the website counts the solutions that wait; tests/platform/dk1.test.ts
+- il1.test.ts::round-trips a task that ends in "---" from post and from edit — with no website set nothing says the task is open; the round trip of the text is still checked
+- il1.test.ts::writes an issue with the headings in its own form — with no website set nothing says the task is open
+- il1.test.ts::post after an edit: the same words show the open bounty, the old words are a new task — the website answers by the task it holds now; tests/platform/dk1.test.ts, an edited task
+- il1.test.ts::status, look, post, edit's refusal and close still know the bounty — retitled without post: with no website set nothing says the task is open
+- rw1.test.ts::every command states $45, as the website does — posting again is answered by the website, which holds the reward; tests/box/bounty/dk1.test.ts, shown for the same reward, refused for another
 
 `SURFACE.txt` moves to `status@13`, `post@4` and `refusal@4`. The refusal names `bounty-ended`,
 `github-account-changed`, `github-branch-changed`, `github-post-incomplete`, `nothing-owed`, `post-unfinished` and
@@ -80,7 +91,8 @@ Base: `f85b7c51` (`origin/master`) · Branch: `wave/dk1-same-task`
 
 Changed test setup, with the same expectations: the stand-in website lists a new issue and answers yes to
 `/api/posting-allowed` unless a test says otherwise; tests that planted record files now add issues to the stand-in
-GitHub; a few platform tests give each bounty its own task text.
+GitHub, or read planted records past the index (`heldStatus`); a planted `posting` record and a planted unreadable record
+are no longer planted; a few platform tests give each bounty its own task text.
 
 ## Tests
 
