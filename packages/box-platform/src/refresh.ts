@@ -146,6 +146,8 @@ async function issueStatements(db: Db, listed: Listed, now: number): Promise<Sta
     .bind(value.id, listed.repository, issue['number'] as number, titleOf(issue['title'] as string, value.id, body), task,
       (issue['user'] as Record<string, string>)['login']!, Number.isSafeInteger(posterId) ? posterId as number : null, state,
       typeof issue['closed_at'] === 'string' ? issue['closed_at'] : null, promiseKey(listed.repository, value.id), value.reward.amount, value.createdAt, value.workCommit, key),
+  // Saved: the post of it is finished.
+  db.prepare('DELETE FROM posting WHERE bounty_id = ?').bind(value.id),
   // The poster's id is what the card and the switch hang on, and a returning bounty may hold an acceptance already.
   payLine(db, now, 'b.id = ?', [value.id])];
 }

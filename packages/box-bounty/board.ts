@@ -57,7 +57,7 @@ const boardOn = (): boolean => boardAddress() !== '';
 
 // ---- the one way out -------------------------------------------------------
 
-/** A call with a body is a POST; the two made are the telling of a post (`tellPosted`) and of an accept (`tellAccepted`). */
+/** A call with a body is a POST: `post`'s question, and the tellings of a post, a change and an accept. */
 type Call = { readonly path: string; readonly body?: string };
 type Reply = { readonly status: number; readonly text: string } | { readonly failed: string };
 
@@ -230,16 +230,43 @@ export function tellChanged(id: string): void {
   boardCalls([{ path: `/api/bounties/${id}/changed`, body: '' }], ANSWER_BYTES_MAX, TELL_DEADLINE_MS);
 }
 
+/** An open bounty of the same task, as the website holds it. `solutions`: open ones by others than the poster. */
+export interface SameTask { readonly id: string; readonly issue: number; readonly reward: number; readonly commit: string; readonly accepted: boolean; readonly solutions: number }
+
+/** The website's yes with the seconds it holds for, or the task's open bounty. */
+export type Posting = { readonly seconds: number } | { readonly open: SameTask };
+
+const keysOf = (value: Record<string, unknown>): string => Object.keys(value).sort().join();
+
+function sameTaskOf(value: unknown): SameTask | null {
+  if (!isObject(value) || keysOf(value) !== 'accepted,commit,id,issue,reward,solutions') return null;
+  const { id, commit, accepted } = value;
+  const issue = countOr(value['issue']);
+  const reward = countOr(value['reward']);
+  const solutions = countOr(value['solutions']);
+  if (typeof id !== 'string' || !/^bt-[a-f\d]{12}$/.test(id) || typeof commit !== 'string' || !/^[a-f\d]{40}$/.test(commit)
+    || typeof accepted !== 'boolean' || issue === null || issue < 1 || reward === null || solutions === null) return null;
+  return { id, issue, reward, commit, accepted, solutions };
+}
+
 /**
- * Before `post` creates anything: asks whether this poster may post this reward, and refuses on anything but a clear yes.
- * With no website set nothing is asked.
+ * Before `post` creates anything: asks whether this task is open already and whether it may be posted now, and refuses on
+ * anything but a yes or that open bounty. Null with no website set: nothing is asked.
  */
-export function refuseUnlessAllowed(posterId: () => number, reward: number): void {
-  if (boardAddress() === '') return;
-  const answer = jsonOf(boardCalls([{ path: `/api/posting-allowed?poster=${posterId()}&reward=${reward}` }], ANSWER_BYTES_MAX, TELL_DEADLINE_MS)[0]!);
-  const allowed = answer !== null && Object.keys(answer).length === 1 ? answer['allowed'] : undefined;
-  if (allowed === true) return;
-  if (allowed === false) throw new BountyRefused('above-maximum', 'Not posted: above your maximum per bounty (omakasebox.dev/me)');
+export function refuseUnlessAllowed(posterId: () => number, ask: { readonly reward: number; readonly repository: string; readonly task: string; readonly holder: string }): Posting | null {
+  if (boardAddress() === '') return null;
+  const body = JSON.stringify({ poster: posterId(), reward: ask.reward, repository: ask.repository, task: ask.task, holder: ask.holder });
+  const answer = jsonOf(boardCalls([{ path: '/api/posting-allowed', body }], ANSWER_BYTES_MAX, TELL_DEADLINE_MS)[0]!);
+  if (answer !== null && answer['allowed'] === true && keysOf(answer) === 'allowed,seconds') {
+    const seconds = countOr(answer['seconds']);
+    if (seconds !== null) return { seconds };
+  }
+  if (answer !== null && answer['allowed'] === false) {
+    if (keysOf(answer) === 'allowed,reason' && answer['reason'] === 'above-maximum') throw new BountyRefused('above-maximum', 'Not posted: above your maximum per bounty (omakasebox.dev/me)');
+    if (keysOf(answer) === 'allowed,reason' && answer['reason'] === 'being-posted') throw new BountyRefused('being-posted', 'Not posted: this task is already being posted');
+    const open = keysOf(answer) === 'allowed,bounty,reason' && answer['reason'] === 'already-open' ? sameTaskOf(answer['bounty']) : null;
+    if (open !== null) return { open };
+  }
   throw new BountyRefused('board-unread', 'Not posted: Omakase Box could not be reached');
 }
 

@@ -27,6 +27,17 @@ CREATE INDEX IF NOT EXISTS bounties_board ON bounties (issue_state, created_at);
 -- DK1: the fingerprint of the task (task-text.ts taskKeyText), which `post` asks by. Not unique: GitHub decides the text,
 -- and an edit or a reopening may make two open bounties equal.
 CREATE INDEX IF NOT EXISTS bounties_task ON bounties (repository, poster_id, task_key) WHERE task_key IS NOT NULL;
+-- DK1: one row for each post that has not finished (posted-call.ts). `until`: the run that holds it may work until then.
+CREATE TABLE IF NOT EXISTS posting (
+  repository TEXT NOT NULL COLLATE NOCASE,
+  poster_id INTEGER NOT NULL,
+  task_key TEXT NOT NULL,
+  bounty_id TEXT NOT NULL,
+  run TEXT NOT NULL,
+  until INTEGER NOT NULL,
+  started_at INTEGER NOT NULL,
+  PRIMARY KEY (repository, poster_id, task_key)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS pull_requests (
   bounty_id TEXT NOT NULL,
   number INTEGER NOT NULL,

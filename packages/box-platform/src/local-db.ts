@@ -11,7 +11,8 @@ export function localDb(schemaFile: string, file = ':memory:'): Db & { close(): 
     bind: (...next) => statement(sql, next),
     all: async <T>() => ({ results: database.prepare(sql).all(...values) as T[] }),
     first: async <T>() => (database.prepare(sql).get(...values) as T | undefined) ?? null,
-    run: async () => { try { return database.prepare(sql).run(...values); } catch (error) { failed = true; throw error; } }
+    // As D1 answers a statement: with its rows, such as those of RETURNING.
+    run: async () => { try { return { results: database.prepare(sql).all(...values) }; } catch (error) { failed = true; throw error; } }
   });
   return {
     prepare: sql => statement(sql, []),
@@ -21,7 +22,7 @@ export function localDb(schemaFile: string, file = ':memory:'): Db & { close(): 
       failed = false;
       const running = statements.map(one => one.run());
       database.exec(failed ? 'ROLLBACK' : 'COMMIT');
-      await Promise.all(running);
+      return Promise.all(running);
     },
     close: () => database.close()
   };

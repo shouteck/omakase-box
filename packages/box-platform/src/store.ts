@@ -14,7 +14,7 @@ export interface Statement {
 }
 export interface Db {
   prepare(sql: string): Statement;
-  /** Several statements in one call. On Workers Free each call costs CPU, whatever it carries. */
+  /** Several statements in one call. On Workers Free each call costs CPU, whatever it carries. D1 answers each one's rows. */
   batch(statements: readonly Statement[]): Promise<unknown>;
 }
 
@@ -152,6 +152,7 @@ export async function purgeRepository(db: Db, name: string, now = Date.now()): P
   const [from, to] = [promiseKey(name), promiseKey(name, '~')];
   const [aboveFrom, aboveTo] = [aboveMaximumKey(name), aboveMaximumKey(name, '~')];
   await db.batch([
+    db.prepare('DELETE FROM posting WHERE repository = ?').bind(name),
     db.prepare('DELETE FROM meta WHERE key > ? AND key < ?').bind(from, to),
     db.prepare('DELETE FROM meta WHERE key > ? AND key < ?').bind(aboveFrom, aboveTo),
     ...await claimStatements(db, 'repository = ?', name),
