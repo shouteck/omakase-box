@@ -10,6 +10,7 @@ import { aboveMaximumKey, claimedBefore, claimText, type Db, digestOf, getMeta, 
 import { REWARD_REMOVED } from './charge.js';
 import { DAY_MS, fillToDo, PASS_KEY, payLine, pictureLine, pictureLineForPulls, pictureLineOnChange } from './to-do.js';
 import { circle } from './circle.js';
+import { OPEN_SAME_TASK } from './conditions.js';
 
 const TITLE_MAX = 300;
 const TASK_MAX = 65536;
@@ -153,7 +154,7 @@ async function issueStatements(db: Db, listed: Listed, now: number, first: boole
       OR EXISTS (SELECT 1 FROM bounties WHERE id = ?)
       OR EXISTS (SELECT 1 FROM meta WHERE key IN (?, ?))
       OR EXISTS (SELECT 1 FROM acceptances WHERE bounty_id = ?)
-      OR NOT EXISTS (SELECT 1 FROM bounties o WHERE o.repository = ? AND o.poster_id = ? AND o.task_key = ? AND o.issue_state = 'open' AND o.gone_at IS NULL)
+      OR NOT EXISTS (SELECT 1 FROM bounties b WHERE ${OPEN_SAME_TASK})
     ON CONFLICT (id) DO UPDATE SET title = excluded.title, task = excluded.task, poster = excluded.poster, poster_id = excluded.poster_id, issue_state = excluded.issue_state, closed_at = excluded.closed_at, work_commit = excluded.work_commit, task_key = excluded.task_key`)
     .bind(value.id, listed.repository, issue['number'] as number, titleOf(issue['title'] as string, value.id, body), task,
       (issue['user'] as Record<string, string>)['login']!, same[1], state,

@@ -220,6 +220,41 @@ describe('saving a second open bounty of one task', () => {
     expect(await keys()).toHaveLength(1);
   });
 
+  /** The first bounty, listed with an accepted solution, its payment as `how` leaves it. */
+  const accepted = async (how: Money): Promise<void> => {
+    await list(first);
+    await r.env.DB.prepare('INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at) VALUES (?, 11, ?, 1, ?)').bind(ID, 'c'.repeat(40), '2026').run();
+    const charge = (state: string, provider: string | null) => r.env.DB.prepare('INSERT INTO charges (bounty_id, state, pull_number, solver, amount, at, provider) VALUES (?, ?, 11, ?, 45, ?, ?)').bind(ID, state, 'solver', r.clock.at, provider).run();
+    if (how === 'card') await charge('paid', null);
+    if (how === 'PayPal') await charge('paid', 'paypal');
+    if (how === 'disputed') await charge('disputed', null);
+    if (how === 'refunded') await charge('refunded', null);
+    if (how === 'by hand') await r.env.DB.prepare(`INSERT INTO paid_clicks (bounty_id, by_login, to_login, amount, withdrawn, at) VALUES (?, 'solver', 'solver', 45, 0, '2026')`).bind(ID).run();
+  };
+  type Money = 'unpaid' | 'refunded' | 'card' | 'PayPal' | 'by hand' | 'disputed';
+
+  it.each<Money>(['unpaid', 'refunded'])('an accepted bounty, %s, still counts: answered as open, and no second one is saved', async how => {
+    await accepted(how);
+    expect((await ask()).bounty).toMatchObject({ id: ID, accepted: true });
+    r.standin.issues.push(second);
+    r.clock.at += MINUTE;
+    const refused = await tell(second);
+    expect([refused.status, refused.body.bounty.id]).toEqual([409, ID]);
+    expect(await keys()).toHaveLength(1);
+  });
+
+  // Its poster may have closed the issue since: the website no longer asks about a settled bounty, and holds it open.
+  it.each<Money>(['card', 'PayPal', 'by hand', 'disputed'])('a settled bounty (%s) does not count, though held open: the task is posted again, once', async how => {
+    await accepted(how);
+    expect(await ask()).toEqual(YES);
+    r.standin.issues.push(second, issue({ id: 'bt-00000000000c', number: 3 }));
+    const env = { ...r.env, DB: interleaved(r.env.DB) };
+    const saved = await Promise.all(r.standin.issues.slice(1).map(one => listNamedIssue(env, new GitHub(env, false), one.id, one.repository, one.number, r.clock.at)));
+    expect(saved.filter(answer => answer !== undefined)).toHaveLength(1);
+    expect(await keys()).toHaveLength(2);
+    expect((await ask()).bounty.id).not.toBe(ID);
+  });
+
   it('the refused issue leaves no row of its own, and is refused again', async () => {
     await list(first);
     r.standin.issues.push(second);

@@ -17,6 +17,8 @@ Base: `f85b7c51` (`origin/master`) · Branch: `wave/dk1-same-task`
   (`bounties.task_key`, SHA-256 of `taskKeyText`). The condition is part of the one INSERT. A row already held, a bounty
   listed before and an issue closed when first read are always saved. A refused telling answers 409 with the other
   bounty, and the tool takes its post back. Readings for `posted` go from 5 to 10 a minute.
+- An open bounty of a task is one whose issue is open, that is not gone and not settled (`OPEN_SAME_TASK`, conditions.ts),
+  for the question and for the saving: a settled one left the circle, so a close by hand on GitHub would never be read.
 - `migrations/dk1.sql` runs before the deploy; `cr1.sql` marks what the first reading then fills.
 - `status@13` (no `corrupt`, no stage `posting`), `post@4` (no outcome `finished`), `refusal@4`.
 

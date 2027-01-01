@@ -447,7 +447,9 @@ The tool needs no account or credential for any of this:
   or 202 when it cannot finish. With no answer or any other, `post` tells it again every 5
   seconds, for at most 60 seconds in all.
 - **Two posts of one task.** The website saves a new open bounty only when no other open
-  bounty has the same project, poster and task; the statement that saves it decides. An
+  bounty has the same project, poster and task; the statement that saves it decides. A paid or
+  disputed bounty is not an open one here, whatever its issue says; a payment refunded in full
+  counts again. An
   edit or a reopening on GitHub can still make two saved bounties equal. With no website
   set there is no check for the same task, and nothing is told.
 - **`edit`, `close` and `submit` tell the website of a change.** As their last step,

@@ -8,6 +8,7 @@ import { defaultMaximum } from './automatic.js';
 import { BudgetSpent, type Env, GitHub, GitHubUnavailable } from './github.js';
 import { makePictures } from './picture.js';
 import { listNamedIssue, mayPost, type SameAs } from './refresh.js';
+import { OPEN_SAME_TASK } from './conditions.js';
 import { type Db, IS_OPEN, log, SOLUTION } from './store.js';
 
 /** The issue, the repository when it is not held, and a member's branch. */
@@ -70,7 +71,7 @@ async function openBounty(db: Db, same: SameAs): Promise<object | null> {
       EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id) AS accepted,
       (SELECT COUNT(*) FROM pull_requests p WHERE p.bounty_id = b.id AND ${SOLUTION} AND ${IS_OPEN}
         AND CASE WHEN p.author_id IS NOT NULL AND b.poster_id IS NOT NULL THEN p.author_id != b.poster_id ELSE p.author != b.poster COLLATE NOCASE END) AS solutions
-    FROM bounties b WHERE b.repository = ? AND b.poster_id = ? AND b.task_key = ? AND b.issue_state = 'open' AND b.gone_at IS NULL
+    FROM bounties b WHERE ${OPEN_SAME_TASK}
     ORDER BY b.issue_number DESC, b.id LIMIT 1`).bind(...same).first<{ accepted: number }>();
   return found === null ? null : { ...found, accepted: found.accepted === 1 };
 }
