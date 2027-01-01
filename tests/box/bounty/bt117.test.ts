@@ -118,7 +118,3 @@ describe('BT117: no command touches a ref of shared notes', { timeout: 180000 },
   }));
 
 });
-
-describe('BT117: posting again after a stop makes no second issue', { timeout: 180000 }, () => {
-
-});

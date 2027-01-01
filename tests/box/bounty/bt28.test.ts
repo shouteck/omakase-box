@@ -1,12 +1,13 @@
 // BT28 — bounded agent memory: the ended-overview cap and the overview size.
 import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { CLI_DIST, git, makeRepo, writeRecordRaw } from './support.js';
+import { CLI_DIST, git, heldStatus, makeRepo, writeRecordRaw } from './support.js';
 
-const box = (cwd: string, args: string[]) =>
-  spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd, encoding: 'utf8', env: process.env, timeout: 60000 });
+const box = (cwd: string, args: string[]) => args[0] === 'help'
+  ? spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd, encoding: 'utf8', env: process.env, timeout: 60000 })
+  : heldStatus(cwd, args);
 
-// A record written straight to disk — no CLI, no Git. `at` sorts the
+// A record planted as a command holds one after reading it — no CLI, no Git. `at` sorts the
 // ended overview and find's ended half newest-first.
 const seed = (repo: string, n: number, stage: string, fields: Record<string, unknown> = {}) => {
   const id = `bt-${String(n).padStart(12, '0')}`;

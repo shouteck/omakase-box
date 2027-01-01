@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { acceptText } from '../../../packages/box-bounty/accept.js';
 import { setMarkPauseForTests } from '../../../packages/box-bounty/close.js';
-import { acceptBounty, closeBounty, closeDocument, lookBounty, loadRecord, mergeMeaningLine, postBounty, renderStatus, statusDocument } from '../../../packages/box-bounty/index.js';
+import { acceptBounty, closeBounty, closeDocument, lookBounty, loadRecord, mergeMeaningLine, renderStatus, statusDocument } from '../../../packages/box-bounty/index.js';
 import { answerGhInProcess, fixture, type GithubFixture } from './github-fixture.js';
 import { git, write } from './support.js';
 
@@ -113,13 +113,5 @@ describe('AC1 — accept records the choice, close ends the bounty', { timeout: 
     expect(listed(g)).toEqual([]);
     const [byIdDocument] = (statusDocument(g.repo, { id: g.id }, () => {}) as unknown as { bounties: object[] }).bounties;
     expect(byIdDocument).not.toHaveProperty('next');
-  }));
-
-  it('posting the same task again is refused while the accepted bounty is not closed', reward(g => {
-    const sha = g.pr('solver');
-    acceptBounty(g.repo, g.id, 1, sha);
-    expect(() => postBounty({ root: g.repo, taskPath: join(g.repo, 'TASK.md'), reward: '5' })).toThrow(expect.objectContaining({ reason: 'already-open',
-      message: `${g.id} has an accepted solution and is not closed yet; nothing was posted` }));
-    expect(g.state().issues).toHaveLength(1);
   }));
 });

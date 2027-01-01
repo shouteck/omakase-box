@@ -47,11 +47,10 @@ it('2. status --repo=<path> is the same as status --repo <path>', () => {
 it('3. post --task=TASK.md --reward=1 is the same as the spaced form', () => unpostedFixture(({ repo }) => {
   const spaced = bounty(repo, ['post', '--reward', '1', '--task', 'TASK.md']);
   expect(spaced.status, spaced.stderr).toBe(0);
-  const id = /bt-[a-f\d]{12}/.exec(spaced.stdout)![0];
-  // The same task and reward again: the post already open is the one reported.
+  // With no website set nothing says the task is open, so the second form posts again.
   const equals = bounty(repo, ['post', '--task=TASK.md', '--reward=1']);
   expect(equals.status, equals.stderr).toBe(0);
-  expect(equals.stdout).toContain(`${id} — already open for $1`);
+  expect(equals.stdout).toMatch(/^bt-[a-f\d]{12} — posted — /m);
 }));
 
 describe('4. an unknown option on every command is the one usage error', () => {

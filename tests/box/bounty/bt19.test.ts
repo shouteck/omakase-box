@@ -77,7 +77,7 @@ describe('status --json', () => {
     expect(paid['stage']).toBe('posted');
     expect(paid['reward']).toBe(10);
     expect(paid['waiting']).toBeUndefined(); // BT106: no owner decision waits
-    expect(paid['corrupt']).toBe(false);
+    expect(paid).not.toHaveProperty('corrupt');
     expect(paid).not.toHaveProperty('resume');
     const text = box(repo, ['status']).stdout;
     expect(text).not.toContain('next:');

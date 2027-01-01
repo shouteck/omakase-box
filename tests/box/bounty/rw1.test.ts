@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
-  acceptBounty, closeBounty, lookBounty, loadRecord, mergeMeaningLine, metaSet, postBounty, renderStatus, statusDocument
+  acceptBounty, closeBounty, lookBounty, loadRecord, mergeMeaningLine, metaSet, renderStatus, statusDocument
 } from '../../../packages/box-bounty/index.js';
 import { submittedStatus } from '../../../packages/box-bounty/attempt.js';
 import { readFormat, renderFormat } from '../../../packages/box-bounty/format.js';
@@ -95,9 +95,6 @@ describe.each([
 
       const look = lookBounty(repo, id, 1);
       expect(mergeMeaningLine(repo, loadRecord(repo, id), look.solution)).toBe(`If you accept #1 at ${waitingPr.slice(0, 7)}, @solver1 earns $45.`);
-      const again = (reward: string) => postBounty({ root: repo, taskPath: join(repo, 'TASK.md'), reward });
-      expect(() => again(String(edited))).toThrow(`${id} is already open for $45`);
-      expect(again('45')).toMatchObject({ outcome: 'already-open', found: { reward: 45 } });
 
       // Told of the accept, the website answers with its record: accepted, and owed.
       serve(id, answers.listed, answers.owed);

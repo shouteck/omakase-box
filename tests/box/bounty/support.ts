@@ -9,6 +9,8 @@ import { afterAll, beforeEach } from 'vitest';
 import { resetRewardNext } from './test-env.js';
 import { bountyFolder, closeStores, forgetRecord, recordExists as storeRecordExists, recordIds as storeRecordIds, loadRecord, repositoryIdentity, storedRaw } from '../../../packages/box-bounty/index.js';
 import type { BountyRecord } from '../../../packages/box-bounty/index.js';
+import { renderStatus as heldText } from '../../../packages/box-bounty/render.js';
+import { statusDocument as heldDocument } from '../../../packages/box-bounty/json.js';
 import { writeStored } from '../../../packages/box-bounty/keep.js';
 import { removeTree } from './remove-tree.js';
 
@@ -198,6 +200,16 @@ export const readRecord = (repo: string, id: string): BountyRecord => JSON.parse
 export const writeRecord = (repo: string, record: BountyRecord): void => writeStored(repo, record);
 export const writeRecordRaw = (repo: string, _id: string, text: string): void => writeStored(repo, JSON.parse(text) as BountyRecord);
 export const recordIds = (repo: string): string[] => storeRecordIds(repo);
+// `status` over records planted with writeRecordRaw. They are held in this process, and a command starts by forgetting what
+// it holds, so this goes to the renderers past the index.
+export function heldStatus(repo: string, args: readonly string[]): { status: number; stdout: string; stderr: string } {
+  const id = args.find(arg => /^bt-/.test(arg));
+  const options = id === undefined ? {} : { id };
+  try {
+    const stdout = args.includes('--json') ? JSON.stringify(heldDocument(repo, options, () => {})) : heldText(repo, { ...options, full: args.includes('--full') });
+    return { status: 0, stdout: `${stdout}\n`, stderr: '' };
+  } catch (error) { return { status: 3, stdout: '', stderr: String(error) }; }
+}
 export const recordExists = (repo: string, id: string): boolean => storeRecordExists(repo, id);
 export const removeRecord = (repo: string, id: string): void => forgetRecord(repo, id);
 export const openLine = (repo: string): string => readFileSync(boxFile(repo, 'OPEN'), 'utf8');

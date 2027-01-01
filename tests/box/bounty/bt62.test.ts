@@ -57,8 +57,9 @@ describe('BT62: the surface is on record', () => {
     // FX3: unaccept is removed: 11. AP1: apply is removed: 10, and the refusals only it gave leave 82.
     // PC1: the branch-moved refusal of take and the accepted refusal of close are removed: 80.
     // OA1: the merged-unchosen refusal of close is removed: 79.
+    // DK1: a bounty has no file and a post is not finished later, so their refusals are removed: 76.
     expect(lines.filter(line => line.startsWith('command ')).length).toBeGreaterThanOrEqual(10);
-    expect(lines.filter(line => line.startsWith('refusal ')).length).toBeGreaterThanOrEqual(79);
+    expect(lines.filter(line => line.startsWith('refusal ')).length).toBeGreaterThanOrEqual(76);
     expect(lines.filter(line => line.startsWith('held '))).toEqual([]); // P5: merge-held, the one held state, is removed
   });
 });
