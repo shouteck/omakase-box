@@ -89,7 +89,7 @@ export function StripeRow({ pay, setPay, onNote }) {
     const ask = async () => {
       if (busy.current || !alive) return;
       busy.current = true;
-      try { await call('/api/me/stripe/read'); } finally { busy.current = false; }
+      try { await call('/api/me/stripe/refresh'); } finally { busy.current = false; }
       if (alive && Date.now() - loaded.current < CHECK_FOR_MS) timer = setTimeout(ask, CHECK_EVERY_MS);
     };
     const shown = () => { if (document.visibilityState === 'visible' && Date.now() - loaded.current >= CHECK_FOR_MS) ask(); };
@@ -105,7 +105,7 @@ export function StripeRow({ pay, setPay, onNote }) {
   }
   const { connected, ready, needs } = pay.solver;
   const stripeLine = !connected || ready ? 'Your bank account' : needs === true ? 'Stripe needs a few more details.' : 'Stripe is checking your details.';
-  const disconnect = () => call('/api/me/stripe/disconnect', {});
+  const disconnect = () => call('/api/me/stripe', undefined, 'DELETE');
   return (
     <>
       <div className="ln" id="stripe">
@@ -113,12 +113,12 @@ export function StripeRow({ pay, setPay, onNote }) {
         <div><div className="b">Stripe</div><div className="soft sm">{stripeLine}</div></div>
         <span className="r" aria-live="polite" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'nowrap', justifyContent: 'flex-end' }}>
           {ready ? <><span className="chip green"><svg className="i" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>Connected</span><MoreMenu name="Stripe" onDisconnect={disconnect} /></> : null}
-          {!ready && connected && needs === true ? <button type="button" className="btn s" onClick={() => leave('/api/me/stripe/connect', { country })}><span>Continue on Stripe</span></button> : null}
+          {!ready && connected && needs === true ? <button type="button" className="btn s" onClick={() => leave('/api/me/stripe', { country })}><span>Continue on Stripe</span></button> : null}
           {checking ? <span className="chip"><Spinner />Checking</span> : null}
           {!ready && !connected ? <button type="button" className="btn s" onClick={() => setConnecting(true)}><span>Connect</span></button> : null}
         </span>
       </div>
-      {connecting ? <ConnectWindow country={country} setCountry={setCountry} onClose={() => setConnecting(false)} onContinue={() => leave('/api/me/stripe/connect', { country })} /> : null}
+      {connecting ? <ConnectWindow country={country} setCountry={setCountry} onClose={() => setConnecting(false)} onContinue={() => leave('/api/me/stripe', { country })} /> : null}
     </>
   );
 }

@@ -11,6 +11,7 @@ import { seedStates, STATE_IDS } from '../../packages/box-platform/standin/stand
 import { NOW, SCHEMA } from './support.js';
 import { CARD, TITLE, view } from './pay-window-fixtures.js';
 import { pageEvidence } from './page-evidence.js';
+import { onStep, stepName } from './pages-steps.js';
 const evidence = pageEvidence();
 
 const PACKAGE = fileURLToPath(new URL('../../packages/box-platform/', import.meta.url));
@@ -20,7 +21,7 @@ const READ_WAIT = 15_001;
 const CHANGE_WAIT = 30_001;
 const ID = STATE_IDS.owed;
 const never = (_route: Route) => undefined; // the request is held and never answered
-const down = (status: number) => (route: Route) => route.fulfill({ status, json: { error: 'Stopped by the test. Next: nothing.' } });
+const down = (status: number) => (route: Route) => route.fulfill({ status, json: { detail: 'Stopped by the test. Next: nothing.' } });
 const UNREACHED = 'No answer. Try again.';
 const ago = (days: number) => new Date(NOW - days * DAY).toISOString();
 const pay = { set_up: false, solver: { connected: false, ready: false } };
@@ -53,8 +54,8 @@ describe('when a page cannot load', () => {
   // ── 2: the board ───────────────────────────────────────────────────────────
   it('the board: a server that never answers shows "Couldn’t load bounties" after 15 seconds, with Try again', async () => {
     const { page, close } = await fresh();
-    await page.route(/\/api\/board/, never);
-    const asked = page.waitForRequest(/\/api\/board/);
+    await page.route(/\/api\/bounties(\?|$)/, never);
+    const asked = page.waitForRequest(/\/api\/bounties(\?|$)/);
     await page.goto(`${board.url}/board/`);
     await asked;
     expect(await page.locator('[data-cant-load]').count()).toBe(0);
@@ -68,7 +69,7 @@ describe('when a page cannot load', () => {
   it('the board: a 500 and a 404 both show the same box; the 404 never says "Not on Omakase Box"', async () => {
     for (const status of [500, 404]) {
       const { page, close } = await fresh();
-      await page.route(/\/api\/board/, down(status));
+      await page.route(/\/api\/bounties(\?|$)/, down(status));
       await page.goto(`${board.url}/board/`);
       await expect.poll(() => page.locator('[data-cant-load] [role="status"]').innerText()).toBe('Couldn’t load bounties');
       expect(await text(page)).not.toContain('Not on Omakase Box');
@@ -80,7 +81,7 @@ describe('when a page cannot load', () => {
     const { page, close } = await fresh();
     let asks = 0;
     // The first list loads; the search that follows fails once; the next try answers.
-    await page.route(/\/api\/board/, route => { asks += 1; return asks === 2 ? down(500)(route) : route.continue(); });
+    await page.route(/\/api\/bounties(\?|$)/, route => { asks += 1; return asks === 2 ? down(500)(route) : route.continue(); });
     await page.goto(`${board.url}/board/`);
     await expect.poll(() => page.locator('input[type="search"]').count()).toBe(1);
     await page.locator('input[type="search"]').fill('csv');
@@ -97,8 +98,8 @@ describe('when a page cannot load', () => {
   // ── 2 and 3: the bounty page ────────────────────────────────────────────────
   it('the bounty page: a server that never answers, a 500, and a 404 (only the 404 says "Not on Omakase Box")', async () => {
     const { page, close } = await fresh();
-    await page.route(`**/api/b/${ID}`, never);
-    const asked = page.waitForRequest(`**/api/b/${ID}`);
+    await page.route(`**/api/bounties/${ID}`, never);
+    const asked = page.waitForRequest(`**/api/bounties/${ID}`);
     await page.goto(`${board.url}/b/${ID}/`);
     await asked;
     await page.clock.runFor(READ_WAIT);
@@ -106,14 +107,14 @@ describe('when a page cannot load', () => {
     await close();
     for (const status of [500]) {
       const next = await fresh();
-      await next.page.route(`**/api/b/${ID}`, down(status));
+      await next.page.route(`**/api/bounties/${ID}`, down(status));
       await next.page.goto(`${board.url}/b/${ID}/`);
       await expect.poll(() => next.page.locator('[data-cant-load] [role="status"]').innerText()).toBe('Couldn’t load this bounty');
       expect(await text(next.page)).not.toContain('Not on Omakase Box');
       await next.close();
     }
     const missing = await fresh();
-    await missing.page.route(`**/api/b/${ID}`, down(404));
+    await missing.page.route(`**/api/bounties/${ID}`, down(404));
     await missing.page.goto(`${board.url}/b/${ID}/`);
     await expect.poll(() => text(missing.page)).toContain('Not on Omakase Box');
     expect(await missing.page.locator('[data-cant-load]').count()).toBe(0);
@@ -123,7 +124,7 @@ describe('when a page cannot load', () => {
   it('the bounty page: Try again that succeeds shows the bounty', async () => {
     const { page, close } = await fresh();
     let asks = 0;
-    await page.route(`**/api/b/${ID}`, route => { asks += 1; return asks === 1 ? down(500)(route) : route.continue(); });
+    await page.route(`**/api/bounties/${ID}`, route => { asks += 1; return asks === 1 ? down(500)(route) : route.continue(); });
     await page.goto(`${board.url}/b/${ID}/`);
     await expect.poll(() => page.locator('[data-cant-load]').count()).toBe(1);
     await page.getByRole('button', { name: 'Try again' }).click();
@@ -135,8 +136,8 @@ describe('when a page cannot load', () => {
   // ── 4: the payment status on the bounty page ───────────────────────────────
   it('the status, not read yet: no sentence, no Try again, the chip and the track keep their place and are not shown', async () => {
     const { page, close } = await fresh();
-    await page.route(`**/api/b/${ID}/payment`, never);
-    const asked = page.waitForRequest(`**/api/b/${ID}/payment`);
+    await page.route(`**/api/bounties/${ID}/payment`, never);
+    const asked = page.waitForRequest(`**/api/bounties/${ID}/payment`);
     await page.goto(`${board.url}/b/${ID}/`);
     await asked;
     await expect.poll(() => page.locator('[data-standing]').count()).toBe(1);
@@ -150,8 +151,8 @@ describe('when a page cannot load', () => {
 
   it('the status, failed: the sentence, Try again and View on GitHub; no label, copy, pay button, Payment fact, chip, track or Accepted', async () => {
     const { page, close } = await fresh();
-    await page.route(`**/api/b/${ID}/payment`, never);
-    const asked = page.waitForRequest(`**/api/b/${ID}/payment`);
+    await page.route(`**/api/bounties/${ID}/payment`, never);
+    const asked = page.waitForRequest(`**/api/bounties/${ID}/payment`);
     await page.goto(`${board.url}/b/${ID}/`);
     await asked;
     await page.clock.runFor(READ_WAIT);
@@ -173,10 +174,10 @@ describe('when a page cannot load', () => {
     let asks = 0;
     let release!: () => void;
     const again = new Promise<void>(resolve => { release = resolve; });
-    await page.route(`**/api/b/${ID}/payment`, async route => {
+    await page.route(`**/api/bounties/${ID}/payment`, async route => {
       asks += 1;
       if (asks === 1) return down(500)(route);
-      if (asks === 2) { await again; return route.fulfill({ status: 500, json: { error: 'x' } }); }
+      if (asks === 2) { await again; return route.fulfill({ status: 500, json: { detail: 'x' } }); }
       return route.continue();
     });
     await page.goto(`${board.url}/b/${ID}/`);
@@ -196,7 +197,7 @@ describe('when a page cannot load', () => {
     const { page, close } = await fresh();
     const answer = view({ role: 'owner' });
     let fail = false;
-    await page.route(`**/api/b/${ID}/payment`, route => (fail ? down(500)(route) : route.fulfill({ json: answer })));
+    await page.route(`**/api/bounties/${ID}/payment`, route => (fail ? down(500)(route) : route.fulfill({ json: answer })));
     await page.goto(`${board.url}/b/${ID}/#pay`);
     await expect.poll(() => page.locator('[data-pay-window][open]').count()).toBe(1);
     fail = true;
@@ -239,7 +240,7 @@ describe('when a page cannot load', () => {
   it('the "I got paid" window: a receipt that never answers is refused in the card after 30 seconds; the window can be closed', async () => {
     const { page, close } = await fresh();
     await page.route('**/api/me', route => route.fulfill({ json: { ...base, solutions: { list: [owed('bt-aaaaaaaaaaaa', 'mara', TITLE, 45, 3)], more: false } } }));
-    await page.route(/\/api\/b\/[^/]+\/receipt$/, never);
+    await page.route(/\/api\/bounties\/[^/]+\/receipt$/, never);
     const asked = page.waitForRequest(/\/receipt$/);
     await page.goto(`${board.url}/me/#methods`);
     await expect.poll(() => page.locator('.pc .go').count()).toBe(1);
@@ -255,9 +256,9 @@ describe('when a page cannot load', () => {
 
   it('the pay window: a saved-card payment that never answers says "No answer" after 30 seconds, and the window can be closed', async () => {
     const { page, close } = await fresh();
-    await page.route(`**/api/b/${ID}/payment`, route => route.fulfill({ json: view() }));
-    await page.route(`**/api/b/${ID}/pay-saved`, never);
-    const asked = page.waitForRequest(`**/api/b/${ID}/pay-saved`);
+    await page.route(`**/api/bounties/${ID}/payment`, route => route.fulfill({ json: view() }));
+    await onStep(page, 'pay-saved', never);
+    const asked = page.waitForRequest(request => stepName(request) === 'pay-saved');
     await page.goto(`${board.url}/b/${ID}/#pay`);
     const pay = page.locator('[data-pay-window]');
     await expect.poll(() => pay.locator('.go').count()).toBe(1);
@@ -274,8 +275,8 @@ describe('when a page cannot load', () => {
   it('the pay window: a payment that is declined, then a read that fails, keeps what the window showed and says nothing new', async () => {
     const { page, close } = await fresh();
     let fail = false;
-    await page.route(`**/api/b/${ID}/payment`, route => (fail ? down(500)(route) : route.fulfill({ json: view() })));
-    await page.route(`**/api/b/${ID}/pay-saved`, route => { fail = true; return route.fulfill({ json: { state: 'declined', message: 'The card was declined. Next: try another card.' } }); });
+    await page.route(`**/api/bounties/${ID}/payment`, route => (fail ? down(500)(route) : route.fulfill({ json: view() })));
+    await onStep(page, 'pay-saved', route => { fail = true; return route.fulfill({ json: { state: 'declined', message: 'The card was declined. Next: try another card.' } }); });
     await page.goto(`${board.url}/b/${ID}/#pay`);
     const pay = page.locator('[data-pay-window]');
     await expect.poll(() => pay.locator('.go').count()).toBe(1);
@@ -293,9 +294,9 @@ describe('when a page cannot load', () => {
     const me = { ...base, login: 'example-mara', pay: { set_up: true, solver: { connected: false, ready: false }, card: CARD.label, saved_paypal: false, automatic: { state: 'on', maximum: 100 } }, you_owe: [due('bt-aaaaaaaaaaaa', 'Fix one'), due('bt-bbbbbbbbbbbb', 'Fix two')] };
     await page.route('**/api/me', route => route.fulfill({ json: me }));
     await page.route('**/api/ways', route => route.fulfill({ json: { by_hand: true, one_click: [], on_merge: false } }));
-    await page.route(/\/api\/b\/[^/]+\/pay-saved$/, route => {
-      const id = route.request().url().split('/api/b/')[1]!.split('/')[0]!;
-      if (id === 'bt-aaaaaaaaaaaa') return route.fulfill({ status: 409, json: { error: 'This card cannot pay this bounty. Next: ask the owner.' } });
+    await onStep(page, 'pay-saved', route => {
+      const id = route.request().url().split('/api/bounties/')[1]!.split('/')[0]!;
+      if (id === 'bt-aaaaaaaaaaaa') return route.fulfill({ status: 409, json: { detail: 'This card cannot pay this bounty. Next: ask the owner.' } });
       return route.fulfill({ status: 500, contentType: 'text/plain', body: 'upstream exploded' });
     });
     await page.goto(`${board.url}/me/`);
@@ -317,8 +318,8 @@ describe('when a page cannot load', () => {
     const asked: Record<string, number> = {};
     await page.route('**/api/me', route => route.fulfill({ json: me }));
     await page.route('**/api/ways', route => route.fulfill({ json: { by_hand: true, one_click: [], on_merge: false } }));
-    await page.route(/\/api\/b\/[^/]+\/pay-saved$/, route => {
-      const id = route.request().url().split('/api/b/')[1]!.split('/')[0]!;
+    await onStep(page, 'pay-saved', route => {
+      const id = route.request().url().split('/api/bounties/')[1]!.split('/')[0]!;
       asked[id] = (asked[id] ?? 0) + 1;
       if (id === 'bt-aaaaaaaaaaaa') return never(route);
       return route.fulfill({ json: { state: 'paid', message: 'Paid.' } });
@@ -344,7 +345,7 @@ describe('when a page cannot load', () => {
     const me = { ...base, login: 'example-mara', pay: { set_up: true, solver: { connected: false, ready: false }, card: CARD.label, saved_paypal: false, automatic: { state: 'off', maximum: 100 } }, you_owe: [gone], bounties: { list: [listed], more: false } };
     await page.route('**/api/me', route => route.fulfill({ json: me }));
     await page.route('**/api/ways', route => route.fulfill({ json: { by_hand: true, one_click: [], on_merge: false } }));
-    await page.route(/\/api\/b\/[^/]+\/pay$/, never);
+    await onStep(page, 'pay', never);
     await page.goto(`${board.url}/me/`);
     await page.waitForFunction(() => !document.body.innerText.includes('Loading'));
     const row = page.locator('[data-gone]');

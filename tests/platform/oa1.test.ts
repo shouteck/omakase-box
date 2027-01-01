@@ -121,7 +121,7 @@ describe('OA1 a: merged and never accepted', () => {
     await reread();
     await settle();
     expect(await bounty()).toMatchObject({ state: 'solutions-waiting', accepted: null, payment: { state: 'nothing-owed', owed: null } });
-    expect((await send('/api/board')).body.open_total).toBe(1);
+    expect((await send('/api/bounties')).body.open_total).toBe(1);
     expect((await send('/bounties.json')).body.bounties).toMatchObject([{ state: 'solutions-waiting' }]);
     expect(await payLines()).toEqual([]);
     expect(charged()).toBe(0);
@@ -209,7 +209,7 @@ describe('OA1 f: a payment recorded without an acceptance', () => {
     await reread();
     await settle();
     expect((await bounty()).payment).toMatchObject({ state: 'recorded', owed: { to: SOLVER.login }, recorded_paid: { source: 'stripe' } });
-    expect((await send(`/api/b/${ID}/pay-saved`, OWNER, { amount: 45 })).body).not.toMatchObject({ state: 'confirm' });
+    expect((await send(`/api/bounties/${ID}/payment`, OWNER, { method: 'saved_card', reward: 45 })).body).not.toMatchObject({ state: 'confirm' });
     expect(charged()).toBe(1);
     expect(await paid()).toEqual(before);
   });
@@ -270,21 +270,21 @@ describe('OA1: the claim requires that the recorded acceptance still names the p
   it('the saved-card click', async () => {
     await accepted();
     await run('DELETE FROM automatic_payment');
-    const answer = await send(`/api/b/${ID}/pay-saved`, OWNER, { amount: 45 }, acceptanceMoves(CHARGE));
+    const answer = await send(`/api/bounties/${ID}/payment`, OWNER, { method: 'saved_card', reward: 45 }, acceptanceMoves(CHARGE));
     expect(answer.body.state).not.toBe('paid');
     await nothing();
   });
   it('the Stripe pay page', async () => {
     await accepted();
     await run('DELETE FROM automatic_payment');
-    expect((await send(`/api/b/${ID}/pay`, OWNER, {}, acceptanceMoves(PAGE))).status).toBe(409);
+    expect((await send(`/api/bounties/${ID}/payment`, OWNER, { method: 'stripe' }, acceptanceMoves(PAGE))).status).toBe(409);
     await nothing();
   });
   it('the PayPal pay page', async () => {
     await accepted();
     await run('DELETE FROM automatic_payment');
     await run("INSERT INTO paypal_accounts (github_id, payer_id, at) VALUES (?, 'SOLVERPAYPAL1', ?)", SOLVER.github_id, NOW);
-    expect((await send(`/api/b/${ID}/pay-paypal`, OWNER, {}, acceptanceMoves(PAGE))).status).toBe(409);
+    expect((await send(`/api/bounties/${ID}/payment`, OWNER, { method: 'paypal' }, acceptanceMoves(PAGE))).status).toBe(409);
     await nothing();
   });
 });
@@ -297,7 +297,7 @@ describe('OA1: the provider is asked for an earlier payment before a new charge'
     await run('DELETE FROM automatic_payment');
     await accept(41);
     stripe.intents.push({ id: 'pi_earlier', account: 'acct_solver', amount: 4500, status: 'succeeded', metadata: { bounty: ID }, application: 'ca_platform' });
-    expect((await send(`/api/b/${ID}/pay-saved`, OWNER, { amount: 45 })).body).toMatchObject({ state: 'paid' });
+    expect((await send(`/api/bounties/${ID}/payment`, OWNER, { method: 'saved_card', reward: 45 })).body).toMatchObject({ state: 'paid' });
     expect(stripe.calls.filter(call => call.startsWith('POST /v1/payment_intents'))).toEqual([]);
     expect(await paid()).toMatchObject({ state: 'paid', pull_number: 41 });
   });

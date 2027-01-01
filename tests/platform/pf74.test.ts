@@ -7,7 +7,7 @@ import { handle } from '../../packages/box-platform/src/api.js';
 import { settleCharges } from '../../packages/box-platform/src/charge.js';
 import { refresh } from '../../packages/box-platform/src/refresh.js';
 import { type StandinIssue } from '../../packages/box-platform/standin/standin.js';
-import { accepting, MINUTE, NOW, rig, type Rig, refreshUntilDone, schemaAt, tellPosted } from './support.js';
+import { accepting, MINUTE, NOW, rig, type Rig, refreshUntilDone, schemaAt, tellPosted, asSent, REMOVE } from './support.js';
 import { StripeStandin } from './stripe-standin.js';
 
 const ORIGIN = 'https://board.test';
@@ -39,7 +39,7 @@ async function signIn(github_id: number, login: string): Promise<string> {
 }
 const headers = (token: string | null): Record<string, string> => ({ origin: ORIGIN, 'content-type': 'application/json', ...(token === null ? {} : { cookie: `__Host-board_session=${token}` }) });
 const post = async (path: string, token: string | null, body: unknown = {}) => {
-  const response = await handle(new Request(`${ORIGIN}${path}`, { method: 'POST', headers: headers(token), body: JSON.stringify(body) }), env);
+  const response = await handle(new Request(`${ORIGIN}${path}`, { ...asSent(path, body), headers: headers(token) }), env);
   return { status: response.status, body: await response.json() as any };
 };
 const get = async (path: string, token: string | null = null) => {
@@ -54,20 +54,20 @@ const metaOf = async (key: string) => (await env.DB.prepare('SELECT value FROM m
 async function cardSaved(token: string): Promise<void> {
   expect((await post('/api/me/card', token)).status).toBe(200);
   s.sessionCustomer = (await env.DB.prepare('SELECT customer_id FROM pay_settings WHERE github_id = ?').bind(OWNER_ID).first<{ customer_id: string }>())!.customer_id;
-  expect((await post('/api/me/card/saved', token, { session: 'cs_test_1', maximum: 100 })).status).toBe(200);
+  expect((await post('/api/me/card', token, { session: 'cs_test_1', maximum: 100 })).status).toBe(200);
 }
 async function ownerOn(): Promise<string> {
   const token = await signIn(OWNER_ID, OWNER);
   await cardSaved(token);
-  expect((await post('/api/me/pay', token, { automatic: true, maximum: 100 })).status).toBe(200);
+  expect((await post('/api/me/payment-settings', token, { automatic: true, maximum: 100 })).status).toBe(200);
   return token;
 }
 async function solverReady(): Promise<string> {
   const token = await signIn(SOLVER_ID, SOLVER);
-  expect((await post('/api/me/stripe/connect', token, { country: 'US' })).status).toBe(200);
+  expect((await post('/api/me/stripe', token, { country: 'US' })).status).toBe(200);
   const { account_id } = (await env.DB.prepare('SELECT account_id FROM stripe_accounts WHERE github_id = ?').bind(SOLVER_ID).first<{ account_id: string }>())!;
   s.accounts.get(account_id)!.charges_enabled = true;
-  await post('/api/me/stripe/read', token);
+  await post('/api/me/stripe/refresh', token);
   return account_id;
 }
 /** Listed while open, then merged: the merge is read after the owner's settings are in place. */
@@ -148,7 +148,7 @@ describe('the switch and the saved card', () => {
   it('removing the card turns the switch off', async () => {
     const token = await ownerOn();
     expect(await onAt()).not.toBeNull();
-    expect((await post('/api/me/pay', token, { remove_card: true })).status).toBe(200);
+    expect((await post('/api/me/card', token, REMOVE)).status).toBe(200);
     expect(await onAt()).toBeNull();
   });
 });
@@ -168,7 +168,7 @@ const later = async (minutes: number) => { r.clock.at += minutes * MINUTE; await
 const intent = (account: string, status: string) => ({ id: `pi_seen_${status}`, account, amount: 4500, status, metadata: { bounty: ID }, application: 'ca_platform', created: Math.floor(Date.now() / 1000) });
 
 describe('a claim that did not finish is settled from what it holds', () => {
-  const removeCard = async (token: string) => expect((await post('/api/me/pay', token, { remove_card: true })).status).toBe(200);
+  const removeCard = async (token: string) => expect((await post('/api/me/card', token, REMOVE)).status).toBe(200);
 
   it('Stripe holds a succeeded payment: paid, though the card is gone', async () => {
     const { account, token } = await stuck();
@@ -194,7 +194,7 @@ describe('a claim that did not finish is settled from what it holds', () => {
     await later(10);
     expect(await stateOf()).toBe('looked');
     const solver = await signIn(SOLVER_ID, SOLVER);
-    expect((await post(`/api/b/${ID}/receipt`, solver, { says: 'received' })).status).toBe(200);
+    expect((await post(`/api/bounties/${ID}/receipt`, solver, { says: 'received' })).status).toBe(200);
     expect(await env.DB.prepare('SELECT withdrawn FROM paid_clicks WHERE bounty_id = ?').bind(ID).first()).toEqual({ withdrawn: 0 });
   });
 
@@ -203,7 +203,7 @@ describe('a claim that did not finish is settled from what it holds', () => {
     await removeCard(token);
     await later(20);
     await cardSaved(token);
-    expect((await post(`/api/b/${ID}/pay-saved`, token, { amount: 45 })).body.state).toBe('paid');
+    expect((await post(`/api/bounties/${ID}/payment`, token, { method: 'saved_card', reward: 45 })).body.state).toBe('paid');
   });
 
   it('a list that does not answer is no answer: nothing is released', async () => {
@@ -222,7 +222,7 @@ describe('a claim that names a payment is asked about it first', () => {
     const id = 'pi_named';
     if (status !== null) s.intents.push({ ...intent(held.account, status), id });
     await env.DB.prepare('UPDATE charges SET payment_intent = ? WHERE bounty_id = ?').bind(id, ID).run();
-    expect((await post('/api/me/pay', held.token, { remove_card: true })).status).toBe(200);
+    expect((await post('/api/me/card', held.token, REMOVE)).status).toBe(200);
     return held;
   };
   const logged = () => env.DB.prepare(`SELECT COUNT(*) AS n FROM log WHERE reason = 'claimed-payment-not-found'`).first<{ n: number }>().then(found => found!.n);
@@ -309,15 +309,15 @@ describe('what is owed stays', () => {
     expect(JSON.stringify(row)).not.toMatch(/Secret|example-org/);
     expect((await me(owner)).you_owe).toMatchObject([{ id: ID, title: GONE_TITLE, amount: 45, to: SOLVER, gone: 7 }]);
     expect((await me(solver)).solutions.list).toMatchObject([{ id: ID, title: GONE_TITLE, from: OWNER, reward: 45, stage: 'due', gone: 7 }]);
-    expect((await get(`/api/b/${ID}/payment`, owner)).status).toBe(200);
-    expect((await get(`/api/b/${ID}/payment`, solver)).status).toBe(200);
+    expect((await get(`/api/bounties/${ID}/payment`, owner)).status).toBe(200);
+    expect((await get(`/api/bounties/${ID}/payment`, solver)).status).toBe(200);
   });
 
   it('no public address shows its id or its people', async () => {
     const { owner } = await owed();
     await goPrivate();
     expect((await bountyRow())!.gone_at).not.toBeNull();
-    const paths = ['/api/bounties', '/api/bounties?show=completed', '/api/bounties?query=example', '/api/board', '/api/board?show=completed', '/api/board?query=Secret', '/bounties.json', '/bounties.json?since=start', `/bounties/${ID}.json`, `/api/b/${ID}`, `/api/b/${ID}/payment`, `/b/${ID}.json`, '/sitemap.xml', '/llms.txt', '/api/me'];
+    const paths = ['/api/bounties', '/api/bounties?show=completed', '/api/bounties?query=example', '/api/bounties', '/api/bounties?show=completed', '/api/bounties?query=Secret', '/bounties.json', '/bounties.json?since=start', `/bounties/${ID}.json`, `/api/bounties/${ID}`, `/api/bounties/${ID}/payment`, `/b/${ID}.json`, '/sitemap.xml', '/llms.txt', '/api/me'];
     const asked = async (path: string) => { try { return (await get(path)).text; } catch { return ''; } };
     const mcp = async (name: string, args: unknown) => (await (await handle(new Request(`${ORIGIN}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) }), env)).text());
     const answers = [...await Promise.all(paths.map(asked)), await mcp('find_bounties', {}), await mcp('get_bounty', { id: ID })];
@@ -326,7 +326,7 @@ describe('what is owed stays', () => {
       const shown = text.replace(/"(error|asked)":"[^"]*"/g, '');
       expect([index, shown.includes(SOLVER), shown.includes(OWNER), /"id":"bt-00000000000a"/.test(shown), shown.includes('Secret')]).toEqual([index, false, false, false, false]);
     }
-    expect((await get(`/api/b/${ID}`, owner)).status).toBe(404);
+    expect((await get(`/api/bounties/${ID}`, owner)).status).toBe(404);
   });
 
   it('never charged automatically while gone, and the owner pays it from their page', async () => {
@@ -336,7 +336,7 @@ describe('what is owed stays', () => {
     await deleted();
     await settleCharges(env);
     expect(s.charged(account)).toHaveLength(0);
-    expect((await post(`/api/b/${ID}/pay-saved`, owner, { amount: 45 })).body.state).toBe('paid');
+    expect((await post(`/api/bounties/${ID}/payment`, owner, { method: 'saved_card', reward: 45 })).body.state).toBe('paid');
     expect(s.charged(account)).toHaveLength(1);
     await nextRead();
     expect(await bountyRow()).toBeNull();
@@ -348,7 +348,7 @@ describe('what is owed stays', () => {
     const account = await solverReady();
     await merged();
     s.card = 'busy';
-    await post(`/api/b/${ID}/pay-saved`, owner, { amount: 45 }).catch(() => {});
+    await post(`/api/bounties/${ID}/payment`, owner, { method: 'saved_card', reward: 45 }).catch(() => {});
     s.card = 'ok';
     expect(await stateOf()).toBe('charging');
     await deleted();
@@ -359,7 +359,7 @@ describe('what is owed stays', () => {
   it('the solver says they were paid: what is left of the row goes', async () => {
     const { solver } = await owed();
     await deleted();
-    expect((await post(`/api/b/${ID}/receipt`, solver, { says: 'received' })).status).toBe(200);
+    expect((await post(`/api/bounties/${ID}/receipt`, solver, { says: 'received' })).status).toBe(200);
     await nextRead();
     expect(await bountyRow()).toBeNull();
   });
@@ -368,7 +368,7 @@ describe('what is owed stays', () => {
     const { owner } = await owed();
     await solverReady();
     await deleted();
-    expect((await post(`/api/b/${ID}/pay`, owner)).status).toBe(200);
+    expect((await post(`/api/bounties/${ID}/payment`, owner, { method: 'stripe' })).status).toBe(200);
     expect(s.sent.filter(call => call.path === '/v1/checkout/sessions').at(-1)!.form.get('success_url')).toBe(`${ORIGIN}/me/`);
   });
 
@@ -460,10 +460,10 @@ describe('the pay page asked for twice', () => {
     await merged();
     const real = env.DB;
     env = { ...env, DB: { batch: statements => real.batch(statements), prepare: sql => { if (sql.startsWith('UPDATE charges SET payment_intent')) throw new Error('stopped'); return real.prepare(sql); } } };
-    await expect(post(`/api/b/${ID}/pay`, owner)).rejects.toThrow('stopped');
+    await expect(post(`/api/bounties/${ID}/payment`, owner, { method: 'stripe' })).rejects.toThrow('stopped');
     env = { ...env, DB: real };
     r.clock.at += 11 * MINUTE;
-    const again = await post(`/api/b/${ID}/pay`, owner);
+    const again = await post(`/api/bounties/${ID}/payment`, owner, { method: 'stripe' });
     expect(again.status).toBe(200);
     expect(again.body.url).toBeDefined();
     expect(s.sessions.size).toBe(1);
@@ -479,7 +479,7 @@ describe('the former rule, in words', () => {
     await merged();
     await env.DB.prepare(`INSERT INTO meta (key, value) VALUES (?, 'former-rule')`).bind(`merge_payment_off/${ID}`).run();
     expect(await listed()).toMatchObject({ automatic_payment: false, automatic_payment_to: [] });
-    expect((await post(`/api/b/${ID}/pay-saved`, owner, { amount: 45 })).body.state).toBe('paid');
+    expect((await post(`/api/bounties/${ID}/payment`, owner, { method: 'saved_card', reward: 45 })).body.state).toBe('paid');
   });
 
   it('a row not counted under the former rule is shown as owed', async () => {
@@ -520,7 +520,7 @@ describe('the owner\'s list with a gone bounty owed', () => {
     const account = await solverReady();
     await merged(issue(), other());
     await goneOnly();
-    expect((await post(`/api/b/${ID}/pay-saved`, owner, { amount: 45 })).body.state).toBe('paid');
+    expect((await post(`/api/bounties/${ID}/payment`, owner, { method: 'saved_card', reward: 45 })).body.state).toBe('paid');
     expect(s.charged(account)).toHaveLength(1);
     await nextRead();
     const ids = (await me(owner)).bounties.list.map((row: { id: string }) => row.id);

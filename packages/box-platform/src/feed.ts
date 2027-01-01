@@ -7,6 +7,7 @@ import type { Env } from './github.js';
 import { emptyPayment, loadPayments, paymentOf } from './payments.js';
 import { type BountyRow, DAY, filterOf, freshness, FROM_LISTED, OPEN_COUNT, readBounty, stateOf } from './query.js';
 import { notListedIssues, SOLUTION } from './store.js';
+import { problem } from './problems.js';
 
 /** Stated bounds, tested on maximum-size bounties. MCP carries the same JSON twice, as the specification recommends. */
 export const PAGE_BYTES_MAX = 100_000;
@@ -124,12 +125,10 @@ async function tagged(request: Request, body: string, type: string): Promise<Res
   if (asked !== null && asked.split(',').some(tag => tag.trim().replace(/^W\//, '') === etag)) return new Response(null, { status: 304, headers });
   return new Response(body, { status: 200, headers: { ...headers, 'content-type': type } });
 }
-const refused = (status: number, error: string, extra: Record<string, unknown> = {}): Response => new Response(JSON.stringify({ error, ...extra }), { status, headers: { 'content-type': JSON_TYPE, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
-
 export async function feedResponse(request: Request, env: Env, now: number): Promise<Response> {
   const url = new URL(request.url);
   const page = await findBounties(env, url.searchParams, now, url.origin);
-  return 'error' in page ? refused(400, page.error) : tagged(request, JSON.stringify(page), JSON_TYPE);
+  return 'error' in page ? problem('invalid-request', page.error) : tagged(request, JSON.stringify(page), JSON_TYPE);
 }
 
 export async function detailResponse(request: Request, env: Env, id: string, now: number): Promise<Response> {
@@ -140,5 +139,5 @@ export async function detailResponse(request: Request, env: Env, id: string, now
 export async function notOnBoard(env: Env, id: string): Promise<Response> {
   // PF68: an issue above its owner's maximum is not listed. Its address names the issue only, never the maximum or the reward.
   const issues = await notListedIssues(env.DB, id);
-  return refused(404, NOT_ON_BOARD, issues.length === 0 ? {} : { not_listed: { reason: 'above-maximum', issues } });
+  return problem('not-found', NOT_ON_BOARD, issues.length === 0 ? {} : { not_listed: { reason: 'above-maximum', issues } });
 }

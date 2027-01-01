@@ -104,7 +104,7 @@ describe('the feed', () => {
   ])('refuses %s and names the next step', async (_name, query, words) => {
     const answer = await ask(r, `/bounties.json?${query}`);
     expect(answer.status).toBe(400);
-    const { error } = await answer.json() as { error: string };
+    const { detail: error } = await answer.json() as { detail: string };
     expect(error).toContain(words);
     expect(error).toContain('Next:');
   });
@@ -149,7 +149,7 @@ describe('the feed', () => {
     for (const id of ['bt-000000000fff', 'nonsense', '..%2Fx']) {
       const answer = await ask(r, `/bounties/${id}.json`);
       expect(answer.status).toBe(404);
-      expect(((await answer.json()) as { error: string }).error).toContain('Next:');
+      expect(((await answer.json()) as { detail: string }).detail).toContain('Next:');
     }
   });
 

@@ -4,6 +4,7 @@
 // and wallets are paid on their own page or by hand.
 import { useEffect, useRef, useState } from 'react';
 import { timedFetch } from './timedFetch.js';
+import { bountyAddress, sendJson, stepCall } from './bounty-calls.js';
 const NO_ANSWER_ROW = 'No answer. Reload the page to see if it was paid.';
 /** The server's own words without its next step. */
 const upToNext = text => (typeof text === 'string' ? text.split(' Next:')[0] : null);
@@ -63,7 +64,7 @@ export default function PayCard({ me, onChanged, onCard }) {
     for (const row of inTab) {
       if (methods[row.id] !== undefined) continue;
       setMethods(m => ({ ...m, [row.id]: null }));
-      timedFetch(`/api/b/${encodeURIComponent(row.id)}/payment`).then(res => (res.ok ? res.json() : null)).then(answer => {
+      timedFetch(bountyAddress(row.id, '/payment')).then(res => (res.ok ? res.json() : null)).then(answer => {
         const list = answer?.payees?.find(p => p.login === row.to)?.methods ?? [];
         setMethods(m => ({ ...m, [row.id]: list }));
       }).catch(() => setMethods(m => ({ ...m, [row.id]: [] })));
@@ -83,10 +84,11 @@ export default function PayCard({ me, onChanged, onCard }) {
       // One request per row. No answer (a time limit, a network error, or a reply without a state) is shown on that row.
       let answer;
       try {
-        const res = await timedFetch(`/api/b/${encodeURIComponent(row.id)}/pay-saved`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ amount: row.amount }) });
+        const res = await timedFetch(bountyAddress(row.id, '/payment'), sendJson('POST', { method: 'saved_card', reward: row.amount }));
         const body = await res.json();
-        // An answer without a state is the server's own refusal: its error is shown; without one, no answer.
-        answer = body.state ? body : { state: 'refused', message: upToNext(body.error) ?? NO_ANSWER_ROW };
+        // A refused card is an error answer with its state, and its sentence is shown whole. One without a state is the
+        // server's own refusal: shown without its next step; without a sentence, no answer.
+        answer = body.state ? { state: body.state, message: body.message ?? body.detail } : { state: 'refused', message: upToNext(body.detail) ?? NO_ANSWER_ROW };
       } catch {
         answer = { state: 'refused', message: NO_ANSWER_ROW };
       }
@@ -110,14 +112,14 @@ export default function PayCard({ me, onChanged, onCard }) {
   const open = async (row, path) => {
     let answer;
     try {
-      const res = await timedFetch(`/api/b/${encodeURIComponent(row.id)}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+      const res = await timedFetch(...stepCall(row.id, path));
       answer = await res.json();
     } catch {
-      answer = { error: 'No answer. Reload the page and try again.' };
+      answer = { detail: 'No answer. Reload the page and try again.' };
     }
     if (answer.url) window.location.assign(answer.url);
     else if (answer.paid) onChanged?.();
-    else setStatus(s => ({ ...s, [row.id]: { state: 'refused', message: answer.error } }));
+    else setStatus(s => ({ ...s, [row.id]: { state: 'refused', message: answer.detail } }));
   };
   const step = (row, label, path) => (row.gone
     ? <button type="button" className="cp" onClick={() => open(row, path)}>{label}</button>

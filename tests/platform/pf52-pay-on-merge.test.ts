@@ -5,7 +5,7 @@ import worker from '../../packages/box-platform/src/worker.js';
 import { applyEvent, automaticTo, decidePay, payeeFacts, settleCharges, setStripeReady } from '../../packages/box-platform/src/charge.js';
 import { applyPayPalEvent, settlePayPal } from '../../packages/box-platform/src/paypal-pay.js';
 import { payFromSavedCard } from '../../packages/box-platform/src/saved-card.js';
-import { tellAccepts, accepting, refreshUntilDone, rig, MINUTE, NOW, type Rig, recordByHand, tellPosted } from './support.js';
+import { tellAccepts, accepting, refreshUntilDone, rig, MINUTE, NOW, type Rig, recordByHand, tellPosted, asSent, stepOf } from './support.js';
 import { StripeStandin } from './stripe-standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
@@ -25,7 +25,7 @@ let paypal: PayPalStandin;
 const id = 'bt-00000000000c';
 let issue: StandinIssue;
 const get = async (path: string, token?: string) => handle(new Request(`${ORIGIN}${path}`, { headers: token ? { cookie: `__Host-board_session=${token}` } : {} }), r.env);
-const post = async (path: string, body: unknown, token?: string) => handle(new Request(`${ORIGIN}${path}`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', ...(token ? { cookie: `__Host-board_session=${token}` } : {}) }, body: JSON.stringify(body) }), r.env);
+const post = async (path: string, body: unknown, token?: string) => handle(new Request(`${ORIGIN}${path}`, { ...asSent(path, body), headers: { origin: ORIGIN, 'content-type': 'application/json', ...(token ? { cookie: `__Host-board_session=${token}` } : {}) } }), r.env);
 async function session(githubId = OWNER.github_id, login = OWNER.login) {
   const token = `session-${githubId}`;
   const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)))].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -104,7 +104,7 @@ describe('PF52: deployment cutoff and literal merge-time readiness', () => {
     if (source === 'webhook') await applyEvent(r.env, event(false, 3), NOW + 3 * MINUTE);
     else {
       r.clock.at = NOW + 3 * MINUTE; stripe.accounts.set('acct_solver', { charges_enabled: false });
-      expect((await post('/api/me/stripe/read', {}, await session(7001, SOLVER))).status).toBe(200);
+      expect((await post('/api/me/stripe/refresh', {}, await session(7001, SOLVER))).status).toBe(200);
     }
     await applyEvent(r.env, event(true, 2), NOW + 4 * MINUTE);
     expect(await r.env.DB.prepare('SELECT ready, ready_at FROM stripe_accounts').first()).toEqual({ ready: 0, ready_at: null });
@@ -182,7 +182,7 @@ describe('PF52: deployment cutoff and literal merge-time readiness', () => {
     const update = async (ready: boolean, minute: number) => {
       r.clock.at = NOW + minute * MINUTE;
       if (mode === 'webhook') await applyEvent(r.env, { type: 'account.updated', account: 'acct_solver', created: r.clock.at / 1000, data: { object: { charges_enabled: ready } } }, r.clock.at);
-      else { stripe.accounts.set('acct_solver', { charges_enabled: ready }); expect((await post('/api/me/stripe/read', {}, token)).status).toBe(200); }
+      else { stripe.accounts.set('acct_solver', { charges_enabled: ready }); expect((await post('/api/me/stripe/refresh', {}, token)).status).toBe(200); }
       return r.env.DB.prepare('SELECT ready, ready_at FROM stripe_accounts WHERE github_id = 7001').first();
     };
     expect(await update(true, 1)).toEqual({ ready: 1, ready_at: at(1) });
@@ -215,7 +215,7 @@ describe('PF52: deployment cutoff and literal merge-time readiness', () => {
       }
       return answer;
     });
-    try { expect((await post('/api/me/stripe/read', {}, token)).status).toBe(200); } finally { fetch.mockRestore(); }
+    try { expect((await post('/api/me/stripe/refresh', {}, token)).status).toBe(200); } finally { fetch.mockRestore(); }
     expect(await r.env.DB.prepare('SELECT ready, ready_at FROM stripe_accounts').first()).toEqual({ ready: 0, ready_at: null });
   });
 });
@@ -226,8 +226,7 @@ describe('PF52: renamed poster payment actions', () => {
     const renamed = await session(OWNER.github_id, 'owner-renamed');
     const successor = await session(8999, OWNER.login);
     if (action === 'authenticate') await r.env.DB.prepare(`INSERT INTO charges (bounty_id, state, account_id, amount, pull_number, solver, at) VALUES (?, 'owner-must-authenticate', 'acct_solver', 45, 41, 'solver', ?)`).bind(id, r.clock.at).run();
-    const path = `/api/b/${id}/${action}`;
-    const body = { to: SOLVER };
+    const [path, body] = stepOf(id, action, { to: SOLVER });
     const calls = stripe.calls.length + paypal.calls.length;
     expect((await post(path, body, successor)).status).toBe(403);
     expect(stripe.calls.length + paypal.calls.length).toBe(calls);
@@ -266,10 +265,10 @@ describe('PF52: payout connection after a refused payment', () => {
     await unconnected(rail); await connect(rail); r.clock.at += 10 * MINUTE; await settleTwice();
     expect(stripe.charged()).toHaveLength(0); expect(paypal.captures).toHaveLength(0);
     const owner = await session();
-    const clicked = await post(`/api/b/${id}/${rail === 'stripe' ? 'pay' : 'pay-paypal'}`, { to: SOLVER }, owner);
+    const clicked = await post(...stepOf(id, rail === 'stripe' ? 'pay' : 'pay-paypal', { to: SOLVER }), owner);
     expect(clicked.status).toBe(200); expect(await clicked.json()).toMatchObject({ url: expect.stringContaining(rail === 'stripe' ? 'checkout.stripe.test' : 'sandbox.paypal.test') });
     if (rail === 'stripe') stripe.payPage([...stripe.sessions.keys()][0]!); else paypal.approve(paypal.orders[0]!.id);
-    const view = await (await get(`/api/b/${id}/payment`, owner)).json() as any;
+    const view = await (await get(`/api/bounties/${id}/payment`, owner)).json() as any;
     expect(view.payment).toMatchObject({ state: 'recorded', recorded_paid: { source: rail } });
     await settleTwice(); expect(await state()).toMatchObject({ state: 'paid' });
     expect(stripe.charged()).toHaveLength(1); });
@@ -278,7 +277,7 @@ describe('PF52: payout connection after a refused payment', () => {
 describe('RF1: a solver who can be paid after the accept', () => {
   const NOT_READY = 'had no payout account connected and ready';
   const DISCONNECTED = 'had disconnected their Stripe account';
-  const view = async (token: string) => await (await get(`/api/b/${id}/payment`, token)).json() as any;
+  const view = async (token: string) => await (await get(`/api/bounties/${id}/payment`, token)).json() as any;
   const mine = async (token: string) => (await (await get('/api/me', token)).json() as any).bounties.list.find((row: any) => row.id === id);
   const runs = async () => { for (let n = 0; n < 3; n += 1) { r.clock.at += 10 * MINUTE; await worker.scheduled(undefined, r.env); } };
   const account = async (ready: boolean) => {
@@ -318,7 +317,7 @@ describe('RF1: a solver who can be paid after the accept', () => {
     expect(await view(owner)).toMatchObject({ needs: 'pay', can_pay: true, payment: { state: 'owed', charge: null } });
     expect(await view(await session(7001, SOLVER))).toMatchObject({ payment: { state: 'owed', charge: null } });
 
-    expect((await post(`/api/b/${id}/pay-saved`, { amount: 45 }, owner)).status).toBe(200);
+    expect((await post(`/api/bounties/${id}/payment`, { method: 'saved_card', reward: 45 }, owner)).status).toBe(200);
     await runs();
     expect(stripe.charged()).toHaveLength(1);
     expect((await fact()).payment).toMatchObject({ state: 'recorded' });

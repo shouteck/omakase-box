@@ -50,7 +50,7 @@ describe('the pages', () => {
     await context.clock.install({ time: new Date(clock) });
     const page = await context.newPage();
     const notFound: string[] = [];
-    page.on('response', response => { if (response.status() === 404 && !response.url().includes('/api/b/')) notFound.push(response.url()); });
+    page.on('response', response => { if (response.status() === 404 && !response.url().includes('/api/bounties/')) notFound.push(response.url()); });
     // PF38: every page these tests open runs under the security policy; whatever it refuses is collected for the last test.
     page.on('console', message => { if (message.type() === 'error' && /Content Security Policy|Refused to (execute|load|apply|frame|connect|run)/i.test(message.text())) violations.push(`${page.url()}: ${message.text().slice(0, 240)}`); });
     return { page, notFound, close: () => context.close() };
@@ -125,7 +125,7 @@ describe('the pages', () => {
     const at = async (answer: object, answers: object | null, path = '/me/') => {
       const { page, close } = await fresh();
       await page.route('**/api/me', route => route.fulfill({ json: answer }));
-      await page.route(/\/api\/b\/[^/]+\/payment$/, route => route.fulfill({ json: answers ?? { payees: [], payment: { charge: null } } }));
+      await page.route(/\/api\/bounties\/[^/]+\/payment$/, route => route.fulfill({ json: answers ?? { payees: [], payment: { charge: null } } }));
       await visit(page, path);
       await page.waitForSelector('[data-stage-tab]');
       return { page, close };
@@ -250,7 +250,7 @@ describe('the pages', () => {
       for (const [close, sends] of [['Escape', false], ['Yes, I got paid', true]] as const) {
         const sent: any[] = [];
         const { page, close: done } = await open({ ...base, login: 'example-mara', solutions: { list: [owedRow] }, pay: pay(), paypal: { set_up: false, connected: false } }, '/me/#methods');
-        await page.route(`**/api/b/${STATE_IDS.merged}/receipt`, route => { sent.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } }); });
+        await page.route(`**/api/bounties/${STATE_IDS.merged}/receipt`, route => { sent.push([route.request().method(), route.request().postData()]); return route.fulfill({ json: { ok: true } }); });
         await page.click('.pc .go');
         const dialog = page.getByRole('dialog', { name: 'Did $45 arrive?' });
         await expect.poll(() => dialog.innerText()).toContain('Import fails on a BOM');
@@ -258,7 +258,7 @@ describe('the pages', () => {
         else await dialog.getByRole('button', { name: close, exact: true }).click();
         if (sends) {
           await expect.poll(() => page.locator(`[data-solution="${STATE_IDS.merged}"]`).getAttribute('data-stage')).toBe('paid');
-          expect(sent).toEqual([{ says: 'received' }]);
+          expect(sent).toEqual([['PUT', null]]);
         } else {
           await expect.poll(() => page.locator('dialog[open]').count()).toBe(0);
           expect(sent).toEqual([]);
@@ -281,7 +281,7 @@ describe('the pages', () => {
     it('4d(i): disconnecting Stripe asks first, names what stops, and Keep changes nothing', async () => {
       const sent: string[] = [];
       const { page, close } = await open({ ...base, login: 'example-mara', pay: pay({ solver: { connected: true, ready: true } }), paypal: { set_up: false, connected: false } }, '/me/#methods');
-      await page.route('**/api/me/stripe/disconnect', route => { sent.push('disconnect'); return route.fulfill({ json: { pay: pay({ solver: { connected: false, ready: false } }) } }); });
+      await page.route('**/api/me/stripe', route => { sent.push(route.request().method()); return route.fulfill({ json: { pay: pay({ solver: { connected: false, ready: false } }) } }); });
       await page.getByRole('button', { name: 'More for Stripe' }).click();
       await page.locator('#stripe').getByRole('button', { name: 'Disconnect', exact: true }).click();
       const window = page.getByRole('dialog', { name: 'Disconnect Stripe?' });
@@ -291,14 +291,14 @@ describe('the pages', () => {
       await page.locator('#stripe').getByRole('button', { name: 'Disconnect', exact: true }).click();
       await page.getByRole('dialog', { name: 'Disconnect Stripe?' }).getByRole('button', { name: 'Disconnect', exact: true }).click();
       await expect.poll(() => page.locator('#stripe').getByRole('button', { name: 'Connect', exact: true }).count()).toBe(1);
-      expect(sent).toEqual(['disconnect']);
+      expect(sent).toEqual(['DELETE']);
       await close();
     });
 
     it('4d(i): disconnecting PayPal opens the same window with the same sentence, and Keep changes nothing', async () => {
       const sent: string[] = [];
       const { page, close } = await open({ ...base, login: 'example-mara', pay: pay(), paypal: { set_up: true, connected: true } }, '/me/#methods');
-      await page.route('**/api/me/paypal/disconnect', route => { sent.push('disconnect'); return route.fulfill({ json: { paypal: { set_up: true, connected: false } } }); });
+      await page.route('**/api/me/paypal', route => { sent.push(route.request().method()); return route.fulfill({ json: { paypal: { set_up: true, connected: false } } }); });
       await page.getByRole('button', { name: 'More for PayPal' }).click();
       await page.locator('#paypal').getByRole('button', { name: 'Disconnect', exact: true }).click();
       const window = page.getByRole('dialog', { name: 'Disconnect PayPal?' });
@@ -327,7 +327,7 @@ describe('the pages', () => {
     // PF59, the owner: save a card or PayPal, set one maximum as part of it, and that is the whole setup.
     it('PF59: back from saving a card, the page says Saving… and then the wallet, with automatic payment off at the maximum in force', async () => {
       const path = '/me/?card=cs_first#pay';
-      const route = '**/api/me/card/saved';
+      const route = '**/api/me/card';
       const sentFirst = { session: 'cs_first' };
       const { page, close } = await fresh();
       let current: object = pay({ paypal_set_up: true });
@@ -359,7 +359,7 @@ describe('the pages', () => {
         let current: object = pay({ paypal_set_up: true, card: 'visa ending 3155', ...automatic('on', 50) });
         const sent: any[] = [];
         await page.route('**/api/me', r => r.fulfill({ json: { ...base, login: 'example-mara', pay: current } }));
-        await page.route('**/api/me/pay', r => {
+        await page.route('**/api/me/payment-settings', r => {
           const body = r.request().postDataJSON(); sent.push(body);
           current = { ...current, ...(body.automatic === false ? automatic('off', 75) : automatic('on', body.maximum)) };
           return r.fulfill({ json: { pay: current } });
@@ -428,9 +428,9 @@ describe('the pages', () => {
 
     it('PF59: a bounty above the maximum says why beside what is owed', async () => {
       const { page, close } = await fresh();
-      const original = await (await fetch(`${board.url}/api/b/${STATE_IDS.owed}/payment`)).json() as any;
+      const original = await (await fetch(`${board.url}/api/bounties/${STATE_IDS.owed}/payment`)).json() as any;
       const words = CHARGE_WORDS['refused-over-limit'];
-      await page.route(`**/api/b/${STATE_IDS.owed}/payment`, r => r.fulfill({ json: { ...original, role: 'owner', payment: { ...original.payment, charge: { state: 'refused-over-limit', words, at: new Date(NOW).toISOString() } } } }));
+      await page.route(`**/api/bounties/${STATE_IDS.owed}/payment`, r => r.fulfill({ json: { ...original, role: 'owner', payment: { ...original.payment, charge: { state: 'refused-over-limit', words, at: new Date(NOW).toISOString() } } } }));
       await visit(page, `/b/${STATE_IDS.owed}/`);
       await expect.poll(() => page.locator('[data-charge-why]').count()).toBe(1);
       // Restated (3c): the note is chosen by charge.state, short ("Above your maximum."); charge.words is no longer shown.
@@ -445,7 +445,7 @@ describe('the pages', () => {
       const card = { card: 'visa ending 3155', ...automatic('on', 75) };
       const { page, close } = await open({ ...base, login: 'example-mara', pay: pay(card) }, '/me/#pay');
       const sent: unknown[] = [];
-      await page.route('**/api/me/pay', route => { sent.push(route.request().postDataJSON()); return route.fulfill({ json: { pay: pay() } }); });
+      await page.route('**/api/me/card', route => { sent.push([route.request().method(), route.request().postData()]); return route.fulfill({ json: { pay: pay() } }); });
       const remove = page.locator('[data-rm]');
       expect(await remove.count()).toBe(1);
       await remove.click();
@@ -457,7 +457,7 @@ describe('the pages', () => {
       expect(sent).toEqual([]);
       await remove.click();
       await page.locator('dialog[open]').getByRole('button', { name: 'Remove', exact: true }).click();
-      await expect.poll(() => sent).toEqual([{ remove_card: true }]);
+      await expect.poll(() => sent).toEqual([['DELETE', null]]);
       await close();
     });
 

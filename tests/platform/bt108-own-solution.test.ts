@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
 import { settleCharges } from '../../packages/box-platform/src/charge.js';
 import { type StandinIssue, type StandinPull } from '../../packages/box-platform/standin/standin.js';
-import { MINUTE, NOW, rig, type Rig, refreshUntilDone } from './support.js';
+import { MINUTE, NOW, rig, type Rig, refreshUntilDone, asSent } from './support.js';
 import { StripeStandin } from './stripe-standin.js';
 
 type Comment = NonNullable<StandinIssue['comments']>[number];
@@ -29,7 +29,7 @@ async function signIn(github_id: number, login: string): Promise<string> {
   return token;
 }
 const post = async (path: string, token: string, body: unknown = {}) => {
-  const response = await handle(new Request(`${ORIGIN}${path}`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', cookie: `__Host-board_session=${token}` }, body: JSON.stringify(body) }), env);
+  const response = await handle(new Request(`${ORIGIN}${path}`, { ...asSent(path, body), headers: { origin: ORIGIN, 'content-type': 'application/json', cookie: `__Host-board_session=${token}` } }), env);
   return { status: response.status, body: await response.json() as any };
 };
 
@@ -38,16 +38,16 @@ async function ownerOn(): Promise<void> {
   const token = await signIn(OWNER_ID, OWNER);
   expect((await post('/api/me/card', token)).status).toBe(200);
   s.sessionCustomer = (await env.DB.prepare('SELECT customer_id FROM pay_settings WHERE github_id = ?').bind(OWNER_ID).first<{ customer_id: string }>())!.customer_id;
-  expect((await post('/api/me/card/saved', token, { session: 'cs_test_1', maximum: 45 })).status).toBe(200);
-  expect((await post('/api/me/pay', token, { automatic: true, maximum: 45 })).status).toBe(200);
+  expect((await post('/api/me/card', token, { session: 'cs_test_1', maximum: 45 })).status).toBe(200);
+  expect((await post('/api/me/payment-settings', token, { automatic: true, maximum: 45 })).status).toBe(200);
 }
 /** The owner, as solver, connects Stripe; Stripe then says the account is ready. */
 async function ownerSolverReady(): Promise<string> {
   const token = await signIn(OWNER_ID, OWNER);
-  expect((await post('/api/me/stripe/connect', token, { country: 'US' })).status).toBe(200);
+  expect((await post('/api/me/stripe', token, { country: 'US' })).status).toBe(200);
   const { account_id } = (await env.DB.prepare('SELECT account_id FROM stripe_accounts WHERE github_id = ?').bind(OWNER_ID).first<{ account_id: string }>())!;
   s.accounts.get(account_id)!.charges_enabled = true;
-  await post('/api/me/stripe/read', token);
+  await post('/api/me/stripe/refresh', token);
   return account_id;
 }
 const board = () => r.standin.issues[0]!;

@@ -203,7 +203,7 @@ async function openAndSubmit(ctx, d, state, title) {
     const posted = await ctx.tool('owner', 'post', '--task', `TASK-${title.split(' ').at(-1)}.md`, '--reward', '1', '--json');
     state.bounty = posted.id;
     // `post` told the website of it; this confirms that it is listed.
-    await readUntil(ctx, async () => (await ctx.board(undefined, 'GET', `/api/b/${posted.id}`)).status === 200);
+    await readUntil(ctx, async () => (await ctx.board(undefined, 'GET', `/api/bounties/${posted.id}`)).status === 200);
   });
   const id = state.bounty;
   await d.once('submitted', async () => { const submitted = await ctx.solverSubmit(id); state.pull = submitted.number; state.sha = submitted.sha; });

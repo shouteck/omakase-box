@@ -209,7 +209,7 @@ describe('accept leaves the branch alone, close finishes', { timeout: 120000 }, 
     acceptBounty(g.repo, g.id, sent.pullRequest, head);
     // From here the website shows its record on the bounty.
     listed(g, held);
-    writeFileSync(join(folder, 'routes.json'), JSON.stringify({ [`/bounties/${g.id}.json`]: JSON.parse(readFileSync(join(folder, 'routes.json'), 'utf8'))[`/api/bounties/${g.id}/accepted`] }));
+    writeFileSync(join(folder, 'routes.json'), JSON.stringify({ [`/bounties/${g.id}.json`]: JSON.parse(readFileSync(join(folder, 'routes.json'), 'utf8'))[`/api/bounties/${g.id}/acceptance`] }));
     closeBounty(g.repo, g.id);
     closePull(g, sent.pullRequest);
     g.update({ account: 'solver' });

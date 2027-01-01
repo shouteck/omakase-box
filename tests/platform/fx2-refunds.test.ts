@@ -11,7 +11,7 @@ import { settlePayPal } from '../../packages/box-platform/src/paypal-pay.js';
 import { type StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
-import { accepting, MINUTE, NOW, type Rig, refreshUntilDone, rig } from './support.js';
+import { accepting, MINUTE, NOW, type Rig, refreshUntilDone, rig, asSent, stepOf } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const OWNER = 'example-mara';
@@ -48,21 +48,21 @@ async function signIn(github_id: number, login: string): Promise<string> {
   return token;
 }
 async function send(method: 'GET' | 'POST', path: string, token: string | null, body: unknown = {}, using: Rig['env'] = env) {
-  const response = await handle(new Request(`${ORIGIN}${path}`, { method, headers: { origin: ORIGIN, 'content-type': 'application/json', ...(token === null ? {} : { cookie: `__Host-board_session=${token}` }) }, ...(method === 'POST' ? { body: JSON.stringify(body) } : {}) }), using);
+  const response = await handle(new Request(`${ORIGIN}${path}`, { ...(method === 'GET' ? {} : asSent(path, body)), headers: { origin: ORIGIN, 'content-type': 'application/json', ...(token === null ? {} : { cookie: `__Host-board_session=${token}` }) } }), using);
   return { status: response.status, body: await response.json() as any };
 }
-const view = async (token: string | null = null, id = ID) => (await send('GET', `/api/b/${id}/payment`, token)).body;
-const received = (using: Rig['env'] = env, id = ID) => send('POST', `/api/b/${id}/receipt`, solver, { says: 'received' }, using);
+const view = async (token: string | null = null, id = ID) => (await send('GET', `/api/bounties/${id}/payment`, token)).body;
+const received = (using: Rig['env'] = env, id = ID) => send('POST', `/api/bounties/${id}/receipt`, solver, { says: 'received' }, using);
 const rowOf = (id = ID) => env.DB.prepare('SELECT state, provider, account_id, payment_intent, payment_method, at FROM charges WHERE bounty_id = ?').bind(id).first<{ state: string; provider: string | null; account_id: string | null; payment_intent: string | null; payment_method: string | null; at: number }>();
 const recorded = async (id = ID) => await env.DB.prepare('SELECT 1 AS yes FROM paid_clicks WHERE bounty_id = ? AND withdrawn = 0').bind(id).first() !== null;
-const openStripe = async (id = ID) => ((await send('POST', `/api/b/${id}/pay`, poster)).body.url as string).split('/').at(-1)!;
-const openPayPal = async (id = ID) => ((await send('POST', `/api/b/${id}/pay-paypal`, poster)).body.url as string).split('token=').at(-1)!;
+const openStripe = async (id = ID) => ((await send('POST', `/api/bounties/${id}/payment`, poster, { method: 'stripe' })).body.url as string).split('/').at(-1)!;
+const openPayPal = async (id = ID) => ((await send('POST', `/api/bounties/${id}/payment`, poster, { method: 'paypal' })).body.url as string).split('token=').at(-1)!;
 /** The order as a bank that asks the owner to confirm leaves it: automatic payment on, then the charge. */
 async function automaticOn(): Promise<void> {
   await send('POST', '/api/me/card', poster);
   s.sessionCustomer = (await env.DB.prepare('SELECT customer_id FROM pay_settings WHERE github_id = ?').bind(OWNER_ID).first<{ customer_id: string }>())!.customer_id;
-  expect((await send('POST', '/api/me/card/saved', poster, { session: 'cs_test_1', maximum: 100 })).status).toBe(200);
-  expect((await send('POST', '/api/me/pay', poster, { automatic: true, maximum: 100 })).status).toBe(200);
+  expect((await send('POST', '/api/me/card', poster, { session: 'cs_test_1', maximum: 100 })).status).toBe(200);
+  expect((await send('POST', '/api/me/payment-settings', poster, { automatic: true, maximum: 100 })).status).toBe(200);
 }
 /** Issues are read while open, then merged, so that a merge lands after whatever the owner switched on. */
 async function merged(...issues: StandinIssue[]): Promise<void> {
@@ -84,10 +84,10 @@ beforeEach(async () => {
   env = { ...r.env, STRIPE_SECRET_KEY: 'standin-key', STRIPE_API: await s.start(), STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET, PAYPAL_CLIENT_ID: 'standin-id', PAYPAL_SECRET: 'standin-word', PAYPAL_WEBHOOK_ID: 'standin-hook', PAYPAL_API: await p.start(), PAYPAL_WEB: 'https://www.sandbox.paypal.test' };
   poster = await signIn(OWNER_ID, OWNER);
   solver = await signIn(SOLVER_ID, SOLVER);
-  expect((await send('POST', '/api/me/stripe/connect', solver, { country: 'US' })).status).toBe(200);
+  expect((await send('POST', '/api/me/stripe', solver, { country: 'US' })).status).toBe(200);
   account = (await env.DB.prepare('SELECT account_id FROM stripe_accounts WHERE github_id = ?').bind(SOLVER_ID).first<{ account_id: string }>())!.account_id;
   s.accounts.get(account)!.charges_enabled = true;
-  await send('POST', '/api/me/stripe/read', solver);
+  await send('POST', '/api/me/stripe/refresh', solver);
   await env.DB.prepare('INSERT INTO paypal_accounts (github_id, payer_id, at) VALUES (?, ?, ?)').bind(SOLVER_ID, PAYER, NOW).run();
 });
 afterEach(async () => { await p.stop(); await s.stop(); await r.close(); });
@@ -123,7 +123,7 @@ async function byStripePage(): Promise<string> {
   expect(await stripeSays('checkout.session.completed', { id: session, payment_status: 'paid', payment_intent: intent.id })).toBe(200);
   return intent.id;
 }
-const bySavedCard = () => send('POST', `/api/b/${ID}/pay-saved`, poster, { amount: 45 });
+const bySavedCard = () => send('POST', `/api/bounties/${ID}/payment`, poster, { method: 'saved_card', reward: 45 });
 async function byPayPalPage(): Promise<string> {
   p.approve(await openPayPal());
   await view(poster);
@@ -132,7 +132,7 @@ async function byPayPalPage(): Promise<string> {
 const marker = async () => (await env.DB.prepare(`SELECT value FROM meta WHERE key = 'merge_payment_off/${ID}'`).first<{ value: string }>())?.value ?? null;
 const stateNow = async () => (await rowOf())?.state ?? null;
 const side = async (token: string | null) => sideState(await view(token), { poster: OWNER, accepted: { pull_request: 7 }, solutions: [{ number: 7, state: 'merged', author: SOLVER }] }, 45, 'merged');
-const completedIds = async () => (await send('GET', '/api/board?show=completed', null)).body.bounties.map((row: any) => row.id);
+const completedIds = async () => (await send('GET', '/api/bounties?show=completed', null)).body.bounties.map((row: any) => row.id);
 
 describe('a refunded bounty is owed again', () => {
   it('reads as owed to poster, solver and visitor, and says the earlier payment was refunded', async () => {
@@ -177,10 +177,10 @@ describe('a refunded bounty is owed again', () => {
     await automaticOn();
     await merged({ ...issue(), pulls: [...issue().pulls!, { number: 9, author: OTHER, state: 'closed', merged_at: after, created_at: new Date(NOW).toISOString() }] });
     const other = await signIn(7002, OTHER);
-    expect((await send('POST', '/api/me/stripe/connect', other, { country: 'US' })).status).toBe(200);
+    expect((await send('POST', '/api/me/stripe', other, { country: 'US' })).status).toBe(200);
     const theirs = (await env.DB.prepare('SELECT account_id FROM stripe_accounts WHERE github_id = 7002').first<{ account_id: string }>())!.account_id;
     s.accounts.get(theirs)!.charges_enabled = true;
-    await send('POST', '/api/me/stripe/read', other);
+    await send('POST', '/api/me/stripe/refresh', other);
     await env.DB.prepare('INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at) VALUES (?, 7, ?, 1, ?)').bind(ID, 'a'.repeat(40), after).run();
     await refund(await byStripePage());
     await env.DB.prepare('UPDATE acceptances SET pull_number = 9, comment_id = 2, accepted_at = ?').bind(new Date(r.clock.at).toISOString()).run();
@@ -327,7 +327,7 @@ describe('a payment whose answer was lost, and which was returned before anyone 
 
   it('the next click never says paid; the one after it makes exactly one new payment', async () => {
     const [first, second] = await lost();
-    expect(await bySavedCard()).toMatchObject({ status: 409, body: { state: 'refused', message: JUST_CHANGED } });
+    expect(await bySavedCard()).toMatchObject({ status: 409, body: { state: 'refused', detail: JUST_CHANGED } });
     expect(await rowOf()).toMatchObject({ state: 'refunded', payment_intent: null });
     expect(await marker()).toBe(`refunded/${second}/${new Date(r.clock.at).toISOString()}`);
     expect(ids()).toEqual([first, second]);
@@ -342,7 +342,7 @@ describe('a payment whose answer was lost, and which was returned before anyone 
     expect(await rowOf()).toMatchObject({ state: 'looked' });
     expect(ids()).toEqual([first, second]);
     r.clock.at += 10 * MINUTE;
-    expect(await bySavedCard()).toMatchObject({ status: 409, body: { message: JUST_CHANGED } });
+    expect(await bySavedCard()).toMatchObject({ status: 409, body: { detail: JUST_CHANGED } });
     expect((await bySavedCard()).body).toMatchObject({ state: 'paid' });
     expect(ids()).toEqual([first, second, newest()]);
   });
@@ -361,8 +361,8 @@ describe('after a refund the website never charges by itself', () => {
     await runs();
     expect(s.charged(account)).toHaveLength(1);
     // Saving the maximum and turning it on again leave the bounty as it is.
-    await send('POST', '/api/me/pay', poster, { automatic: false });
-    await send('POST', '/api/me/pay', poster, { automatic: true, maximum: 500 });
+    await send('POST', '/api/me/payment-settings', poster, { automatic: false });
+    await send('POST', '/api/me/payment-settings', poster, { automatic: true, maximum: 500 });
     await runs();
     expect(s.charged(account)).toHaveLength(1);
   });
@@ -411,7 +411,7 @@ describe('what a payment is worth is read from Stripe', () => {
     await merged();
     s.intents.push({ id: 'pi_found', account, amount: 4500, status: 'succeeded', metadata: { bounty: ID }, application: 'ca_platform' });
     s.dispute('pi_found');
-    expect(await send('POST', `/api/b/${ID}/pay`, poster)).toMatchObject({ status: 409, body: { error: `${IN_DISPUTE} Nothing was charged.` } });
+    expect(await send('POST', `/api/bounties/${ID}/payment`, poster, { method: 'stripe' })).toMatchObject({ status: 409, body: { detail: `${IN_DISPUTE} Nothing was charged.` } });
     expect(await rowOf()).toMatchObject({ state: 'disputed', payment_intent: 'pi_found' });
     expect(s.sessions.size).toBe(0);
   });
@@ -601,10 +601,10 @@ describe('a disputed bounty', () => {
     await inDispute();
     const sessions = s.sessions.size;
     for (const path of ['pay', 'pay-paypal', 'authenticate']) {
-      expect(await send('POST', `/api/b/${ID}/${path}`, poster)).toMatchObject({ status: 409, body: { error: `${IN_DISPUTE} Nothing was charged.` } });
+      expect(await send('POST', stepOf(ID, path)[0], poster, stepOf(ID, path)[1])).toMatchObject({ status: 409, body: { detail: `${IN_DISPUTE} Nothing was charged.` } });
     }
-    expect(await bySavedCard()).toMatchObject({ status: 409, body: { state: 'refused', message: `${IN_DISPUTE} Nothing was charged.` } });
-    expect(await received()).toMatchObject({ status: 409, body: { error: `${IN_DISPUTE} Nothing changed.` } });
+    expect(await bySavedCard()).toMatchObject({ status: 409, body: { state: 'refused', detail: `${IN_DISPUTE} Nothing was charged.` } });
+    expect(await received()).toMatchObject({ status: 409, body: { detail: `${IN_DISPUTE} Nothing changed.` } });
     await env.DB.prepare('UPDATE automatic_payment SET on_at = ?').bind(new Date(NOW).toISOString()).run();
     r.clock.at += 10 * MINUTE;
     await settleCharges(env);

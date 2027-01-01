@@ -41,11 +41,11 @@ const requests = (): { method: string; path: string; body: string }[] => {
   const file = join(folder, 'requests.jsonl');
   return existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line)) : [];
 };
-const told = () => requests().filter(request => request.path.endsWith('/changed'));
+const told = () => requests().filter(request => request.path.endsWith('/refresh'));
 
 function website(how: string, routes: Record<string, Route> = {}): void {
   const answer = ANSWERS[how]!;
-  writeFileSync(join(folder, 'routes.json'), JSON.stringify(answer === 'down' ? routes : { ...routes, '/api/bounties/*/changed': answer }));
+  writeFileSync(join(folder, 'routes.json'), JSON.stringify(answer === 'down' ? routes : { ...routes, '/api/bounties/*/refresh': answer }));
   writeFileSync(join(folder, 'requests.jsonl'), '');
   setBoardAddress(answer === 'down' ? CLOSED_PORT : board);
 }
@@ -57,7 +57,7 @@ function box(g: GithubFixture, args: string[], cwd = g.repo): { status: number |
   return { status: ran.status, stdout: alike(ran.stdout), stderr: alike(ran.stderr) };
 }
 
-const CALL = (id: string) => [{ method: 'POST', path: `/api/bounties/${id}/changed`, body: '' }];
+const CALL = (id: string) => [{ method: 'POST', path: `/api/bounties/${id}/refresh`, body: '' }];
 const sent = () => told().map(({ method, path, body }) => ({ method, path, body }));
 
 describe('edit, close and submit tell the website, and it changes nothing they say', { timeout: 300000 }, () => {
@@ -83,7 +83,7 @@ describe('edit, close and submit tell the website, and it changes nothing they s
       seen.set(how, box(g, ['close', g.id]));
       expect(sent(), how).toEqual(how === 'down' ? [] : CALL(g.id));
       // Last: every other request of the command came before it.
-      if (how !== 'down') expect(requests().at(-1)!.path).toBe(`/api/bounties/${g.id}/changed`);
+      if (how !== 'down') expect(requests().at(-1)!.path).toBe(`/api/bounties/${g.id}/refresh`);
     });
     expect(seen.get('up')).toMatchObject({ status: 0 });
     // Only the website's record says what is accepted: with nothing at its address, the bounty is left open.
@@ -110,7 +110,7 @@ describe('edit, close and submit tell the website, and it changes nothing they s
       website(how, listed);
       seen.set(how, box(g, ['submit', g.id], taken.workspace));
       expect(sent(), how).toEqual(CALL(g.id));
-      expect(requests().at(-1)!.path).toBe(`/api/bounties/${g.id}/changed`);
+      expect(requests().at(-1)!.path).toBe(`/api/bounties/${g.id}/refresh`);
       restore();
     });
     expect(seen.get('up')).toMatchObject({ status: 0 });

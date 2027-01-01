@@ -37,7 +37,7 @@ const mark = async (id = A): Promise<string | null | undefined> => (await r.env.
 const held = async () => (await r.env.DB.prepare('SELECT number, state, head_sha FROM pull_requests ORDER BY number').all<{ number: number; state: string; head_sha: string }>()).results;
 const asked = (path: string) => r.standin.requests.filter(one => one === path).length;
 const tick = async (minutes = 1) => { r.clock.at += minutes * MINUTE; return refresh(r.env); };
-const changed = (id: string) => handle(new Request(`http://board.test/api/bounties/${id}/changed`, { method: 'POST' }), r.env);
+const changed = (id: string) => handle(new Request(`http://board.test/api/bounties/${id}/refresh`, { method: 'POST' }), r.env);
 
 describe('a change to a pull request', () => {
   it('a pull request opened, updated, closed, reopened and merged is on the bounty after the next run', async () => {
@@ -99,12 +99,12 @@ describe('a change made while GitHub did not answer', () => {
   });
 });
 
-describe('POST /api/bounties/<id>/changed', () => {
-  it('saves an edited title and task, a close, a reopening and a new pull request, and answers 200 {}', async () => {
+describe('POST /api/bounties/<id>/refresh', () => {
+  it('saves an edited title and task, a close, a reopening and a new pull request, and answers 204', async () => {
     await listed();
     const at = r.standin.issues[0]!;
     const row = () => r.env.DB.prepare('SELECT title, task, issue_state FROM bounties').first<Record<string, string>>();
-    const told = async () => { r.clock.at += MINUTE; const answer = await changed(A); expect([answer.status, await answer.json()]).toEqual([200, {}]); };
+    const told = async () => { r.clock.at += MINUTE; const answer = await changed(A); expect([answer.status, await answer.text()]).toEqual([204, '']); };
     Object.assign(at, { title: 'Skip no years', task: 'Fix the 29th.' });
     await told();
     expect(await row()).toEqual({ title: 'Skip no years', task: 'Fix the 29th.', issue_state: 'open' });
@@ -124,14 +124,14 @@ describe('POST /api/bounties/<id>/changed', () => {
   it('after 10 readings in a minute answers 202 and blanks the mark, asking GitHub nothing', async () => {
     const ids = Array.from({ length: 11 }, (_, n) => `bt-${String(n + 1).padStart(12, '0')}`);
     await listed(...ids.map((id, n) => issue({ id, number: 100 + n })));
-    for (const id of ids.slice(0, 10)) expect((await changed(id)).status).toBe(200);
+    for (const id of ids.slice(0, 10)) expect((await changed(id)).status).toBe(204);
     const requests = r.standin.requests.length;
     const answer = await changed(ids[10]!);
     expect([answer.status, await answer.json()]).toEqual([202, {}]);
     expect(r.standin.requests).toHaveLength(requests);
     expect(await mark(ids[10])).toBe('');
     r.clock.at += MINUTE;
-    expect((await changed(ids[10]!)).status).toBe(200);
+    expect((await changed(ids[10]!)).status).toBe(204);
   });
 
   it.each(['rate limit', 'server error'])('GitHub not answering (%s): 202, and the mark is blank', async how => {
@@ -172,7 +172,7 @@ describe('POST /api/bounties/<id>/changed', () => {
       Object.assign(one, { state: 'closed', closedAt: iso(r.clock.at), amount: 900 });
     }
     r.clock.at += MINUTE;
-    for (const id of [A, B]) expect((await changed(id)).status).toBe(200);
+    for (const id of [A, B]) expect((await changed(id)).status).toBe(204);
     expect(await deal()).toEqual(before);
   });
 
@@ -180,7 +180,7 @@ describe('POST /api/bounties/<id>/changed', () => {
     await listed(issue({ state: 'closed', closedAt: iso(NOW - DAY) }));
     r.standin.issues.length = 0;
     r.clock.at += MINUTE;
-    expect((await changed(A)).status).toBe(200);
+    expect((await changed(A)).status).toBe(204);
     expect(await rows('bounties')).toHaveLength(1);
   });
 });

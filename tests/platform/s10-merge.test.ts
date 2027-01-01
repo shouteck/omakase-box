@@ -54,7 +54,7 @@ async function read(issue: StandinIssue) {
 async function settle() { for (let i = 0; i < 3; i++) { r.clock.at += 10 * MINUTE; await settleCharges(r.env); } }
 const page = async (id = ID) => paymentOf((await loadPayments(r.env.DB, 'b.id = ?', id))[0]!);
 const charge = async () => r.env.DB.prepare('SELECT state, pull_number, solver FROM charges WHERE bounty_id = ?').bind(ID).first<{ state: string; pull_number: number | null; solver: string | null }>();
-const facts = async () => (await (await handle(new Request(`https://board.test/api/b/${ID}`), r.env)).json() as any).bounty;
+const facts = async () => (await (await handle(new Request(`https://board.test/api/bounties/${ID}`), r.env)).json() as any).bounty;
 
 // ---- the rule --------------------------------------------------------------------------------------------------------
 
@@ -132,9 +132,9 @@ describe('read from GitHub', () => {
     return { cookie: `__Host-board_session=${token}`, origin: 'https://board.test', 'content-type': 'application/json' };
   };
   const get = async (path: string, who?: typeof OWNER) => await (await handle(new Request(`https://board.test${path}`, { headers: who ? await signedIn(who) : {} }), r.env)).json() as any;
-  const paymentView = (who?: typeof OWNER) => get(`/api/b/${ID}/payment`, who);
-  const saysReceived = async (who: typeof OWNER) => (await handle(new Request(`https://board.test/api/b/${ID}/receipt`, { method: 'POST', headers: await signedIn(who), body: JSON.stringify({ says: 'received' }) }), r.env)).status;
-  const openBoard = async () => (await get('/api/board')).open_total as number;
+  const paymentView = (who?: typeof OWNER) => get(`/api/bounties/${ID}/payment`, who);
+  const saysReceived = async (who: typeof OWNER) => (await handle(new Request(`https://board.test/api/bounties/${ID}/receipt`, { method: 'PUT', headers: await signedIn(who) }), r.env)).status;
+  const openBoard = async () => (await get('/api/bounties')).open_total as number;
   const acceptComment = (number: number) => ({ login: OWNER.login, body: `omakase accept ${ID} #${number} ${number.toString(16).padStart(40, 'a')}`, association: 'OWNER', created_at: at(30) });
 
   /** The poster's accept comment, written now: GitHub moves the issue's updated_at with it, and the search names the issue. */

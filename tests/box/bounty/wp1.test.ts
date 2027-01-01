@@ -43,11 +43,11 @@ const cli = (repo: string, ...args: string[]): string => {
 };
 const postLines = (repo: string): string[] => cli(repo, 'post', '--task', 'TASK.md', '--reward', '45').trimEnd().split('\n');
 const idIn = (lines: readonly string[]): string => /^(bt-[a-f\d]{12}) — posted — /.exec(lines[0]!)![1]!;
-const tellings = () => requests().filter(request => request.method === 'POST' && request.path !== '/api/posting-allowed');
+const tellings = () => requests().filter(request => request.method !== 'GET');
 const ASKING = '/api/posting-allowed';
 
 describe('post tells the website', { timeout: 180000 }, () => {
-  const POSTED = '/api/bounties/*/posted';
+  const POSTED = '/api/bounties/*';
   const listedAnswer = { status: 200, body: { bounty: { id: '$ID', repository: { name: '$REPOSITORY' }, links: { issue: 'https://github.com/$REPOSITORY/issues/$ISSUE' } } } };
 
   it('once, with the repository and the issue and nothing else; listed, it prints what it printed', () => unpostedFixture(({ repo }) => {
@@ -57,7 +57,7 @@ describe('post tells the website', { timeout: 180000 }, () => {
     const id = idIn(lines);
     expect(lines.join('\n')).not.toContain('next:');
     expect(lines.join('\n')).not.toMatch(/listed/i);
-    expect(tellings().map(request => [request.path, JSON.parse(request.body)])).toEqual([[`/api/bounties/${id}/posted`, { repository: 'owner/project', issue: loadRecord(repo, id).github.issue!.number }]]);
+    expect(tellings().map(request => [request.path, JSON.parse(request.body)])).toEqual([[`/api/bounties/${id}`, { repository: 'owner/project', issue_number: loadRecord(repo, id).github.issue!.number }]]);
   }));
 
 });

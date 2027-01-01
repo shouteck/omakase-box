@@ -7,7 +7,7 @@ import { settlePayPal } from '../../packages/box-platform/src/paypal-pay.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
-import { accepting, MINUTE, NOW, refreshUntilDone, rig, type Rig } from './support.js';
+import { accepting, MINUTE, NOW, refreshUntilDone, rig, type Rig, stepOf } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const [REPO, ID, HOUR] = ['example-org/ledger', 'bt-00000000000a', 60];
@@ -26,7 +26,7 @@ const ask = async (path: string, body?: unknown) => {
   const response = await handle(new Request(`${ORIGIN}${path}`, { method: body === undefined ? 'GET' : 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', cookie: '__Host-board_session=owner' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }), r.env);
   return { status: response.status, body: await response.json() as any };
 };
-const click = (what: 'pay' | 'pay-paypal' | 'authenticate' | 'paid', body: object = {}) => ask(`/api/b/${ID}/${what}`, body);
+const click = (what: 'pay' | 'pay-paypal' | 'authenticate' | 'paid', body: object = {}) => ask(...stepOf(ID, what, body));
 /** A payment made by hand, as the solver's "I got paid" records it. */
 const markByHand = () => run("INSERT INTO paid_clicks (bounty_id, by_login, to_login, amount, withdrawn, at) VALUES (?, ?, ?, 45, 0, ?)", ID, SOLVER.login, SOLVER.login, new Date(r.clock.at).toISOString());
 /** The board's minute: what the Worker's schedule does once GitHub has been read. */
@@ -126,7 +126,7 @@ describe('PF66: recording a hand payment closes Stripe\'s open page', () => {
     }) as typeof r.env.DB.prepare;
     const opened = await click('pay');
     expect(opened.status).toBe(409);
-    expect(opened.body.error).toContain('already paid by hand');
+    expect(opened.body.detail).toContain('already paid by hand');
     expect(openPages()).toEqual([]);
   });
   it('an order approved at PayPal after the payment was recorded is never captured', async () => {
@@ -156,7 +156,7 @@ describe('PF66: one page at Stripe at a time', () => {
   });
   it('the owner back from that page sees it paid, ahead of Stripe\'s own message', async () => {
     stripe.payPage(await authenticating());
-    await ask(`/api/b/${ID}/payment`);
+    await ask(`/api/bounties/${ID}/payment`);
     expect((await row())!.state).toBe('paid');
   });
   it('a payment already at Stripe that the board has no page for is found before another opens', async () => {
@@ -179,7 +179,7 @@ describe('PF66: one page at Stripe at a time', () => {
     await markByHand();
     await minute();
     expect(stripe.sessions.get(page)!.status).toBe('expired');
-    expect((await ask(`/api/b/${ID}/payment`)).body.can_authenticate).toBe(false);
+    expect((await ask(`/api/bounties/${ID}/payment`)).body.can_authenticate).toBe(false);
     expect((await click('authenticate')).status).toBe(409);
     expect(openPages()).toEqual([]);
   });

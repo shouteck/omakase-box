@@ -41,7 +41,7 @@ async function discover() { await refreshUntilDone(r); }
 /** One `posted` call, a minute after the last, with nothing else done. */
 async function told(): Promise<number> {
   r.clock.at += 2 * MINUTE;
-  return (await handle(new Request(`https://board.test/api/bounties/${ID}/posted`, { method: 'POST', body: JSON.stringify({ repository: REPO, issue: 54 }) }), r.env)).status;
+  return (await handle(new Request(`https://board.test/api/bounties/${ID}`, { method: 'PUT', body: JSON.stringify({ repository: REPO, issue_number: 54 }) }), r.env)).status;
 }
 
 describe('PF54 search CLI authority', () => {

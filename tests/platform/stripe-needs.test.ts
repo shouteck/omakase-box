@@ -1,7 +1,7 @@
 // The solver's Stripe read (S7): `needs` says whether Stripe still wants something, from the same answer that sets ready.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
-import { NOW, rig, type Rig } from './support.js';
+import { NOW, rig, type Rig, asSent } from './support.js';
 import { StripeStandin } from './stripe-standin.js';
 
 const ORIGIN = 'https://board.test';
@@ -21,7 +21,7 @@ async function signIn(github_id: number, login: string): Promise<string> {
   return token;
 }
 const send = async (path: string, token: string, body: unknown = {}) => {
-  const response = await handle(new Request(`${ORIGIN}${path}`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', cookie: `__Host-board_session=${token}` }, body: JSON.stringify(body) }), env);
+  const response = await handle(new Request(`${ORIGIN}${path}`, { ...asSent(path, body), headers: { origin: ORIGIN, 'content-type': 'application/json', cookie: `__Host-board_session=${token}` } }), env);
   return { status: response.status, body: await response.json() as any };
 };
 
@@ -35,7 +35,7 @@ afterEach(async () => { await s.stop(); await r.close(); });
 /** The solver connects through the route; the account is Stripe's, not yet ready. */
 async function connected(): Promise<{ token: string; account: string }> {
   const token = await signIn(SOLVER_ID, SOLVER);
-  expect((await send('/api/me/stripe/connect', token, { country: 'US' })).status).toBe(200);
+  expect((await send('/api/me/stripe', token, { country: 'US' })).status).toBe(200);
   const row = await env.DB.prepare('SELECT account_id FROM stripe_accounts WHERE github_id = ?').bind(SOLVER_ID).first<{ account_id: string }>();
   return { token, account: row!.account_id };
 }
@@ -49,7 +49,7 @@ describe('the Stripe read says whether Stripe still needs something (needs)', ()
   ])('%s: ready and needs as Stripe says', async (_name, facts, ready, needs) => {
     const { token, account } = await connected();
     Object.assign(s.accounts.get(account)!, facts);
-    const solver = (await send('/api/me/stripe/read', token)).body.pay.solver;
+    const solver = (await send('/api/me/stripe/refresh', token)).body.pay.solver;
     expect(solver).toMatchObject({ connected: true, ready, needs });
     expect((await env.DB.prepare('SELECT ready FROM stripe_accounts WHERE github_id = ?').bind(SOLVER_ID).first<{ ready: number }>())?.ready ?? 0).toBe(ready ? 1 : 0);
   });
@@ -57,7 +57,7 @@ describe('the Stripe read says whether Stripe still needs something (needs)', ()
   it('Stripe unreachable: the field is left out, the row is not told anything', async () => {
     const { token } = await connected();
     await s.stop();
-    const answer = await send('/api/me/stripe/read', token);
+    const answer = await send('/api/me/stripe/refresh', token);
     expect(answer.status).toBe(200);
     expect(answer.body.pay.solver).toEqual({ connected: true, ready: false });
   });

@@ -12,7 +12,7 @@ import { fillToDo } from '../../packages/box-platform/src/to-do.js';
 import { redact } from '../../packages/box-platform/src/stripe.js';
 import { dueNeeds, needOf } from '../../packages/box-platform/src/needs.js';
 import { type StandinIssue } from '../../packages/box-platform/standin/standin.js';
-import { accepting, MINUTE, NOW, recordByHand, rig, type Rig, refreshUntilDone, schemaAt } from './support.js';
+import { accepting, MINUTE, NOW, recordByHand, rig, type Rig, refreshUntilDone, schemaAt, asSent, REMOVE } from './support.js';
 import { StripeStandin } from './stripe-standin.js';
 
 const ORIGIN = 'https://board.test';
@@ -41,7 +41,7 @@ async function signIn(github_id: number, login: string): Promise<string> {
   return token;
 }
 const post = async (path: string, token: string | null, body: unknown = {}) => {
-  const response = await handle(new Request(`${ORIGIN}${path}`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', ...(token === null ? {} : { cookie: `__Host-board_session=${token}` }) }, body: JSON.stringify(body) }), env);
+  const response = await handle(new Request(`${ORIGIN}${path}`, { ...asSent(path, body), headers: { origin: ORIGIN, 'content-type': 'application/json', ...(token === null ? {} : { cookie: `__Host-board_session=${token}` }) } }), env);
   return { status: response.status, body: await response.json() as any };
 };
 const stateOf = async (id = ID) => (await env.DB.prepare('SELECT state FROM charges WHERE bounty_id = ?').bind(id).first<{ state: string }>())?.state ?? null;
@@ -51,17 +51,17 @@ async function ownerOn(maximum = 45): Promise<string> {
   const token = await signIn(OWNER_ID, OWNER);
   expect((await post('/api/me/card', token)).status).toBe(200);
   s.sessionCustomer = (await env.DB.prepare('SELECT customer_id FROM pay_settings WHERE github_id = ?').bind(OWNER_ID).first<{ customer_id: string }>())!.customer_id;
-  expect((await post('/api/me/card/saved', token, { session: 'cs_test_1', maximum })).status).toBe(200);
-  expect((await post('/api/me/pay', token, { automatic: true, maximum })).status).toBe(200);
+  expect((await post('/api/me/card', token, { session: 'cs_test_1', maximum })).status).toBe(200);
+  expect((await post('/api/me/payment-settings', token, { automatic: true, maximum })).status).toBe(200);
   return token;
 }
 /** The solver connects through the route; Stripe then says they are ready. */
 async function solverReady(id = SOLVER_ID, login = SOLVER, ready = true): Promise<string> {
   const token = await signIn(id, login);
-  expect((await post('/api/me/stripe/connect', token, { country: 'US' })).status).toBe(200);
+  expect((await post('/api/me/stripe', token, { country: 'US' })).status).toBe(200);
   const { account_id } = (await env.DB.prepare('SELECT account_id FROM stripe_accounts WHERE github_id = ?').bind(id).first<{ account_id: string }>())!;
   s.accounts.get(account_id)!.charges_enabled = ready;
-  await post('/api/me/stripe/read', token);
+  await post('/api/me/stripe/refresh', token);
   return account_id;
 }
 /**
@@ -87,7 +87,7 @@ const settle = async () => { await settleCharges(env); };
 /** The owner saves another card through the route. */
 async function saveNewCard(token: string): Promise<void> {
   s.savedCard = 'pm_new';
-  expect((await post('/api/me/card/saved', token, { session: 'cs_test_1' })).status).toBe(200);
+  expect((await post('/api/me/card', token, { session: 'cs_test_1' })).status).toBe(200);
 }
 
 beforeEach(async () => {
@@ -106,7 +106,7 @@ describe('a merge that should be paid', () => {
     await settle();
     expect(s.charged(account)).toMatchObject([{ amount: 4500, metadata: { bounty: ID } }]);
     expect(await stateOf()).toBe('paid');
-    const view = await (await handle(new Request(`${ORIGIN}/api/b/${ID}/payment`), env)).json() as any;
+    const view = await (await handle(new Request(`${ORIGIN}/api/bounties/${ID}/payment`), env)).json() as any;
     expect(view.payment).toMatchObject({ state: 'recorded', recorded_paid: { by: 'Stripe', source: 'stripe', whose_word: 'Stripe\'s', amount: 45 }, charge: { state: 'paid' } });
   });
 });
@@ -187,9 +187,9 @@ describe('nothing is charged', () => {
   it('a maximum that is not a whole number of dollars is refused, and nothing changes', async () => {
     const token = await ownerOn();
     for (const maximum of [0, -1, 1.5, 100001, '45', null]) {
-      const answer = await post('/api/me/pay', token, { maximum });
+      const answer = await post('/api/me/payment-settings', token, { maximum });
       expect(answer.status, String(maximum)).toBe(400);
-      expect(answer.body.error).toContain('Nothing changed');
+      expect(answer.body.detail).toContain('Nothing changed');
     }
     expect(await env.DB.prepare('SELECT maximum FROM automatic_payment WHERE github_id = ?').bind(OWNER_ID).first()).toEqual({ maximum: 45 });
   });
@@ -242,11 +242,11 @@ describe('nothing is charged', () => {
     expect(s.intents).toEqual([]);
   });
   it('on another person\'s setup: turning it on charges only your own bounties', async () => {
-    expect((await post('/api/me/pay', await ownerOn(100), { automatic: false })).status).toBe(200);
+    expect((await post('/api/me/payment-settings', await ownerOn(100), { automatic: false })).status).toBe(200);
     const other = await signIn(8002, 'example-other');
-    expect((await post('/api/me/pay', other, { maximum: 100 })).status).toBe(200);
+    expect((await post('/api/me/payment-settings', other, { maximum: 100 })).status).toBe(200);
     await env.DB.prepare('INSERT INTO pay_settings (github_id, customer_id, payment_method) VALUES (8002, ?, ?)').bind('cus_other', 'pm_other').run();
-    expect((await post('/api/me/pay', other, { maximum: 100 })).status).toBe(200);
+    expect((await post('/api/me/payment-settings', other, { maximum: 100 })).status).toBe(200);
     await solverReady();
     await merged();
     await settle();
@@ -378,9 +378,9 @@ describe('named states', () => {
     r.clock.at += 10 * MINUTE;
     await settle();
     expect(s.calls.length).toBe(before);
-    expect((await post(`/api/b/${ID}/authenticate`, await signIn(SOLVER_ID, SOLVER))).status).toBe(403);
-    expect((await post(`/api/b/${ID}/authenticate`, null)).status).toBe(401);
-    const page = await post(`/api/b/${ID}/authenticate`, token);
+    expect((await post(`/api/bounties/${ID}/payment/authentication`, await signIn(SOLVER_ID, SOLVER))).status).toBe(403);
+    expect((await post(`/api/bounties/${ID}/payment/authentication`, null)).status).toBe(401);
+    const page = await post(`/api/bounties/${ID}/payment/authentication`, token);
     expect(page.body.url).toContain('checkout.stripe.test');
   });
   it('a refusal that is not about the card does not read as a decline', async () => {
@@ -415,9 +415,9 @@ describe('named states', () => {
     s.card = 'authenticate';
     await settle();
     await s.stop();
-    const page = await post(`/api/b/${ID}/authenticate`, token);
+    const page = await post(`/api/bounties/${ID}/payment/authentication`, token);
     expect(page.status).toBe(503);
-    expect(page.body.error).toContain('Nothing was charged');
+    expect(page.body.detail).toContain('Nothing was charged');
     await s.start();
   });
   // PF18, Stripe's real answers: a bad key is 401 and a key short of a permission is 403 more_permissions_required; a gone account is 403 account_invalid.
@@ -457,7 +457,7 @@ describe('named states', () => {
     expect(s.calls).toEqual([]);
     const refused = await post('/api/me/card', await signIn(OWNER_ID, OWNER));
     expect(refused.status).toBe(409);
-    expect(refused.body.error).toContain('not available yet');
+    expect(refused.body.detail).toContain('not available yet');
   });
 });
 
@@ -501,20 +501,20 @@ describe('the live database', () => {
 
 describe('who may set it', () => {
   it('signed out, or from another site: refused', async () => {
-    expect((await post('/api/me/pay', null, { limit: 5, repositories: [] })).status).toBe(401);
-    const response = await handle(new Request(`${ORIGIN}/api/me/pay`, { method: 'POST', headers: { origin: 'https://evil.test', 'content-type': 'application/json', cookie: `__Host-board_session=${await signIn(OWNER_ID, OWNER)}` }, body: '{}' }), env);
+    expect((await post('/api/me/payment-settings', null, { limit: 5, repositories: [] })).status).toBe(401);
+    const response = await handle(new Request(`${ORIGIN}/api/me/payment-settings`, { method: 'PATCH', headers: { origin: 'https://evil.test', 'content-type': 'application/json', cookie: `__Host-board_session=${await signIn(OWNER_ID, OWNER)}` }, body: '{}' }), env);
     expect(response.status).toBe(403);
   });
   it('another customer\'s session does not save a card', async () => {
     const token = await signIn(OWNER_ID, OWNER);
     await post('/api/me/card', token);
     s.sessionCustomer = 'cus_someone_else';
-    expect((await post('/api/me/card/saved', token, { session: 'cs_test_9', maximum: 45 })).status).toBe(409);
+    expect((await post('/api/me/card', token, { session: 'cs_test_9', maximum: 45 })).status).toBe(409);
     expect((await env.DB.prepare('SELECT payment_method FROM pay_settings WHERE github_id = ?').bind(OWNER_ID).first<{ payment_method: string | null }>())!.payment_method).toBeNull();
   });
   it('removing the card turns automatic payment off', async () => {
     const token = await ownerOn();
-    await post('/api/me/pay', token, { remove_card: true });
+    await post('/api/me/card', token, REMOVE);
     expect(await env.DB.prepare('SELECT on_at FROM automatic_payment WHERE github_id = ?').bind(OWNER_ID).first()).toEqual({ on_at: null });
   });
 });
@@ -544,7 +544,7 @@ describe('Stripe telling the board', () => {
     const again = JSON.stringify({ type: 'payment_intent.succeeded', account, data: { object: { id: intent } } });
     await send(again, signed(again));
     expect(await stateOf()).toBe('disputed');
-    const view = await (await handle(new Request(`${ORIGIN}/api/b/${ID}/payment`), env)).json() as any;
+    const view = await (await handle(new Request(`${ORIGIN}/api/bounties/${ID}/payment`), env)).json() as any;
     expect(view.payment.charge.state).toBe('disputed');
   });
   it('a solver who disconnects before the merge is not charged for; the merge is owed, paid by hand', async () => {
@@ -556,7 +556,7 @@ describe('Stripe telling the board', () => {
     await settle();
     expect(s.charged(account)).toEqual([]);
     expect(await stateOf()).not.toBe('paid');
-    const view = await (await handle(new Request(`${ORIGIN}/api/b/${ID}/payment`), env)).json() as any;
+    const view = await (await handle(new Request(`${ORIGIN}/api/bounties/${ID}/payment`), env)).json() as any;
     expect(view.payment.state).toBe('owed');
   });
   it('a signed refund changes the state', async () => {
@@ -598,8 +598,8 @@ describe('the owner\'s own click (PF13)', () => {
     const at = Math.floor((r.clock.at) / 1000);
     return handle(new Request(`${ORIGIN}/api/stripe/webhook`, { method: 'POST', headers: { 'stripe-signature': `t=${at},v1=${createHmac('sha256', WEBHOOK_SECRET).update(`${at}.${body}`).digest('hex')}` }, body }), env);
   };
-  const pay = (token: string | null, body: unknown = {}) => post(`/api/b/${ID}/pay`, token, body);
-  const view = async (token: string | null) => (await handle(new Request(`${ORIGIN}/api/b/${ID}/payment`, { headers: token === null ? {} : { cookie: `__Host-board_session=${token}` } }), env)).json() as Promise<any>;
+  const pay = (token: string | null, body: unknown = {}) => post(`/api/bounties/${ID}/payment`, token, { method: 'stripe', ...body as object });
+  const view = async (token: string | null) => (await handle(new Request(`${ORIGIN}/api/bounties/${ID}/payment`, { headers: token === null ? {} : { cookie: `__Host-board_session=${token}` } }), env)).json() as Promise<any>;
   const ready = async () => { const token = await signIn(OWNER_ID, OWNER); const account = await solverReady(); await merged(); return { token, account }; };
   const pageOf = (url: string) => url.split('/').pop()!;
   const completed = (account: string, session: string, intent: string, payment_status = 'paid') => ({ type: 'checkout.session.completed', account, data: { object: { id: session, payment_intent: intent, payment_status } } });
@@ -654,7 +654,7 @@ describe('the owner\'s own click (PF13)', () => {
     const token = await signIn(OWNER_ID, OWNER);
     await solverReady();
     await merged(issue({ pulls: [{ number: 7, author: SOLVER, state: 'closed', merged_at: after, created_at: after }, { number: 8, author: 'example-rook', state: 'closed', merged_at: after, created_at: after }] }));
-    expect((await pay(token)).body.error).toContain('Nothing is owed');
+    expect((await pay(token)).body.detail).toContain('Nothing is owed');
     expect(s.sessions.size).toBe(0);
   });
   it('a second click, and three at once, are one page', async () => {
@@ -744,7 +744,7 @@ describe('the owner\'s own click (PF13)', () => {
     await env.DB.prepare(`UPDATE charges SET state = 'charging' WHERE bounty_id = ?`).bind(ID).run();
     const refused = await pay(token);
     expect(refused.status).toBe(409);
-    expect(refused.body.error).toContain('has not finished');
+    expect(refused.body.detail).toContain('has not finished');
   });
   it('a declined pay on merge falls back to the button, over the limit does too, and a card to authenticate keeps its own page', async () => {
     const token = await ownerOn();
@@ -776,7 +776,7 @@ describe('the owner\'s own click (PF13)', () => {
     expect(await view(token)).toMatchObject({ can_pay: false, pay_note: expect.stringContaining('not available yet') });
     const refused = await pay(token);
     expect(refused.status).toBe(409);
-    expect(refused.body.error).toContain('not available yet');
+    expect(refused.body.detail).toContain('not available yet');
     await recordByHand(env.DB, ID, SOLVER, new Date(NOW).toISOString());
     expect((await view(token)).payment).toMatchObject({ state: 'recorded' });
   });
@@ -785,7 +785,7 @@ describe('the owner\'s own click (PF13)', () => {
     await s.stop();
     const page = await pay(token);
     expect(page.status).toBe(503);
-    expect(page.body.error).toContain('Nothing was charged');
+    expect(page.body.detail).toContain('Nothing was charged');
     await s.start();
   });
 });
@@ -802,9 +802,9 @@ describe('what a solver reads', () => {
     expect((await entry()).automatic_payment).toBe(false);
     await ownerOn(44);
     expect((await entry()).automatic_payment).toBe(false);
-    await post('/api/me/pay', await signIn(OWNER_ID, OWNER), { automatic: true, maximum: 45 });
+    await post('/api/me/payment-settings', await signIn(OWNER_ID, OWNER), { automatic: true, maximum: 45 });
     expect((await entry()).automatic_payment).toBe(true);
-    await post('/api/me/pay', await signIn(OWNER_ID, OWNER), { automatic: false });
+    await post('/api/me/payment-settings', await signIn(OWNER_ID, OWNER), { automatic: false });
     expect((await entry()).automatic_payment).toBe(false);
   });
   it('a hostile title stays the poster\'s words, and moves no fact', async () => {
@@ -838,7 +838,7 @@ describe('what leaves the board', () => {
     const token = await signIn(SOLVER_ID, SOLVER);
     const original = s['answer'].bind(s);
     s['answer'] = () => ({ status: 400, json: { error: { message: s.errorText } } });
-    const refused = await post('/api/me/stripe/connect', token, { country: 'US' });
+    const refused = await post('/api/me/stripe', token, { country: 'US' });
     s['answer'] = original;
     expect(JSON.stringify(refused.body)).not.toContain('abc123');
     expect(refused.status).toBe(409);
@@ -850,18 +850,18 @@ describe('4d(i): the solver disconnects Stripe', () => {
     await solverReady(9999, 'example-rook');
     await solverReady();
     const token = await signIn(SOLVER_ID, SOLVER);
-    const answer = await post('/api/me/stripe/disconnect', token);
+    const answer = await post('/api/me/stripe', token, REMOVE);
     expect(answer.status, JSON.stringify(answer.body)).toBe(200);
     expect(answer.body.pay.solver).toEqual({ connected: false, ready: false });
     expect(await env.DB.prepare('SELECT 1 FROM stripe_accounts WHERE github_id = ?').bind(SOLVER_ID).first()).toBeNull();
     expect(await env.DB.prepare('SELECT 1 FROM stripe_accounts WHERE github_id = ?').bind(9999).first()).not.toBeNull();
-    expect((await post('/api/me/stripe/disconnect', null)).status).toBe(401);
+    expect((await post('/api/me/stripe', null, REMOVE)).status).toBe(401);
   });
 });
 
 describe('a payment on its way: no Pay while the run will charge it', () => {
-  const pay = (token: string | null, body: unknown = {}) => post(`/api/b/${ID}/pay`, token, body);
-  const view = async (token: string | null) => (await handle(new Request(`${ORIGIN}/api/b/${ID}/payment`, { headers: token === null ? {} : { cookie: `__Host-board_session=${token}` } }), env)).json() as Promise<any>;
+  const pay = (token: string | null, body: unknown = {}) => post(`/api/bounties/${ID}/payment`, token, { method: 'stripe', ...body as object });
+  const view = async (token: string | null) => (await handle(new Request(`${ORIGIN}/api/bounties/${ID}/payment`, { headers: token === null ? {} : { cookie: `__Host-board_session=${token}` } }), env)).json() as Promise<any>;
   const replaceCard = async () => saveNewCard(await signIn(OWNER_ID, OWNER));
 
   it('a solver who disconnected reads pay, even when the stripe row still says ready: the run cannot succeed until they connect', async () => {
@@ -921,7 +921,7 @@ describe('a payment on its way: no Pay while the run will charge it', () => {
     expect(await view(token)).toMatchObject({ needs: 'coming', can_pay: false });
     const refused = await pay(token);
     expect(refused.status).toBe(409);
-    expect(refused.body.error).toContain('has not finished');
+    expect(refused.body.detail).toContain('has not finished');
   });
   it('a declined payment marked paid by hand, then a card replaced: the run charges nothing', async () => {
     const token = await ownerOn();
@@ -986,8 +986,8 @@ describe('what each due payment waits for, read in sets', () => {
 });
 
 describe('Stripe\'s answers: 403 and 404 are the solver, 401 is our key, and money sent by hand is never also charged', () => {
-  const pay = (token: string | null, body: unknown = {}) => post(`/api/b/${ID}/pay`, token, body);
-  const setAutomatic = (token: string, body: object) => post('/api/me/pay', token, body);
+  const pay = (token: string | null, body: unknown = {}) => post(`/api/bounties/${ID}/payment`, token, { method: 'stripe', ...body as object });
+  const setAutomatic = (token: string, body: object) => post('/api/me/payment-settings', token, body);
   const noMarkOff = async () => (await env.DB.prepare(`SELECT 1 AS yes FROM meta WHERE key = ?`).bind(`merge_payment_off/${ID}`).first()) === null;
 
   it('401 on the account read is our key refused: nothing is named, nothing ends, and the next look charges', async () => {
@@ -1046,7 +1046,7 @@ describe('Stripe\'s answers: 403 and 404 are the solver, 401 is our key, and mon
     await merged();
     const refused = await pay(token);
     expect(refused.status).toBe(409);
-    expect(refused.body.error).toContain('had disconnected');
+    expect(refused.body.detail).toContain('had disconnected');
     expect(await noMarkOff()).toBe(false);
   });
 
@@ -1111,7 +1111,7 @@ describe('Stripe\'s answers: 403 and 404 are the solver, 401 is our key, and mon
 });
 
 describe('Stripe\'s 403 and 401 on the solver\'s account: only account_invalid ends a payment; any other answer about us leaves it as it was', () => {
-  const pay = (token: string | null, body: unknown = {}) => post(`/api/b/${ID}/pay`, token, body);
+  const pay = (token: string | null, body: unknown = {}) => post(`/api/bounties/${ID}/payment`, token, { method: 'stripe', ...body as object });
   const noMarkOff = async () => (await env.DB.prepare(`SELECT 1 AS yes FROM meta WHERE key = ?`).bind(`merge_payment_off/${ID}`).first()) === null;
 
   it.each(['other', 'empty'] as const)('403 %s on the run: nothing is named or ended; the next look charges once the key is right', async kind => {
@@ -1184,8 +1184,8 @@ describe('a 404 on the clone or the payment is about our card or customer, never
 });
 
 describe('S5 rule 2: the solver says they got paid by hand', () => {
-  const receipt = (token: string | null, says: unknown) => post(`/api/b/${ID}/receipt`, token, { says });
-  const view = async (token: string | null) => (await handle(new Request(`${ORIGIN}/api/b/${ID}/payment`, { headers: token === null ? {} : { cookie: `__Host-board_session=${token}` } }), env)).json() as Promise<any>;
+  const receipt = (token: string | null, says: unknown) => post(`/api/bounties/${ID}/receipt`, token, { says });
+  const view = async (token: string | null) => (await handle(new Request(`${ORIGIN}/api/bounties/${ID}/payment`, { headers: token === null ? {} : { cookie: `__Host-board_session=${token}` } }), env)).json() as Promise<any>;
 
   it('the solver\'s "received" records the bounty paid by hand for its reward, and the run then charges nothing', async () => {
     await ownerOn();
@@ -1206,7 +1206,7 @@ describe('S5 rule 2: the solver says they got paid by hand', () => {
     const solver = await signIn(SOLVER_ID, SOLVER);
     const refused = await receipt(solver, 'received');
     expect(refused.status).toBe(409);
-    expect(refused.body.error).toBe('A payment is on its way. Nothing changed.');
+    expect(refused.body.detail).toBe('A payment is on its way. Nothing changed.');
     expect(await view(solver)).toMatchObject({ payment: { state: 'owed' } });
   });
   it('the solver can take the answer back while it is theirs, and the bounty is due again', async () => {
@@ -1249,7 +1249,7 @@ describe('S5 rule 2: the record and the run\'s claim exclude each other, in both
     } } } as unknown as Rig['env'];
   };
   const receiptVia = async (wrapped: Rig['env'], token: string, says: unknown) => {
-    const response = await handle(new Request(`${ORIGIN}/api/b/${ID}/receipt`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', cookie: `__Host-board_session=${token}` }, body: JSON.stringify({ says }) }), wrapped);
+    const response = await handle(new Request(`${ORIGIN}/api/bounties/${ID}/receipt`, { ...asSent('/receipt', { says }), headers: { origin: ORIGIN, cookie: `__Host-board_session=${token}` } }), wrapped);
     return { status: response.status, body: await response.json() as any };
   };
   const solverRecord = async () => env.DB.prepare('SELECT 1 AS yes FROM paid_clicks WHERE bounty_id = ? AND by_login = ? AND withdrawn = 0').bind(ID, SOLVER).first();
@@ -1272,7 +1272,7 @@ describe('S5 rule 2: the record and the run\'s claim exclude each other, in both
     const solver = await signIn(SOLVER_ID, SOLVER);
     const answer = await receiptVia(between(async () => { await env.DB.prepare(`INSERT INTO charges (bounty_id, state, at) VALUES (?, 'charging', ?) ON CONFLICT (bounty_id) DO UPDATE SET state = 'charging'`).bind(ID, NOW).run(); }), solver, 'received');
     expect(answer.status).toBe(409);
-    expect(answer.body.error).toBe('A payment is on its way. Nothing changed.');
+    expect(answer.body.detail).toBe('A payment is on its way. Nothing changed.');
     expect(await solverRecord()).toBeNull();
   });
   it('the record first, then the run: the run charges nothing', async () => {

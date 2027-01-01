@@ -12,7 +12,7 @@ const MAX = 100000;
 /** What Stripe's page sends back in the address: a card's session. */
 function backFrom() {
   const card = new URLSearchParams(window.location.search).get('card');
-  return card ? { path: '/api/me/card/saved', body: { session: card } } : null;
+  return card ? { path: '/api/me/card', body: { session: card } } : null;
 }
 
 const Icon = ({ size = 18, children }) => <svg className="i" aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">{children}</svg>;
@@ -66,13 +66,13 @@ export default function HowYouPay({ pay, setPay, onCard }) {
   const finish = async returned => {
     setError(null);
     try {
-      const response = await timedFetch(returned.path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(returned.body) });
+      const response = await timedFetch(returned.path, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(returned.body) });
       const answer = await response.json();
       if (response.ok) {
         if (answer.pay) setPay(answer.pay);
         window.history.replaceState(null, '', '/me/#pay');
       } else {
-        setError(answer.error);
+        setError(answer.detail);
       }
     } catch {
       setError('No answer. Reload the page to see if it was saved.');
@@ -106,7 +106,7 @@ export default function HowYouPay({ pay, setPay, onCard }) {
   const saveMaximum = async event => {
     event.preventDefault();
     if (!valid) return;
-    const answer = await call('/api/me/pay', { maximum: number });
+    const answer = await call('/api/me/payment-settings', { maximum: number }, 'PATCH');
     if (answer === null) return;
     setDraft(null);
     field.current?.focus();
@@ -116,7 +116,7 @@ export default function HowYouPay({ pay, setPay, onCard }) {
   };
   const typed = event => setDraft(event.target.value.replace(/\D/g, '').replace(/^0+/, ''));
   const remove = async () => {
-    const gone = await call('/api/me/pay', { remove_card: true });
+    const gone = await call('/api/me/card', undefined, 'DELETE');
     if (gone !== null) setRemoving(false);
   };
 
@@ -151,7 +151,7 @@ export default function HowYouPay({ pay, setPay, onCard }) {
           <span className="ic"><Icon size={18}><path d="M15.914 4a1.5 1.5 0 0 0-2.474-1.561l-9 9A1.5 1.5 0 0 0 5.5 14h4.002a.5.5 0 0 1 .471.666L8.086 20a1.5 1.5 0 0 0 2.475 1.56l9-9A1.5 1.5 0 0 0 18.5 10h-3.997a.5.5 0 0 1-.472-.667z" /></Icon></span>
           <div className="m"><div className="b">Automatic payment</div><div className="soft sm" data-togtext>{switchWords(card, on)}</div></div>
           <button type="button" className={`tog${on ? '' : ' off'}`} role="switch" aria-checked={on} aria-label="Automatic payment" data-tog disabled={!card}
-            onClick={() => call('/api/me/pay', on ? { automatic: false } : { automatic: true, maximum })} />
+            onClick={() => call('/api/me/payment-settings', on ? { automatic: false } : { automatic: true, maximum }, 'PATCH')} />
         </div>
         <div>
           <span className="ic"><Icon size={18}><path d="m12 14 4-4" /><path d="M3.34 19a10 10 0 1 1 17.32 0" /></Icon></span>

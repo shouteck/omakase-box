@@ -36,8 +36,8 @@ describe('the solver card on Your page', () => {
     const context = await browser.newContext({ viewport: { width, height: 900 } });
     const page: Page = await context.newPage();
     const sent: string[] = [];
-    await page.route(/\/api\/b\/[^/]+\/receipt$/, route => {
-      const id = route.request().url().split('/api/b/')[1]!.split('/')[0]!;
+    await page.route(/\/api\/bounties\/[^/]+\/receipt$/, route => {
+      const id = route.request().url().split('/api/bounties/')[1]!.split('/')[0]!;
       sent.push(id);
       const answer = receipt(id);
       return route.fulfill({ status: answer.status, json: answer.json });
@@ -149,7 +149,7 @@ describe('the solver card on Your page', () => {
   it('several confirmed, one refused: the paid rows leave the card; the refused row keeps its message, loses its tick and stays', async () => {
     const { page, close } = await openWith(
       [owed('bt-aaaaaaaaaaaa', 'mara', 'Recurring transactions', 25, 3), owed('bt-bbbbbbbbbbbb', 'tomas', 'CSV import', 40, 1)],
-      id => (id === 'bt-bbbbbbbbbbbb' ? { status: 409, json: { error: 'A payment is on its way. Nothing changed.' } } : { status: 200, json: { ok: true } }),
+      id => (id === 'bt-bbbbbbbbbbbb' ? { status: 409, json: { detail: 'A payment is on its way. Nothing changed.' } } : { status: 200, json: { ok: true } }),
     );
     await expect.poll(() => page.locator('.pc .rw1 input').count()).toBe(2);
     await page.getByRole('button', { name: 'Select all' }).click();

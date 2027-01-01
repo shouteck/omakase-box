@@ -9,7 +9,7 @@ import { finishOrder, settlePayPal } from '../../packages/box-platform/src/paypa
 import { type StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
-import { accepting, MINUTE, NOW, type Rig, refreshUntilDone, rig } from './support.js';
+import { accepting, MINUTE, NOW, type Rig, refreshUntilDone, rig, asSent } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const OWNER = 'example-mara';
@@ -45,21 +45,21 @@ async function signIn(github_id: number, login: string): Promise<string> {
   return token;
 }
 async function send(method: 'GET' | 'POST', path: string, token: string | null, body: unknown = {}, using: Rig['env'] = env) {
-  const response = await handle(new Request(`${ORIGIN}${path}`, { method, headers: { origin: ORIGIN, 'content-type': 'application/json', ...(token === null ? {} : { cookie: `__Host-board_session=${token}` }) }, ...(method === 'POST' ? { body: JSON.stringify(body) } : {}) }), using);
+  const response = await handle(new Request(`${ORIGIN}${path}`, { ...(method === 'GET' ? {} : asSent(path, body)), headers: { origin: ORIGIN, 'content-type': 'application/json', ...(token === null ? {} : { cookie: `__Host-board_session=${token}` }) } }), using);
   return { status: response.status, body: await response.json() as any };
 }
-const view = async (token: string | null = null, id = ID) => (await send('GET', `/api/b/${id}/payment`, token)).body;
-const received = (using: Rig['env'] = env, id = ID) => send('POST', `/api/b/${id}/receipt`, solver, { says: 'received' }, using);
+const view = async (token: string | null = null, id = ID) => (await send('GET', `/api/bounties/${id}/payment`, token)).body;
+const received = (using: Rig['env'] = env, id = ID) => send('POST', `/api/bounties/${id}/receipt`, solver, { says: 'received' }, using);
 const rowOf = (id = ID) => env.DB.prepare('SELECT state, provider, account_id, payment_intent, payment_method, at FROM charges WHERE bounty_id = ?').bind(id).first<{ state: string; provider: string | null; account_id: string | null; payment_intent: string | null; payment_method: string | null; at: number }>();
 const recorded = async (id = ID) => await env.DB.prepare('SELECT 1 AS yes FROM paid_clicks WHERE bounty_id = ? AND withdrawn = 0').bind(id).first() !== null;
-const openStripe = async (id = ID) => ((await send('POST', `/api/b/${id}/pay`, poster)).body.url as string).split('/').at(-1)!;
-const openPayPal = async (id = ID) => ((await send('POST', `/api/b/${id}/pay-paypal`, poster)).body.url as string).split('token=').at(-1)!;
+const openStripe = async (id = ID) => ((await send('POST', `/api/bounties/${id}/payment`, poster, { method: 'stripe' })).body.url as string).split('/').at(-1)!;
+const openPayPal = async (id = ID) => ((await send('POST', `/api/bounties/${id}/payment`, poster, { method: 'paypal' })).body.url as string).split('token=').at(-1)!;
 /** The order as a bank that asks the owner to confirm leaves it: automatic payment on, then the charge. */
 async function automaticOn(): Promise<void> {
   await send('POST', '/api/me/card', poster);
   s.sessionCustomer = (await env.DB.prepare('SELECT customer_id FROM pay_settings WHERE github_id = ?').bind(OWNER_ID).first<{ customer_id: string }>())!.customer_id;
-  expect((await send('POST', '/api/me/card/saved', poster, { session: 'cs_test_1', maximum: 100 })).status).toBe(200);
-  expect((await send('POST', '/api/me/pay', poster, { automatic: true, maximum: 100 })).status).toBe(200);
+  expect((await send('POST', '/api/me/card', poster, { session: 'cs_test_1', maximum: 100 })).status).toBe(200);
+  expect((await send('POST', '/api/me/payment-settings', poster, { automatic: true, maximum: 100 })).status).toBe(200);
 }
 /** Issues are read while open, then merged, so that a merge lands after whatever the owner switched on. */
 async function merged(...issues: StandinIssue[]): Promise<void> {
@@ -91,10 +91,10 @@ beforeEach(async () => {
   env = { ...r.env, STRIPE_SECRET_KEY: 'standin-key', STRIPE_API: await s.start(), PAYPAL_CLIENT_ID: 'standin-id', PAYPAL_SECRET: 'standin-word', PAYPAL_WEBHOOK_ID: 'standin-hook', PAYPAL_API: await p.start(), PAYPAL_WEB: 'https://www.sandbox.paypal.test' };
   poster = await signIn(OWNER_ID, OWNER);
   solver = await signIn(SOLVER_ID, SOLVER);
-  expect((await send('POST', '/api/me/stripe/connect', solver, { country: 'US' })).status).toBe(200);
+  expect((await send('POST', '/api/me/stripe', solver, { country: 'US' })).status).toBe(200);
   account = (await env.DB.prepare('SELECT account_id FROM stripe_accounts WHERE github_id = ?').bind(SOLVER_ID).first<{ account_id: string }>())!.account_id;
   s.accounts.get(account)!.charges_enabled = true;
-  await send('POST', '/api/me/stripe/read', solver);
+  await send('POST', '/api/me/stripe/refresh', solver);
   await env.DB.prepare('INSERT INTO paypal_accounts (github_id, payer_id, at) VALUES (?, ?, ?)').bind(SOLVER_ID, PAYER, NOW).run();
 });
 afterEach(async () => { await p.stop(); await s.stop(); await r.close(); });
@@ -285,7 +285,7 @@ describe('the solver says they were paid: the open page is settled first', () =>
     const order = await openPayPal();
     p.captureRefused = true;
     const answer = await received(between(FREEING, async () => { p.approve(order); await finishOrder(env, ID, r.clock.at); }));
-    expect(answer).toMatchObject({ status: 409, body: { error: ON_ITS_WAY } });
+    expect(answer).toMatchObject({ status: 409, body: { detail: ON_ITS_WAY } });
     expect(await rowOf()).toMatchObject({ state: 'owner-paying', payment_intent: order });
     expect(await recorded()).toBe(false);
   });
@@ -294,7 +294,7 @@ describe('the solver says they were paid: the open page is settled first', () =>
     const order = await openPayPal();
     p.approve(order);
     p.captureRefused = true;
-    expect(await received()).toMatchObject({ status: 409, body: { error: ON_ITS_WAY } });
+    expect(await received()).toMatchObject({ status: 409, body: { detail: ON_ITS_WAY } });
     expect(await recorded()).toBe(false);
   });
   it.each(['Stripe', 'PayPal'] as const)('%s does not answer: nothing changes', async provider => {
@@ -302,7 +302,7 @@ describe('the solver says they were paid: the open page is settled first', () =>
     if (provider === 'Stripe') await openStripe(); else await openPayPal();
     const before = await rowOf();
     if (provider === 'Stripe') s.keyRefused = true; else env = { ...env, PAYPAL_API: 'http://127.0.0.1:1' };
-    expect(await received()).toMatchObject({ status: 409, body: { error: CHECK_FAILED } });
+    expect(await received()).toMatchObject({ status: 409, body: { detail: CHECK_FAILED } });
     expect(await rowOf()).toEqual(before);
     expect(await recorded()).toBe(false);
   });
@@ -310,7 +310,7 @@ describe('the solver says they were paid: the open page is settled first', () =>
     await merged();
     await env.DB.prepare(`INSERT INTO charges (bounty_id, state, pull_number, at, origin) VALUES (?, 'owner-paying', 7, ?, 'owner')`).bind(ID, r.clock.at).run();
     r.clock.at += MINUTE;
-    expect(await received()).toMatchObject({ status: 409, body: { error: ON_ITS_WAY } });
+    expect(await received()).toMatchObject({ status: 409, body: { detail: ON_ITS_WAY } });
     r.clock.at += 2 * MINUTE;
     expect((await received()).status).toBe(200);
     expect(await recorded()).toBe(true);
@@ -323,7 +323,7 @@ describe('after the solver takes the answer back', () => {
     const open = provider === 'Stripe' ? openStripe : openPayPal;
     const first = await open();
     expect((await received()).status).toBe(200);
-    expect((await send('POST', `/api/b/${ID}/receipt`, solver, { says: null })).status).toBe(200);
+    expect((await send('POST', `/api/bounties/${ID}/receipt`, solver, { says: null })).status).toBe(200);
     const second = await open();
     expect(second).not.toBe(first);
     expect(await rowOf()).toMatchObject({ state: 'owner-paying', payment_intent: second });
@@ -345,14 +345,14 @@ describe('the solver says they were paid while a card waits to authenticate', ()
     expect(s.calls).toContain(`POST /v1/payment_intents/${intent}/cancel as ${account}`);
     expect(await recorded()).toBe(true);
     expect(await rowOf()).toMatchObject({ state: 'declined', payment_intent: null });
-    expect((await send('POST', `/api/b/${ID}/receipt`, solver, { says: null })).status).toBe(200);
+    expect((await send('POST', `/api/bounties/${ID}/receipt`, solver, { says: null })).status).toBe(200);
     r.clock.at += 10 * MINUTE;
     await settleCharges(env);
     expect(s.charged()).toEqual([]);
   });
   it('the authentication page that is open is closed first', async () => {
     await waiting();
-    const page = ((await send('POST', `/api/b/${ID}/authenticate`, poster)).body.url as string).split('/').at(-1)!;
+    const page = ((await send('POST', `/api/bounties/${ID}/payment/authentication`, poster)).body.url as string).split('/').at(-1)!;
     expect((await received()).status).toBe(200);
     expect(s.sessions.get(page)!.status).toBe('expired');
     expect(await recorded()).toBe(true);
@@ -367,7 +367,7 @@ describe('the solver says they were paid while a card waits to authenticate', ()
   it('a stopped payment that cannot be cancelled holds the bounty', async () => {
     await waiting();
     s.cancelRefused = true;
-    expect(await received()).toMatchObject({ status: 409, body: { error: ON_ITS_WAY } });
+    expect(await received()).toMatchObject({ status: 409, body: { detail: ON_ITS_WAY } });
     expect(await rowOf()).toMatchObject({ state: 'owner-must-authenticate' });
     expect(await recorded()).toBe(false);
   });

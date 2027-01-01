@@ -126,7 +126,7 @@ export default function Board() {
     const ask = ++asked.current;
     window.history.replaceState(null, '', addressOf(params));
     const slow = setTimeout(() => { if (ask === asked.current) setBusy(true); }, 300);
-    timedFetch(`/api/board?${params.toString()}`)
+    timedFetch(`/api/bounties?${params.toString()}`)
       .then(async response => ({ ok: response.ok, body: await response.json() }))
       .then(({ ok, body }) => {
         if (ask !== asked.current) return;

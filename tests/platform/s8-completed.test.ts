@@ -31,7 +31,7 @@ const charge = (r: Rig, id: string, state: string, solver: string, number: numbe
     .bind(id, state, number, solver, NOW, provider).run();
 
 /** The board's answer for a page of the list; the request names the address exactly as the page sends it. */
-const board = async (r: Rig, query: string) => (await askJson(r, handle, `/api/board${query}`));
+const board = async (r: Rig, query: string) => (await askJson(r, handle, `/api/bounties${query}`));
 /** The side state a listed row gets from its payment facts, read as a visitor with no account (the board is anonymous). */
 const kindOf = (view: { payment: unknown; payees?: unknown[]; role?: string | null }, amount: number) =>
   sideState({ role: null, payees: [], payee_ready: null, ...view }, { poster: 'poster', solutions: [], accepted: null, approval: null }, amount, '').kind;
@@ -159,7 +159,7 @@ describe('the completed list: which bounties, in what order, with which words', 
     const answer = (await board(r, '?show=completed')).body;
     expect(answer.bounties).toHaveLength(7);
     for (const item of answer.bounties) {
-      const page = await askJson(r, handle, `/api/b/${item.id}/payment`);
+      const page = await askJson(r, handle, `/api/bounties/${item.id}/payment`);
       expect(page.status).toBe(200);
       expect(chipOf(item)).toBe(kindOf(page.body, item.amount));
     }
@@ -183,10 +183,10 @@ describe('the completed list: which bounties, in what order, with which words', 
 
   it('refuses a filter, a sort the completed list does not have, and a bad page, by name with a next step', async () => {
     for (const [query, field] of [['?show=completed&language=Go', 'language'], ['?show=completed&sort=fewest', 'sort'], ['?show=completed&page=abc', 'page'], ['?show=later', 'show'], ['?show=completed&solutions=none', 'solutions']]) {
-      const { status, body } = await askJson(r, handle, `/api/board${query}`);
+      const { status, body } = await askJson(r, handle, `/api/bounties${query}`);
       expect(status).toBe(400);
-      expect(body.error).toContain(field);
-      expect(body.error).toContain('Next:');
+      expect(body.detail).toContain(field);
+      expect(body.detail).toContain('Next:');
     }
   });
 
@@ -235,7 +235,7 @@ describe('the completed list pages, reads only the rows it shows, and makes no G
         return statement.bind(...(values as never[]));
       } };
     } } } as unknown as typeof r.env;
-    const answer = await handle(new Request(`${ORIGIN}/api/board?show=completed&page=1`), spied);
+    const answer = await handle(new Request(`${ORIGIN}/api/bounties?show=completed&page=1`), spied);
     expect(answer.status).toBe(200);
     expect(reads.length).toBeGreaterThan(0);
     expect(reads.every(ids => ids.length <= 20)).toBe(true);
@@ -245,10 +245,10 @@ describe('the completed list pages, reads only the rows it shows, and makes no G
 
   it('answers with no GitHub request: its address is unreachable and the answer is still whole', async () => {
     const offline = { ...r.env, GITHUB_API: 'http://127.0.0.1:9' };
-    const answer = await handle(new Request(`${ORIGIN}/api/board?show=completed`), offline);
+    const answer = await handle(new Request(`${ORIGIN}/api/bounties?show=completed`), offline);
     expect(answer.status).toBe(200);
     expect((await answer.json() as { count: number }).count).toBe(25);
-    const open = await handle(new Request(`${ORIGIN}/api/board`), offline);
+    const open = await handle(new Request(`${ORIGIN}/api/bounties`), offline);
     expect(open.status).toBe(200);
     expect((await open.json() as { completed_total: number }).completed_total).toBe(25);
   });

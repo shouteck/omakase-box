@@ -3,13 +3,14 @@
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { type Browser, chromium, type Page } from '@playwright/test';
+import { type Browser, chromium, type Page, type Route } from '@playwright/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type LocalBoard, startLocal } from '../../packages/box-platform/src/local.js';
 import { seedStates, STATE_IDS } from '../../packages/box-platform/standin/standin.js';
 import { NOW, SCHEMA } from './support.js';
 import { CARD, DECLINED, NO_CARD, PAYPAL, person, SPONSOR, STRIPE_LINK, TITLE, view, WALLET, WALLET2, WISE } from './pay-window-fixtures.js';
 import { pageEvidence } from './page-evidence.js';
+import { onStep, stepBody, stepName } from './pages-steps.js';
 const evidence = pageEvidence();
 
 const PACKAGE = fileURLToPath(new URL('../../packages/box-platform/', import.meta.url));
@@ -39,15 +40,17 @@ describe('the pay window', () => {
     page.setDefaultTimeout(4000);
     const state = { view: first as Record<string, unknown>, answers: options.answers ?? {} as Record<string, Answer>, reads: 0, fail: false };
     const sent: Sent[] = [];
-    await page.route(`**/api/b/${ID}/payment`, route => { state.reads += 1; return state.fail ? route.fulfill({ status: 500, json: {} }) : route.fulfill({ json: state.view }); });
-    await page.route(/\/api\/(b\/[^/]+\/(pay|pay-paypal|pay-saved|authenticate)|me\/card|me\/card\/saved)$/, async route => {
-      const path = new URL(route.request().url()).pathname.replace(`/api/b/${ID}/`, '').replace('/api/', '');
-      sent.push({ path, body: route.request().postDataJSON() });
-      const answer = state.answers[path] ?? { status: 409, json: { error: 'Stopped by the test. Next: nothing.' } };
+    await page.route(`**/api/bounties/${ID}/payment`, route => { state.reads += 1; return state.fail ? route.fulfill({ status: 500, json: {} }) : route.fulfill({ json: state.view }); });
+    const answerAs = async (route: Route, path: string, body: unknown) => {
+      sent.push({ path, body });
+      const answer = state.answers[path] ?? { status: 409, json: { detail: 'Stopped by the test. Next: nothing.' } };
       await answer.hold;
       if (answer.abort) return route.abort();
       return route.fulfill({ status: answer.status ?? 200, json: answer.json ?? {} });
-    });
+    };
+    await onStep(page, ['pay', 'pay-paypal', 'pay-saved', 'authenticate'], route => answerAs(route, stepName(route.request())!, stepBody(route.request())));
+    // `me/card` asks Stripe for its page (POST); `me/card/saved` records the card saved there (PUT).
+    await page.route(/\/api\/me\/card$/, route => answerAs(route, route.request().method() === 'PUT' ? 'me/card/saved' : 'me/card', route.request().postDataJSON()));
     await page.goto(`${board.url}/b/${ID}/${options.search ?? ''}${options.hash ?? '#pay'}`);
     const window_ = page.locator('[data-pay-window]');
     return { page, pay: window_, sent, state, close: () => context.close() };
@@ -177,7 +180,7 @@ describe('the pay window', () => {
   });
 
   it('Stripe asks the owner to confirm: the Stripe tab alone, Finish ↗', async () => {
-    const w = await open(view({ can_authenticate: true, can_pay: false, needs: 'confirm', card: null }), { answers: { authenticate: { status: 409, json: { error: 'No.' } } } });
+    const w = await open(view({ can_authenticate: true, can_pay: false, needs: 'confirm', card: null }), { answers: { authenticate: { status: 409, json: { detail: 'No.' } } } });
     await ready(w);
     expect(await names(w)).toEqual(['Stripe']);
     expect(await rowWords(w)).toEqual([`sam ${TITLE} Finish ↗`]);
@@ -193,7 +196,7 @@ describe('the pay window', () => {
     const held = new Promise<void>(resolve => { release = resolve; });
     const w = await open(view(), { hash: '' });
     await expect.poll(() => w.page.locator('[data-pay]').count()).toBe(1);
-    await w.page.route(`**/api/b/${ID}/payment`, async route => { await held; await route.fulfill({ status: 500, json: {} }); });
+    await w.page.route(`**/api/bounties/${ID}/payment`, async route => { await held; await route.fulfill({ status: 500, json: {} }); });
     await w.page.locator('[data-pay]').click();
     await expect.poll(() => w.pay.locator('.pc').getAttribute('aria-busy')).toBe('true');
     expect((await w.pay.locator('.pc').boundingBox())!.height).toBe(372);
@@ -214,7 +217,7 @@ describe('the pay window', () => {
     expect(await w.pay.locator('button:not(:disabled), input:not(:disabled), a').count()).toBe(0);
     await w.page.keyboard.press('Escape');
     expect(await w.pay.getAttribute('open')).not.toBeNull();
-    expect(w.sent).toEqual([{ path: 'pay-saved', body: { amount: 5 } }]);
+    expect(w.sent).toEqual([{ path: 'pay-saved', body: { reward: 5 } }]);
     const reads = w.state.reads;
     release();
     await expect.poll(() => w.page.locator('[data-pay-window][open]').count()).toBe(0);
@@ -257,7 +260,7 @@ describe('the pay window', () => {
     await refused.close();
   });
 
-  it.each([['no answer', { abort: true }], ['a 503', { status: 503, json: { error: 'Stripe is down. Nothing was charged.' } }]])('%s: we do not know, and Pay stays off until a reload', async (_name, answer) => {
+  it.each([['no answer', { abort: true }], ['a 503', { status: 503, json: { detail: 'Stripe is down. Nothing was charged.' } }]])('%s: we do not know, and Pay stays off until a reload', async (_name, answer) => {
     const w = await open(view(), { answers: { 'pay-saved': answer } });
     await ready(w);
     await w.pay.getByRole('button', { name: 'Pay $5' }).click();
@@ -301,7 +304,7 @@ describe('the pay window', () => {
     await ready(w);
     expect(w.sent.length).toBe(1);
     await w.close();
-    const failed = await open(view({ card: NO_CARD }), { search: '?card=cs_test_2', answers: { 'me/card/saved': { status: 409, json: { error: 'Stripe does not show a card saved by you in that session. Nothing changed. Next: save the card again.' } } } });
+    const failed = await open(view({ card: NO_CARD }), { search: '?card=cs_test_2', answers: { 'me/card/saved': { status: 409, json: { detail: 'Stripe does not show a card saved by you in that session. Nothing changed. Next: save the card again.' } } } });
     await ready(failed);
     expect(await failed.pay.getByRole('status').innerText()).toBe('Stripe does not show a card saved by you in that session. Nothing changed.');
     expect(new URL(failed.page.url()).search).toBe('');

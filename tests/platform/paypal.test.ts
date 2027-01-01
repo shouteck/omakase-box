@@ -7,7 +7,7 @@ import { settlePayPal } from '../../packages/box-platform/src/paypal-pay.js';
 import { type StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
-import { accepting, MINUTE, NOW, recordByHand, rig, type Rig, refreshUntilDone } from './support.js';
+import { accepting, MINUTE, NOW, recordByHand, rig, type Rig, refreshUntilDone, asSent, REMOVE } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const OWNER = 'example-mara';
@@ -37,11 +37,11 @@ async function signIn(github_id: number, login: string): Promise<string> {
 }
 const headers = (token: string | null) => (token === null ? {} : { cookie: `__Host-board_session=${token}` });
 const post = async (path: string, token: string | null, body: unknown = {}) => {
-  const response = await handle(new Request(`${ORIGIN}${path}`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', ...headers(token) }, body: JSON.stringify(body) }), env);
+  const response = await handle(new Request(`${ORIGIN}${path}`, { ...asSent(path, body), headers: { origin: ORIGIN, 'content-type': 'application/json', ...headers(token) } }), env);
   return { status: response.status, body: await response.json() as any };
 };
-const pay = (token: string | null, body: unknown = {}) => post(`/api/b/${ID}/pay-paypal`, token, body);
-const view = async (token: string | null) => (await handle(new Request(`${ORIGIN}/api/b/${ID}/payment`, { headers: headers(token) }), env)).json() as Promise<any>;
+const pay = (token: string | null, body: unknown = {}) => post(`/api/bounties/${ID}/payment`, token, { method: 'paypal', ...body as object });
+const view = async (token: string | null) => (await handle(new Request(`${ORIGIN}/api/bounties/${ID}/payment`, { headers: headers(token) }), env)).json() as Promise<any>;
 const stateOf = async () => (await env.DB.prepare('SELECT state FROM charges WHERE bounty_id = ?').bind(ID).first<{ state: string }>())?.state ?? null;
 const orderOf = (url: string) => new URL(url).searchParams.get('token')!;
 
@@ -97,7 +97,7 @@ describe('connecting', () => {
     const me = await (await handle(new Request(`${ORIGIN}/api/me`, { headers: headers(token) }), env)).json() as any;
     expect(me.paypal).toEqual({ set_up: true, connected: true });
     expect(JSON.stringify(me)).not.toContain(PAYER);
-    expect((await post('/api/me/paypal/disconnect', token)).body.paypal.connected).toBe(false);
+    expect((await post('/api/me/paypal', token, REMOVE)).body.paypal.connected).toBe(false);
     expect(await env.DB.prepare('SELECT 1 FROM paypal_accounts').first()).toBeNull();
   });
   it('a callback with a wrong state, or a code PayPal refuses, connects nothing', async () => {
@@ -124,7 +124,7 @@ describe('connecting', () => {
   it('another user\'s connection is not yours: each is keyed by the signed-in GitHub id', async () => {
     await connect();
     const other = await signIn(9999, 'example-rook');
-    expect((await post('/api/me/paypal/disconnect', other)).status).toBe(200);
+    expect((await post('/api/me/paypal', other, REMOVE)).status).toBe(200);
     expect(await env.DB.prepare('SELECT 1 FROM paypal_accounts WHERE github_id = ?').bind(SOLVER_ID).first()).not.toBeNull();
   });
 });
@@ -242,8 +242,8 @@ describe('the owner\'s click', () => {
     await merged();
     const refused = await pay(owner);
     expect(refused.status).toBe(409);
-    expect(refused.body.error).toContain('does not accept this solver');
-    expect(refused.body.error).not.toContain('words of PayPal');
+    expect(refused.body.detail).toContain('does not accept this solver');
+    expect(refused.body.detail).not.toContain('words of PayPal');
   });
   it('no key: the pages say not set up, and nothing is called', async () => {
     const owner = await signIn(OWNER_ID, OWNER);
@@ -254,7 +254,7 @@ describe('the owner\'s click', () => {
     expect((await view(owner)).can_pay_paypal).toBe(false);
     const refused = await pay(owner);
     expect(refused.status).toBe(409);
-    expect(refused.body.error).toContain('not available yet');
+    expect(refused.body.detail).toContain('not available yet');
     const me = await (await handle(new Request(`${ORIGIN}/api/me`, { headers: headers(owner) }), env)).json() as any;
     expect(me.paypal).toEqual({ set_up: false, connected: false });
     expect((await handle(new Request(`${ORIGIN}/auth/paypal`, { headers: headers(owner) }), env)).headers.get('location')).toContain('not-set-up');
@@ -265,7 +265,7 @@ describe('the owner\'s click', () => {
     await p.stop();
     const page = await pay(owner);
     expect(page.status).toBe(503);
-    expect(page.body.error).toContain('Nothing was charged');
+    expect(page.body.detail).toContain('Nothing was charged');
     expect(JSON.stringify(page.body)).not.toContain('standin-word');
     await p.start();
   });
@@ -274,10 +274,10 @@ describe('the owner\'s click', () => {
 describe('both providers on one bounty', () => {
   const stripeReady = async () => {
     const token = await signIn(SOLVER_ID, SOLVER);
-    await post('/api/me/stripe/connect', token, { country: 'US' });
+    await post('/api/me/stripe', token, { country: 'US' });
     const { account_id } = (await env.DB.prepare('SELECT account_id FROM stripe_accounts WHERE github_id = ?').bind(SOLVER_ID).first<{ account_id: string }>())!;
     s.accounts.get(account_id)!.charges_enabled = true;
-    await post('/api/me/stripe/read', token);
+    await post('/api/me/stripe/refresh', token);
   };
   it('the owner sees both', async () => {
     await stripeReady();
@@ -286,7 +286,7 @@ describe('both providers on one bounty', () => {
   it('PayPal\'s page retires an open Stripe page, so both cannot be paid', async () => {
     await stripeReady();
     const owner = await ready();
-    const session = (await post(`/api/b/${ID}/pay`, owner)).body.url.split('/').pop();
+    const session = (await post(`/api/bounties/${ID}/payment`, owner, { method: 'stripe' })).body.url.split('/').pop();
     expect(s.sessions.get(session)!.status).toBe('open');
     await pay(owner);
     expect(s.sessions.get(session)!.status).toBe('expired');
@@ -295,11 +295,11 @@ describe('both providers on one bounty', () => {
   it('a Stripe page that cannot be closed stops PayPal\'s from opening', async () => {
     await stripeReady();
     const owner = await ready();
-    await post(`/api/b/${ID}/pay`, owner);
+    await post(`/api/bounties/${ID}/payment`, owner, { method: 'stripe' });
     s.expireRefused = true;
     const refused = await pay(owner);
     expect(refused.status).toBe(409);
-    expect(refused.body.error).toContain('could not be closed');
+    expect(refused.body.detail).toContain('could not be closed');
     expect(p.orders).toEqual([]);
   });
   it('a claim lost to the other provider\'s page is no claim', async () => {
@@ -312,7 +312,7 @@ describe('both providers on one bounty', () => {
   it('a Stripe page already paid stops PayPal\'s from opening', async () => {
     await stripeReady();
     const owner = await ready();
-    const session = (await post(`/api/b/${ID}/pay`, owner)).body.url.split('/').pop();
+    const session = (await post(`/api/bounties/${ID}/payment`, owner, { method: 'stripe' })).body.url.split('/').pop();
     s.payPage(session);
     expect((await pay(owner)).body).toEqual({ paid: true });
     expect(p.orders).toEqual([]);
@@ -321,7 +321,7 @@ describe('both providers on one bounty', () => {
     await stripeReady();
     const owner = await ready();
     const dropped = orderOf((await pay(owner)).body.url);
-    expect((await post(`/api/b/${ID}/pay`, owner)).body.url).toContain('checkout.stripe.test');
+    expect((await post(`/api/bounties/${ID}/payment`, owner, { method: 'stripe' })).body.url).toContain('checkout.stripe.test');
     p.approve(dropped);
     r.clock.at += 2 * MINUTE;
     await settlePayPal(env);
@@ -332,7 +332,7 @@ describe('both providers on one bounty', () => {
     await stripeReady();
     const owner = await ready();
     p.approve(orderOf((await pay(owner)).body.url));
-    expect((await post(`/api/b/${ID}/pay`, owner)).body).toEqual({ paid: true });
+    expect((await post(`/api/bounties/${ID}/payment`, owner, { method: 'stripe' })).body).toEqual({ paid: true });
     expect(s.sessions.size).toBe(0);
   });
 });

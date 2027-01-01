@@ -48,7 +48,7 @@ describe('the solver\'s Stripe row, in the browser', () => {
     await context.clock.install({ time: new Date(clock) });
     const page = await context.newPage();
     // Every answer the row asks for, from the page's first read on arrival.
-    await page.route('**/api/me/stripe/read', async route => { counter.asks += 1; clock += 10 * 1000; onAsk(counter.asks); await route.continue(); });
+    await page.route('**/api/me/stripe/refresh', async route => { counter.asks += 1; clock += 10 * 1000; onAsk(counter.asks); await route.continue(); });
     await page.goto(`${board.url}/me/`);
     await page.waitForFunction(() => !document.body.innerText.includes('Loading'));
     // Signing in goes through the sign-in button, as the page tests do.

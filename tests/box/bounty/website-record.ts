@@ -14,5 +14,5 @@ export const websiteHolds = (n: number, commit: string, author: string) =>
 /** The stand-in's routes before an accept: the bounty listed, and the telling of the accept answered with the record. */
 export const acceptRoutes = (id: string, bounty: Record<string, unknown>, record: Record<string, unknown>) => ({
   [`/bounties/${id}.json`]: { status: 200, body: { bounty } },
-  [`/api/bounties/${id}/accepted`]: { status: 200, body: { bounty: { ...bounty, ...record } } }
+  [`/api/bounties/${id}/acceptance`]: { status: 200, body: { bounty: { ...bounty, ...record } } }
 });

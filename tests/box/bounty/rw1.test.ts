@@ -56,7 +56,7 @@ async function answersFor(id: string, base: string, head: string, mark: number |
 /** The website now answers this; null: it does not list the bounty. */
 function serve(id: string, answer: Record<string, unknown> | null, onAccept?: Record<string, unknown>): void {
   writeFileSync(join(folder, 'routes.json'), JSON.stringify(answer === null ? {} : { [`/bounties/${id}.json`]: { status: 200, body: answer },
-    ...onAccept === undefined ? {} : { [`/api/bounties/${id}/accepted`]: { status: 200, body: onAccept } } }));
+    ...onAccept === undefined ? {} : { [`/api/bounties/${id}/acceptance`]: { status: 200, body: onAccept } } }));
   setBoardAddress(board);
 }
 

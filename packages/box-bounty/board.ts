@@ -57,8 +57,8 @@ const boardOn = (): boolean => boardAddress() !== '';
 
 // ---- the one way out -------------------------------------------------------
 
-/** A call with a body is a POST: the tellings of a post, a change and an accept. */
-type Call = { readonly path: string; readonly body?: string };
+/** A call with no method is a read. The others are the tellings of a post, a change and an accept. */
+type Call = { readonly path: string; readonly method?: 'PUT' | 'POST'; readonly body?: string };
 type Reply = { readonly status: number; readonly text: string } | { readonly failed: string };
 
 // One child for a batch, like every other outside call here (gh, git): the
@@ -79,7 +79,8 @@ process.stdin.on('end', async () => {
       const response = await fetch(call.url, {
         redirect: 'error', signal: AbortSignal.timeout(left),
         headers: { accept: 'application/json', 'cache-control': 'no-cache', 'user-agent': 'box-bounty', ...(call.body === undefined ? {} : { 'content-type': 'application/json' }) },
-        ...(call.body === undefined ? {} : { method: 'POST', body: call.body })
+        ...(call.method === undefined ? {} : { method: call.method }),
+        ...(call.body === undefined ? {} : { body: call.body })
       });
       const bytes = new Uint8Array(await response.arrayBuffer());
       return bytes.length > max ? { failed: 'its answer was too large' } : { status: response.status, text: new TextDecoder().decode(bytes) };
@@ -96,7 +97,7 @@ function boardCalls(calls: readonly Call[], max = ANSWER_BYTES_MAX, deadline = D
   const unreachable = (): Reply[] => calls.map(() => ({ failed: 'it could not be reached' }));
   try {
     const run = spawnSync(process.execPath, ['-e', CHILD], {
-      input: JSON.stringify({ calls: calls.map(call => ({ url: `${origin}${call.path}`, body: call.body })), deadline, max }),
+      input: JSON.stringify({ calls: calls.map(call => ({ url: `${origin}${call.path}`, method: call.method, body: call.body })), deadline, max }),
       encoding: 'utf8', timeout: deadline + 1500, windowsHide: true, maxBuffer: max * (calls.length + 1) * 7,
       env: process.platform === 'win32' && process.env['SYSTEMROOT'] !== undefined ? { SYSTEMROOT: process.env['SYSTEMROOT'] } : {}
     });
@@ -133,7 +134,7 @@ export function readFeedPage(query: string): { readonly page: Record<string, unk
   const page = jsonOf(reply);
   if (page !== null) return { page };
   if (reply.status === 400) {
-    try { const error = (JSON.parse(reply.text) as { error?: unknown }).error; if (typeof error === 'string') return { failed: `Omakase Box refused: ${quoteForeign(error.slice(0, 200))}` }; } catch { /* unreadable: said below */ }
+    try { const detail = (JSON.parse(reply.text) as { detail?: unknown }).detail; if (typeof detail === 'string') return { failed: `Omakase Box refused: ${quoteForeign(detail.slice(0, 200))}` }; } catch { /* unreadable: said below */ }
   }
   return { failed: reply.status !== 200 ? `Omakase Box answered ${reply.status}` : 'its answer was unreadable' };
 }
@@ -214,16 +215,27 @@ export const UNREACHABLE_LINE = 'Omakase Box could not be reached.';
  * owner's maximum; or none of these yet, which is also what no answer and "ask again" are.
  */
 export function tellPosted(id: string, repository: string, number: number, deadline: number): 'listed' | 'above-maximum' | 'not-yet' | SameTask {
-  const reply = boardCalls([{ path: `/api/bounties/${id}/posted`, body: JSON.stringify({ repository, issue: number }) }], ANSWER_BYTES_MAX, Math.min(deadline, TELL_DEADLINE_MS))[0]!;
+  const reply = boardCalls([{ path: `/api/bounties/${id}`, method: 'PUT', body: JSON.stringify({ repository, issue_number: number }) }], ANSWER_BYTES_MAX, Math.min(deadline, TELL_DEADLINE_MS))[0]!;
   if ('failed' in reply) return 'not-yet';
-  if (reply.status === 404 && aboveMaximumOf(reply.text, repository, number)) return 'above-maximum';
   if (reply.status === 409) {
-    const answer = jsonOf({ ...reply, status: 200 });
-    const open = answer !== null && keysOf(answer) === 'bounty,reason' && answer['reason'] === 'already-open' ? sameTaskOf(answer['bounty']) : null;
+    const problem = problemOf(reply.text);
+    if (problem?.['type'] === ABOVE_MAXIMUM_TYPE && aboveMaximumOf(reply.text, repository, number)) return 'above-maximum';
+    const open = problem !== null && problem['type'] === ALREADY_OPEN_TYPE && keysOf(problem) === 'bounty,detail,status,title,type' ? sameTaskOf(problem['bounty']) : null;
     return open ?? 'not-yet';
   }
-  const detail = jsonOf(reply);
+  // 201: listed by this call; 200: listed already.
+  const detail = jsonOf(reply.status === 201 ? { ...reply, status: 200 } : reply);
   return detail !== null && bountyOf(id, detail, repository, number) !== null ? 'listed' : 'not-yet';
+}
+
+/** The website's types of error: a program goes by these and never by a sentence. */
+const ALREADY_OPEN_TYPE = 'https://omakasebox.dev/problems/already-open';
+const ABOVE_MAXIMUM_TYPE = 'https://omakasebox.dev/problems/above-maximum';
+function problemOf(text: string): Record<string, unknown> | null {
+  try {
+    const value: unknown = JSON.parse(text);
+    return isObject(value) ? value : null;
+  } catch { return null; }
 }
 
 /**
@@ -232,7 +244,7 @@ export function tellPosted(id: string, repository: string, number: number, deadl
  */
 export function tellChanged(id: string): void {
   if (boardAddress() === '') return;
-  boardCalls([{ path: `/api/bounties/${id}/changed`, body: '' }], ANSWER_BYTES_MAX, TELL_DEADLINE_MS);
+  boardCalls([{ path: `/api/bounties/${id}/refresh`, method: 'POST' }], ANSWER_BYTES_MAX, TELL_DEADLINE_MS);
 }
 
 /** An open bounty of the same task, as the website holds it. `solutions`: open ones by others than the poster. */
@@ -288,10 +300,13 @@ export type Told = { readonly listed: false } | { readonly listed: true; readonl
  * GitHub for itself. Asked once, never again by this command. No answer is a record of nothing.
  */
 export function tellAccepted(id: string, comment: number, repository: string, number: number): Told {
-  const reply = boardCalls([{ path: `/api/bounties/${id}/accepted`, body: JSON.stringify({ comment }) }], ANSWER_BYTES_MAX, TELL_DEADLINE_MS)[0]!;
+  let reply = boardCalls([{ path: `/api/bounties/${id}/acceptance`, method: 'PUT', body: JSON.stringify({ comment_id: comment }) }], ANSWER_BYTES_MAX, TELL_DEADLINE_MS)[0]!;
   if ('failed' in reply) return { listed: true, record: null, detail: null };
   if (reply.status === 404) return { listed: false };
-  const detail = jsonOf(reply.status === 202 ? { ...reply, status: 200 } : reply);
+  // Too many calls, or it could not finish: this call recorded nothing, and the website may hold a record already. Read now,
+  // not from the read this command kept from before the accept.
+  if (reply.status === 429 || reply.status === 503) reply = boardCalls([{ path: `/bounties/${id}.json` }], BOUNTY_ANSWER_BYTES_MAX)[0]!;
+  const detail = jsonOf('failed' in reply || reply.status !== 201 ? reply : { ...reply, status: 200 });
   return { listed: true, record: detail === null ? null : recordOf(id, detail, repository, number), detail };
 }
 

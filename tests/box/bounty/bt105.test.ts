@@ -169,14 +169,14 @@ describe('BT105 — accept', { timeout: 60000 }, () => {
   }, 120000);
 
   const telling = (): { method: string; path: string; body: string }[] => readFileSync(join(board.folder, 'requests.jsonl'), 'utf8').trim().split('\n')
-    .map(line => JSON.parse(line) as { method: string; path: string; body: string }).filter(request => request.method === 'POST');
+    .map(line => JSON.parse(line) as { method: string; path: string; body: string }).filter(request => request.method !== 'GET');
 
   it('accept tells the website the bounty and the comment and nothing else, and succeeds only once its record holds this solution', async () => {
     board ??= await startBoard();
     fixture(g => {
       const { repo, id } = g;
       const sha = g.pr('solver');
-      const path = `/api/bounties/${id}/accepted`;
+      const path = `/api/bounties/${id}/acceptance`;
       const url = `/bounties/${id}.json`;
       // The website lists the bounty with nothing accepted; `status` and `n` are what it answers when told.
       const answered = (status: number, n: number | null) => {
@@ -186,7 +186,7 @@ describe('BT105 — accept', { timeout: 60000 }, () => {
       const before = (() => { try { return telling().length; } catch { return 0; } })();
       // Not recorded, not listed any more, no usable answer, another recorded, then recorded: the comment is posted once.
       for (const [routes, message] of [
-        [answered(202, null), 'Not accepted: Omakase Box did not record it; try again'],
+        [answered(503, null), 'Not accepted: Omakase Box did not record it; try again'],
         [{ [url]: answered(200, null)[url]! }, 'Not accepted: Omakase Box did not record it; try again'],
         [{ ...answered(200, null), [path]: { status: 500, body: {} } }, 'Not accepted: Omakase Box did not record it; try again'],
         [answered(200, 4), '#4 is accepted; nothing was sent']
@@ -199,7 +199,7 @@ describe('BT105 — accept', { timeout: 60000 }, () => {
         expect(result).toMatchObject({ recorded: true, posted: false });
       });
       const sent = telling().slice(before);
-      expect(sent.map(request => [request.path, JSON.parse(request.body)])).toEqual(Array.from({ length: 5 }, () => [path, { comment: 1 }]));
+      expect(sent.map(request => [request.path, JSON.parse(request.body)])).toEqual(Array.from({ length: 5 }, () => [path, { comment_id: 1 }]));
       expect(commentsOf(g)).toEqual([acceptText(id, 1, sha)]);
       expect(issueState(g)).toBe('open');
     }, 'Repair app', undefined, 5);
@@ -210,10 +210,10 @@ describe('BT105 — accept', { timeout: 60000 }, () => {
     fixture(g => {
       const { repo, id } = g;
       const sha = g.pr('solver');
-      const path = `/api/bounties/${id}/accepted`;
+      const path = `/api/bounties/${id}/acceptance`;
       const refunded = recordedAt(g, 4, sha, { refunded: true });
       const [url, old] = Object.entries(refunded)[0]!;
-      withBoard(board.url, { ...refunded, [path]: { status: 202, body: old.body } }, () => refused(() => acceptBounty(repo, id, 1, sha), 'accept-not-recorded'));
+      withBoard(board.url, { ...refunded, [path]: { status: 503, body: old.body } }, () => refused(() => acceptBounty(repo, id, 1, sha), 'accept-not-recorded'));
       // The comment is dated after the refunded record, as GitHub dates one made now (the stand-in stores none).
       g.update({ comments: g.state().comments.map(comment => ({ ...comment, created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z' })) });
       withBoard(board.url, { ...refunded, [path]: { status: 200, body: recordedAt(g, 1, sha)[url]!.body } }, () => {
@@ -234,12 +234,12 @@ describe('BT105 — accept', { timeout: 60000 }, () => {
       const before = (() => { try { return telling().length; } catch { return 0; } })();
       const url = `/bounties/${id}.json`;
       const bounty = recordedAt(g, 1, sha)[url]!.body.bounty;
-      const path = `/api/bounties/${id}/accepted`;
+      const path = `/api/bounties/${id}/acceptance`;
       withBoard(board.url, { [url]: { status: 200, body: { bounty: { ...bounty, accepted: null } } }, [path]: { status: 200, body: { bounty } } }, () => {
         expect(mergeAndAccept(repo, id, 1, { commit: sha }).recorded).toBe(true);
       });
       withBoard(board.url, recordedAt(g, 1, sha), () => expect(closeBounty(repo, id).recorded).toBe(true));
-      expect(telling().slice(before).map(request => request.path.split('/').at(-1))).toEqual(['accepted', 'changed']);
+      expect(telling().slice(before).map(request => request.path.split('/').at(-1))).toEqual(['acceptance', 'refresh']);
       expect(commentsOf(g)).toHaveLength(1);
     });
   }, 120000);
@@ -286,7 +286,7 @@ describe('BT105 — accept', { timeout: 60000 }, () => {
       const first = g.pr('solver');
       const second = g.pr('other');
       markMerged(g, 1, first);
-      const told = { [`/api/bounties/${id}/accepted`]: { status: 200, body: recordedAt(g, 2, second)[`/bounties/${id}.json`]!.body } };
+      const told = { [`/api/bounties/${id}/acceptance`]: { status: 200, body: recordedAt(g, 2, second)[`/bounties/${id}.json`]!.body } };
       withBoard(board.url, { ...recordedAt(g, 1, first, { refunded: true }), ...told }, () => {
         expect(acceptBounty(repo, id, 2, second).posted).toBe(true);
       });
@@ -376,7 +376,7 @@ describe('BT105 — accept', { timeout: 60000 }, () => {
       const sha = g.pr('solver');
       const url = `/bounties/${id}.json`;
       const listed = { ...recordedAt(g, 1, sha)[url]!.body.bounty, poster: 'owner', payment: { state: 'owed', owed: { to: 'solver', amount: 5 } }, automatic_payment: true, automatic_payment_to: ['solver'] };
-      withBoard(board.url, { [url]: { status: 200, body: { bounty: { ...listed, accepted: null } } }, [`/api/bounties/${id}/accepted`]: { status: 200, body: { bounty: listed } } }, () => {
+      withBoard(board.url, { [url]: { status: 200, body: { bounty: { ...listed, accepted: null } } }, [`/api/bounties/${id}/acceptance`]: { status: 200, body: { bounty: listed } } }, () => {
         const result = acceptBounty(repo, id, 1, sha);
         expect(result.lines[0]).toBe('Accepted: #1 by @solver.');
         expect(result.lines[1]).toMatch(/^Payment: \$\d+ to @solver, automatic\.$/);

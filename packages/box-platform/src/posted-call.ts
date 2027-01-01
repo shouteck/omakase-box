@@ -1,15 +1,16 @@
-// POST /api/bounties/<id>/posted, body {"repository": "owner/name", "issue": <number>}: the tool saying a bounty has just
+// PUT /api/bounties/<id>, body {"repository": "owner/name", "issue_number": <number>}: the tool saying a bounty has just
 // been posted. There is no sign-in and nothing in the call is believed: the website reads that issue from GitHub now and
 // lists it (refresh.ts). The amount is the one of this first reading; a bounty already listed is answered without a read.
 // Nothing else lists a bounty: the tool asks again until it is listed, and takes its post back if it is not.
 import { json, mayRead } from './accepted-call.js';
-import { bountyDetail, notOnBoard } from './feed.js';
+import { bountyDetail, NOT_ON_BOARD, notOnBoard } from './feed.js';
+import { problem } from './problems.js';
 import { defaultMaximum } from './automatic.js';
 import { BudgetSpent, type Env, GitHub, GitHubUnavailable } from './github.js';
 import { makePictures } from './picture.js';
 import { listNamedIssue, mayPost, type SameAs } from './refresh.js';
 import { OPEN_SAME_TASK } from './conditions.js';
-import { type Db, IS_OPEN, log, SOLUTION } from './store.js';
+import { type Db, IS_OPEN, log, notListedIssues, SOLUTION } from './store.js';
 
 /** The issue, the repository when it is not held, and a member's branch. */
 const READS = 3;
@@ -22,42 +23,47 @@ const ID = /^bt-[a-f\d]{12}$/;
 const REPOSITORY = /^[A-Za-z\d][A-Za-z\d-]{0,38}\/(?!\.{1,2}$)[A-Za-z\d._-]{1,100}$/;
 const ISSUE_MAX = 999_999_999;
 
-const malformed = (): Response => json(400, { error: 'Send {"repository":"owner/name","issue":<number>}. Nothing changed.' });
-const later = (): Response => json(202, { error: 'Not listed yet. Ask again.' });
+const malformed = (): Response => problem('invalid-request', 'Send {"repository":"owner/name","issue_number":<number>}. Nothing changed.');
+const later = (name: 'too-many-requests' | 'github-unavailable' | 'not-finished', seconds: number): Response => problem(name, 'Not listed yet. Ask again.', {}, { 'retry-after': String(seconds) });
 
 export async function postedCall(request: Request, env: Env, id: string, now: number): Promise<Response> {
-  let body: { repository?: unknown; issue?: unknown } | null;
+  let body: { repository?: unknown; issue_number?: unknown } | null;
   try { body = JSON.parse(await request.text()) as typeof body; } catch { return malformed(); }
   const repository = body?.repository;
-  const issue = body?.issue;
+  const issue = body?.issue_number;
   if (!ID.test(id) || typeof repository !== 'string' || !REPOSITORY.test(repository)
     || !Number.isSafeInteger(issue) || (issue as number) < 1 || (issue as number) > ISSUE_MAX) return malformed();
   const origin = new URL(request.url).origin;
   // A listed bounty's picture is made before the answer, so it is there when the issue is first opened. The answer is
   // the same when that fails: the line stays for the minute run.
-  const found = async (detail: unknown): Promise<Response> => {
+  const found = async (status: 200 | 201, detail: unknown): Promise<Response> => {
     await makePictures(env, id).catch(() => log(env.DB, now, 'picture-not-saved', null));
-    return json(200, detail);
+    return json(status, detail, status === 201 ? { location: `/api/bounties/${id}` } : {});
   };
   const listed = await bountyDetail(env, id, now, origin);
-  if (listed !== null) return found(listed);
-  if (!await mayRead(env.DB, POSTS_KEY, PER_MINUTE, `${id} ${repository.toLowerCase()}#${issue as number}`, now)) return later();
+  if (listed !== null) return found(200, listed);
+  const wait = await mayRead(env.DB, POSTS_KEY, PER_MINUTE, `${id} ${repository.toLowerCase()}#${issue as number}`, now);
+  if (wait > 0) return later('too-many-requests', wait);
   const github = new GitHub({ ...env, tickReads: READS }, true);
   let refused: SameAs | void;
   try {
     refused = await listNamedIssue(env, github, id, repository, issue as number, now);
   } catch (error) {
-    if (error instanceof BudgetSpent || error instanceof GitHubUnavailable) return later();
+    if (error instanceof BudgetSpent || error instanceof GitHubUnavailable) return later('github-unavailable', 60);
     throw error;
   } finally {
     await github.settle();
   }
   if (refused) {
     const open = await openBounty(env.DB, refused);
-    return open === null ? later() : json(409, { reason: 'already-open', bounty: open });
+    return open === null ? later('not-finished', 5) : problem('already-open', 'This task is already open as another bounty. Nothing changed.', { bounty: open });
   }
   const detail = await bountyDetail(env, id, now, origin);
-  return detail === null ? notOnBoard(env, id) : found(detail);
+  if (detail !== null) return found(201, detail);
+  // PF68: the asked issue is one the website does not list for its owner's maximum.
+  const issues = await notListedIssues(env.DB, id);
+  const asked = `${repository}#${issue as number}`.toLowerCase();
+  return issues.some(one => one.toLowerCase() === asked) ? problem('above-maximum', NOT_ON_BOARD, { not_listed: { reason: 'above-maximum', issues } }) : notOnBoard(env, id);
 }
 
 const HASH = /^[a-f\d]{64}$/;
@@ -84,7 +90,7 @@ async function openBounty(db: Db, same: SameAs): Promise<object | null> {
 export async function allowedCall(env: Env, query: URLSearchParams): Promise<Response> {
   const [poster, reward, repository, task] = ['poster', 'reward', 'repository', 'task'].map(name => query.get(name) ?? '') as [string, string, string, string];
   if ([...query.keys()].sort().join() !== ASK_KEYS || !WHOLE.test(poster) || !WHOLE.test(reward) || !REPOSITORY.test(repository) || !HASH.test(task)) {
-    return json(400, { error: 'Send ?poster=<GitHub account id>&reward=<whole dollars>&repository=<owner/name>&task=<64 hex>.' });
+    return problem('invalid-request', 'Send ?poster=<GitHub account id>&reward=<whole dollars>&repository=<owner/name>&task=<64 hex>.');
   }
   const open = await openBounty(env.DB, [repository, Number(poster), task]);
   if (open !== null) return json(200, { allowed: false, reason: 'already-open', bounty: open });

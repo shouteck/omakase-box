@@ -16,7 +16,7 @@ describe('the board data (PF72)', () => {
   let r: Rig;
   beforeEach(async () => { r = await rig(); });
   afterEach(() => r.close());
-  const board = async (query = '') => (await askJson(r, handle, `/api/board${query}`)).body;
+  const board = async (query = '') => (await askJson(r, handle, `/api/bounties${query}`)).body;
 
   it('holds up to three languages, most used first, from the languages GitHub gives', async () => {
     r.standin.repositories.set('example-tidepool/ledger', { language: 'TypeScript', visibility: 'public', languages: { Python: 300, TypeScript: 900, Go: 50, Rust: 10 } });
@@ -115,17 +115,17 @@ describe('the board data (PF72)', () => {
   });
 
   it('refuses an automatic value that is not 1 by name, with a next step', async () => {
-    const { status, body } = await askJson(r, handle, '/api/board?automatic=maybe');
+    const { status, body } = await askJson(r, handle, '/api/bounties?automatic=maybe');
     expect(status).toBe(400);
-    expect(body.error).toContain('automatic');
-    expect(body.error).toContain('Next:');
+    expect(body.detail).toContain('automatic');
+    expect(body.detail).toContain('Next:');
   });
 
   it('a single bounty says its languages and where it pays automatically: nowhere, without a setup', async () => {
     r.standin.repositories.set('example-tidepool/ledger', { language: 'TypeScript', visibility: 'public' });
     r.standin.issues.push(issue());
     await refreshUntilDone(r);
-    const { status, body } = await askJson(r, handle, '/api/b/bt-aaaaaaaaaaaa');
+    const { status, body } = await askJson(r, handle, '/api/bounties/bt-aaaaaaaaaaaa');
     expect(status).toBe(200);
     expect(body.bounty.languages).toEqual(['TypeScript']);
     expect(body.bounty.automatic_with).toEqual([]);

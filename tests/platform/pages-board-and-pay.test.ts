@@ -16,6 +16,7 @@ import { CLI, journeyWorld, wordsOf } from './commands.js';
 import { tellAccepts, MINUTE, NOW, SCHEMA } from './support.js';
 import { BOUNTY_COMMANDS, SETUP_USAGE } from '../../packages/box-bounty/index.js';
 import { pageEvidence } from './page-evidence.js';
+import { onStep, stepBody } from './pages-steps.js';
 const evidence = pageEvidence();
 
 const PACKAGE = fileURLToPath(new URL('../../packages/box-platform/', import.meta.url));
@@ -50,7 +51,7 @@ describe('the pages', () => {
     await context.clock.install({ time: new Date(clock) });
     const page = await context.newPage();
     const notFound: string[] = [];
-    page.on('response', response => { if (response.status() === 404 && !response.url().includes('/api/b/')) notFound.push(response.url()); });
+    page.on('response', response => { if (response.status() === 404 && !response.url().includes('/api/bounties/')) notFound.push(response.url()); });
     // PF38: every page these tests open runs under the security policy; whatever it refuses is collected for the last test.
     page.on('console', message => { if (message.type() === 'error' && /Content Security Policy|Refused to (execute|load|apply|frame|connect|run)/i.test(message.text())) violations.push(`${page.url()}: ${message.text().slice(0, 240)}`); });
     return { page, notFound, close: () => context.close() };
@@ -234,11 +235,11 @@ describe('the pages', () => {
   // The side card per role (3c): one page test each for a stranger, the owner and the solver, on the same owed bounty.
   const owedCard = async (role: 'other' | 'owner' | 'payee', payeeReady: boolean, extra: object = {}) => {
     const { page, close } = await fresh();
-    const original = await (await fetch(`${board.url}/api/b/${STATE_IDS.owed}`)).json() as any;
-    const payment = await (await fetch(`${board.url}/api/b/${STATE_IDS.owed}/payment`)).json() as any;
+    const original = await (await fetch(`${board.url}/api/bounties/${STATE_IDS.owed}`)).json() as any;
+    const payment = await (await fetch(`${board.url}/api/bounties/${STATE_IDS.owed}/payment`)).json() as any;
     const answer = { ...payment, ...extra, role, payee_ready: payeeReady, viewer: role === 'owner' ? 'example-mara' : role === 'payee' ? 'example-quill' : null, payment: { ...payment.payment, state: 'owed', owed: { to: 'example-quill', amount: 45, since: new Date(NOW).toISOString(), fact: 'pull request #68 merged', source: 'github' }, recorded_paid: null } };
-    await page.route(`**/api/b/${STATE_IDS.owed}`, r => r.fulfill({ json: original }));
-    await page.route(`**/api/b/${STATE_IDS.owed}/payment`, r => r.fulfill({ json: answer }));
+    await page.route(`**/api/bounties/${STATE_IDS.owed}`, r => r.fulfill({ json: original }));
+    await page.route(`**/api/bounties/${STATE_IDS.owed}/payment`, r => r.fulfill({ json: answer }));
     await visit(page, `/b/${STATE_IDS.owed}/`);
     await page.waitForSelector('[data-payment]');
     return { page, close, card: page.locator('[data-payment]') };
@@ -306,8 +307,8 @@ describe('the pages', () => {
     }]
   ])('markdown: %s', async (_name, task, check) => {
     const { page, close } = await fresh();
-    const original = await (await fetch(`${board.url}/api/b/${STATE_IDS.open}`)).json() as any;
-    await page.route(`**/api/b/${STATE_IDS.open}`, r => r.fulfill({ json: { ...original, bounty: { ...original.bounty, task } } }));
+    const original = await (await fetch(`${board.url}/api/bounties/${STATE_IDS.open}`)).json() as any;
+    await page.route(`**/api/bounties/${STATE_IDS.open}`, r => r.fulfill({ json: { ...original, bounty: { ...original.bounty, task } } }));
     await visit(page, `/b/${STATE_IDS.open}/`);
     await page.waitForSelector('main .task-body');
     await check(page);
@@ -567,12 +568,12 @@ describe('the pages', () => {
       await owner.page.click('[data-primary]');
       await owner.page.waitForSelector('[role=tablist]');
       // This board has no provider keys, so only the offer is added to the board's own answer; the click stops at the request.
-      await owner.page.route(`**/api/b/${id}/payment`, async route => {
+      await owner.page.route(`**/api/bounties/${id}/payment`, async route => {
         const response = await route.fetch();
         await route.fulfill({ response, json: { ...await response.json() as object, can_pay: true, can_pay_paypal: true } });
       });
       const sent: unknown[] = [];
-      await owner.page.route(/\/api\/b\/[^/]+\/pay(-paypal)?$/, route => { sent.push(route.request().postDataJSON()); return route.fulfill({ status: 409, json: { error: 'Stopped by the test.' } }); });
+      await onStep(owner.page, ['pay', 'pay-paypal'], route => { sent.push(stepBody(route.request())); return route.fulfill({ status: 409, json: { detail: 'Stopped by the test.' } }); });
       await visit(owner.page, `/b/${id}/#pay`);
       const pay = owner.page.locator('[data-pay-window]');
       // Restated (S12): each provider is a tab, and its "Pay ↗" sends the click alone: the board holds the amount.
@@ -739,9 +740,9 @@ describe('the pages', () => {
     const { page, close } = await fresh();
     const key = `merge_payment_off/${STATE_IDS.owed}`;
     await board.env.DB.prepare(`INSERT INTO meta (key, value) VALUES (?, 'solver-not-ready')`).bind(key).run();
-    const original = await (await fetch(`${board.url}/api/b/${STATE_IDS.owed}/payment`)).json() as any;
+    const original = await (await fetch(`${board.url}/api/bounties/${STATE_IDS.owed}/payment`)).json() as any;
     // Restated (3c): the note is chosen by charge.state; the setup block with its links is removed from the page.
-    await page.route(`**/api/b/${STATE_IDS.owed}/payment`, r => r.fulfill({ json: { ...original, role: 'owner', payment: { ...original.payment, charge: { state: 'solver-not-ready', words: '', at: new Date(NOW).toISOString() } } } }));
+    await page.route(`**/api/bounties/${STATE_IDS.owed}/payment`, r => r.fulfill({ json: { ...original, role: 'owner', payment: { ...original.payment, charge: { state: 'solver-not-ready', words: '', at: new Date(NOW).toISOString() } } } }));
     try {
       await visit(page, `/b/${STATE_IDS.owed}/`);
       await expect.poll(() => page.locator('[data-charge-why]').innerText()).toBe('example-quill can\'t take automatic payments yet.');

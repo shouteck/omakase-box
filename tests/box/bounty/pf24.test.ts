@@ -150,7 +150,7 @@ describe('discover', () => {
     useBoard();
     routes({
       [FIRST]: page(Array.from({ length: 10 }, (_, n) => entry(n + 1)), 'B1'),
-      [after('B1')]: { status: 400, body: { error: 'cursor: not a cursor this board gave.' } }
+      [after('B1')]: { status: 400, body: { detail: 'cursor: not a cursor this board gave.' } }
     });
     expect(() => discover()).toThrow(expect.objectContaining({ reason: 'board-unread', message: expect.stringContaining('cursor: not a cursor this board gave.') }));
     expect(readdirSync(testHome)).toEqual([]);
