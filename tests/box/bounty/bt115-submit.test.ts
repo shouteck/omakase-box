@@ -4,7 +4,7 @@
 // stand-in board for the bounty's public answer.
 import { setBoardAddress } from './test-env.js';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -146,18 +146,49 @@ describe('submit (BT115)', { timeout: 120000 }, () => {
     expect(git(bare, ['rev-parse', `refs/heads/box-solve/${id}-solver`])).toBe(git(workspace, ['rev-parse', 'HEAD']));
   }));
 
-  it('a bounty the website says is accepted, its issue still open: submit pushes nothing and opens nothing, and status says accepted', () => postedFixture(({ bare, id, update, state }) => {
+  it('accepted, the issue open: take and submit work as before and say which solution is accepted', () => postedFixture(({ bare, id, update, state }) => {
+    update({ account: 'solver' });
+    const accepted = { state: 'accepted', closed_at: null, accepted: { pull_request: 7 } };
+    listed(bare, id, accepted);
+    const taken = takeBounty(id);
+    expect(taken.accepted).toBe(7);
+    expect(taken.lines.slice(0, 3)).toEqual([`Taken: ${id}`, '#7 is already accepted.', `Folder: ${taken.workspace}`]);
+    work(taken.workspace);
+    const result = submitTakenResult(id);
+    expect(attemptsOf(state, id)).toHaveLength(1);
+    expect(result).toMatchObject({ outcome: 'submitted', accepted: 7 });
+    expect(result.text).toBe(`Submitted: #${result.pullRequest} https://github.com/owner/project/pull/${result.pullRequest}\n#7 is already accepted.`);
+    expect(git(bare, ['rev-parse', `refs/heads/box-solve/${id}-solver`])).toBe(git(taken.workspace, ['rev-parse', 'HEAD']));
+    expect(attemptStatus(id)).toBe(`${id} not accepted, #7 was`);
+  }));
+
+  it('accepted while the solver worked: submit opens the pull request and says so', () => postedFixture(({ bare, id, update, state }) => {
     update({ account: 'solver' });
     const workspace = takeIt(bare, id);
     work(workspace);
-    listed(bare, id, { state: 'accepted', accepted: { pull_request: 7 } });
-    expect(state().issues[0]!.state).toBe('open');
-    const branches = git(bare, ['for-each-ref']);
-    const pulls = state().prs.length;
-    expect(() => submitTakenResult(id)).toThrow(expect.objectContaining({ reason: 'bounty-not-open' }));
-    expect(git(bare, ['for-each-ref'])).toBe(branches);
-    expect(state().prs).toHaveLength(pulls);
-    expect(attemptStatus(id)).toBe(`${id}: #7 was accepted`);
+    listed(bare, id, { state: 'accepted', closed_at: null, accepted: { pull_request: 7 } });
+    expect(submitTakenResult(id).text.split('\n')[1]).toBe('#7 is already accepted.');
+    expect(attemptsOf(state, id)).toHaveLength(1);
+  }));
+
+  it('accepted and the issue closed: take and submit refuse, by GitHub or by the website, and nothing is sent', () => postedFixture(({ bare, id, update, state }) => {
+    update({ account: 'solver' });
+    const workspace = takeIt(bare, id);
+    work(workspace);
+    const accepted = { state: 'accepted', accepted: { pull_request: 7 } };
+    const refused = (run: () => unknown) => expect(run).toThrow(expect.objectContaining({ reason: 'bounty-not-open' }));
+    // The website knows it is closed, GitHub's stand-in still says open.
+    listed(bare, id, { ...accepted, closed_at: '2026-12-30T10:00:00Z' });
+    refused(() => submitTakenResult(id));
+    rmSync(workspace, { recursive: true, force: true });
+    refused(() => takeBounty(id));
+    // The website has not noticed, as with a paid bounty: GitHub says it.
+    listed(bare, id, { ...accepted, closed_at: null });
+    update({ issues: state().issues.map(one => ({ ...one, state: 'closed' })) });
+    refused(() => takeBounty(id));
+    expect(existsSync(workspace)).toBe(false);
+    expect(attemptsOf(state, id)).toHaveLength(0);
+    expect(git(bare, ['for-each-ref', '--format=%(refname)', 'refs/heads/box-solve/'])).toBe('');
   }));
 
   it('a second submit with nothing new says Already submitted, with the same pull request', () => postedFixture(({ bare, id, update }) => {
@@ -352,13 +383,13 @@ describe('submit (BT115)', { timeout: 120000 }, () => {
     expect(pr.title).toBe('Solution: Fix &lt;b> @someone fixes #3 ## Injected [link](https://evil.example)');
     expect(pr.title.includes('\n')).toBe(false);
     expect(pr.body).toBe(bodyOf(board, id, 'solver'));
-    const long = pullRequestText(id, { repository: 'owner/project', bountyBranch: `box-bounty/${id}`, reward: 45, paysOnMerge: true, owner: 'owner', open: true, title: 'x'.repeat(400), issueNumber: 61 }, 'solver1', board);
+    const long = pullRequestText(id, { repository: 'owner/project', bountyBranch: `box-bounty/${id}`, reward: 45, paysOnMerge: true, owner: 'owner', open: true, title: 'x'.repeat(400), issueNumber: 61, accepted: null }, 'solver1', board);
     expect(long.title.length).toBe(256);
     expect(long.title.startsWith('Solution: xxx')).toBe(true);
   }));
 
   it('a bounty with no reward: the first line says so, and there is no owed line', () => {
-    const text = pullRequestText('bt-0123456789ab', { repository: 'owner/project', bountyBranch: 'box-bounty/bt-0123456789ab', reward: 0, paysOnMerge: true, owner: 'owner', open: true, title: 'T', issueNumber: 7 }, 'solver1', board);
+    const text = pullRequestText('bt-0123456789ab', { repository: 'owner/project', bountyBranch: 'box-bounty/bt-0123456789ab', reward: 0, paysOnMerge: true, owner: 'owner', open: true, title: 'T', issueNumber: 7, accepted: null }, 'solver1', board);
     expect(text.body).toBe(`For the bounty in #7.\n\n[See the bounty on Omakase Box](${board}/b/bt-0123456789ab/)`);
     expect(text.title).toBe('Solution: T');
   });

@@ -85,6 +85,7 @@ field box-bounty/look@4 report array
 field box-bounty/look@4 report[] string
 field box-bounty/look@4 schema string
 field box-bounty/look@4 tooLarge null
+field box-bounty/look@5 accepted null
 field box-bounty/look@5 foreignFields array
 field box-bounty/look@5 foreignFields[] object
 field box-bounty/look@5 foreignFields[].field string
@@ -181,6 +182,7 @@ field box-bounty/status@13 foreignFields[].field string
 field box-bounty/status@13 foreignFields[].source string
 field box-bounty/status@13 repository string
 field box-bounty/status@13 schema string
+field box-bounty/submit@1 accepted null
 field box-bounty/submit@1 branch string
 field box-bounty/submit@1 changedFiles number
 field box-bounty/submit@1 foreignFields array
@@ -197,6 +199,7 @@ field box-bounty/submit@1 pullRequest.number number
 field box-bounty/submit@1 pullRequest.url string
 field box-bounty/submit@1 schema string
 field box-bounty/submit@1 target string
+field box-bounty/take@2 accepted null
 field box-bounty/take@2 baseCommit string
 field box-bounty/take@2 bountyBranch string
 field box-bounty/take@2 branch string

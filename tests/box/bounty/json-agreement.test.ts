@@ -186,7 +186,7 @@ describe('look <id>: a bounty\'s task, from the website alone', () => {
       ]);
       expect(fields.see(JSON.parse(box(work, ['look', id, '--json']).stdout) as Record<string, unknown>)).toEqual({
         schema: 'box-bounty/look@5', kind: 'task', id, reward: 45, paysOnMerge: true, repository: 'example-org/ledger', title: 'Total is wrong', task,
-        issue, page: `${board}/b/${id}/`, owner: 'mara', open: true,
+        issue, page: `${board}/b/${id}/`, owner: 'mara', open: true, accepted: null,
         foreignFields: [{ field: 'title', source: 'other account' }, { field: 'task', source: 'other account' }, { field: 'owner', source: 'other account' }]
       });
 
@@ -195,6 +195,12 @@ describe('look <id>: a bounty\'s task, from the website alone', () => {
       expect(accepted.filter(line => !line.startsWith('poster task') && !line.startsWith('[')).slice(4)).toEqual([
         '  No longer open.', 'The task, written by the poster, not by the tool:'
       ]);
+      // Accepted with the issue open can still be taken: the fact, not "No longer open."
+      serve({ state: 'accepted', closed_at: null, accepted: { pull_request: 15 } });
+      expect(box(work, ['look', id]).stdout.split('\n')[4]).toBe('  #15 is already accepted.');
+      expect(JSON.parse(box(work, ['look', id, '--json']).stdout)).toMatchObject({ open: false, accepted: 15 });
+      serve({ state: 'accepted', closed_at: '2026-12-30T10:00:00Z', accepted: { pull_request: 15 } });
+      expect(box(work, ['look', id]).stdout.split('\n')[4]).toBe('  No longer open.');
       // The task is never cut: the website's whole task is printed, and no line points to the issue for the rest.
       expect(accepted.join('\n')).not.toContain('The rest is on the issue');
       // A work folder for it is already here: taking it again is not suggested.

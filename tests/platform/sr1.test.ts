@@ -176,6 +176,18 @@ describe('POST /api/bounties/<id>/refresh', () => {
     expect(await deal()).toEqual(before);
   });
 
+  it('a solution handed in after the bounty is paid is saved, and the deal stays', async () => {
+    await listed(issue({ pulls: [solution(45)], comments: [byCommand(acceptOf(A, 45, NOW - MINUTE))] }));
+    await recordByHand(r.env.DB, A, 'example-fern', iso(NOW));
+    const deal = async () => [await rows('acceptances'), await rows('charges'), await rows('paid_clicks')];
+    const before = await deal();
+    r.standin.issues[0]!.pulls!.push(solution(46));
+    r.clock.at += MINUTE;
+    expect((await changed(A)).status).toBe(204);
+    expect((await r.env.DB.prepare('SELECT number FROM pull_requests WHERE bounty_id = ? ORDER BY number').bind(A).all()).results).toEqual([{ number: 45 }, { number: 46 }]);
+    expect(await deal()).toEqual(before);
+  });
+
   it('a closed bounty with nothing owed stays listed when its issue is gone', async () => {
     await listed(issue({ state: 'closed', closedAt: iso(NOW - DAY) }));
     r.standin.issues.length = 0;

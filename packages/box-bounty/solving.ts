@@ -5,7 +5,7 @@
 import { boardAddress, boardUnreachable, BOUNTY_FEED_PATH, readBountyDetail, readFeedPage } from './board.js';
 import { BountyRefused } from './errors.js';
 import { repositoryAddress } from './repository.js';
-import { ID, issueLink } from './take.js';
+import { acceptedFact, acceptedWhileOpen, ID, issueLink } from './take.js';
 import { quotedForeign, solverBlock } from './untrusted.js';
 
 /** The feed's page size. */
@@ -116,9 +116,9 @@ export const discoverDocument = (result: DiscoverResult): object => ({
   foreignFields: [{ field: 'bounties[].title', source: 'other account' }, { field: 'bounties[].owner', source: 'other account' }]
 });
 
-/** One bounty as `look <id>` shows it: the feed's entry, the poster's task and whether it can still be taken. */
+/** One bounty as `look <id>` shows it: the feed's entry, the poster's task, whether its reward can still be won, and the accepted solution while the issue is open. */
 export interface BountyTask extends DiscoveredBounty {
-  readonly task: string; readonly issue: string; readonly open: boolean;
+  readonly task: string; readonly issue: string; readonly open: boolean; readonly accepted: number | null;
 }
 
 /** `look <id>`: one read of the website and nothing else — no repository, no `gh`, nothing written. */
@@ -135,13 +135,13 @@ export function readTask(id: string): BountyTask {
     throw new BountyRefused('board-unread', `Omakase Box's answer for ${id} did not read as a bounty`);
   }
   const open = bounty['state'] === 'open' || bounty['state'] === 'solutions-waiting';
-  return { ...entry, task, issue: issue.url, open };
+  return { ...entry, task, issue: issue.url, open, accepted: acceptedWhileOpen(bounty) };
 }
 
 export function renderTask(bounty: BountyTask): string[] {
   return [
     ...entryLines(bounty),
-    ...(bounty.open ? [] : ['  No longer open.']),
+    ...(bounty.open ? [] : bounty.accepted === null ? ['  No longer open.'] : acceptedFact(bounty.accepted).map(line => `  ${line}`)),
     'The task, written by the poster, not by the tool:',
     ...solverBlock(bounty.task.trimEnd().split(/\r?\n/), '', 'poster')
   ];

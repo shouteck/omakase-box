@@ -11,7 +11,7 @@ import { git, gitOutcome, mergeBase } from './git.js';
 import type { Acceptance } from './record.js';
 import { repositoryAddress } from './repository.js';
 import { BOUNTY_LINK_TEXT, publicText } from './format.js';
-import { bountyFacts, ID, loadTaken, takenBounties, type Facts, type Taken } from './take.js';
+import { acceptedFact, bountyFacts, ID, loadTaken, takenBounties, type Facts, type Taken } from './take.js';
 import { solverPayee } from './untrusted.js';
 
 type BountyView = NonNullable<ReturnType<typeof readBountyView>>;
@@ -39,6 +39,8 @@ export interface SubmitResult {
   readonly changedFiles: number;
   readonly target: string | null;
   readonly branch: string | null;
+  /** The solution accepted already, or null. */
+  readonly accepted: number | null;
   readonly text: string;
 }
 
@@ -179,9 +181,9 @@ export function submitTakenResult(id: string): SubmitResult {
   if (uncommittedChanges(workspace)) throw new BountyRefused('uncommitted-changes', `${workspace} has uncommitted changes; nothing changed`);
   // 2. GitHub first (BT117): the bounty's issue is read there before anything is pushed, and a closed one is refused here.
   if (issueStateOf(workspace, taken.repository, taken.issue) === 'closed') throw new BountyRefused('bounty-not-open', `${id} is closed on GitHub; nothing changed`);
-  // 2b. The bounty is still open on the website.
+  // 2b. The website still has it as open, or as accepted with the issue open: that stops nobody.
   const facts = bountyFacts(id);
-  if (!facts.open) throw new BountyRefused('bounty-not-open', `${id} is no longer open on Omakase Box; nothing changed`);
+  if (!facts.open && facts.accepted === null) throw new BountyRefused('bounty-not-open', `${id} is no longer open on Omakase Box; nothing changed`);
   if (facts.issueNumber === null) throw new BountyRefused('board-unread', `Omakase Box's answer for ${id} names no issue number, so the pull request cannot say which bounty it answers; nothing changed`);
   const login = signedAccount(workspace);
   const text = pullRequestText(id, facts, login, boardAddress());
@@ -219,8 +221,8 @@ export function submitTakenResult(id: string): SubmitResult {
   const heading = outcome === 'submitted' ? 'Submitted' : outcome === 'updated' ? 'Updated' : 'Already submitted';
   tellChanged(id);
   return {
-    id, outcome, pullRequest: pr.number, url: pr.url, changedFiles, target, branch,
-    text: `${heading}: #${pr.number} ${pr.url}`
+    id, outcome, pullRequest: pr.number, url: pr.url, changedFiles, target, branch, accepted: facts.accepted,
+    text: [`${heading}: #${pr.number} ${pr.url}`, ...acceptedFact(facts.accepted)].join('\n')
   };
 }
 

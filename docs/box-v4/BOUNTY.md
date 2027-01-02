@@ -239,12 +239,13 @@ request's own description. `tooLarge` is `null`, or for a change over the byte l
 `{reason, bytes, limit, fileCount, filesOmitted, fullChange}`, where `fullChange` is the git command that prints the whole change.
 
 `look <id> --json` (`look@5`, `kind: "task"`) prints `{schema, kind, id, reward, paysOnMerge, repository, title, task,
-issue, page, owner, open, foreignFields}`, where `task` is the whole task as the website stores it; `title`, `task` and `owner` are another account's words.
+issue, page, owner, open, accepted, foreignFields}`, where `open` says that the reward can still be won, `accepted` is the accepted
+pull request while the issue is open, else `null`, `task` is the whole task as the website stores it; `title`, `task` and `owner` are another account's words.
 
 ## Read a bounty's task
 
 `look <id>` reads the bounty from the website and nothing else: no repository, no `gh`, no sign-in, nothing written. It
-prints the entry `discover` prints (and `No longer open.` when it takes no solutions), then the poster's task inside a
+prints the entry `discover` prints (and `#<n> is already accepted.` while the issue is open, or `No longer open.` when it takes no solutions), then the poster's task inside a
 labelled block like the one below (`[poster text begins — …]`, `poster task |`). The task is never cut. An id the website does not know refuses `board-unread`.
 
 When the website cannot be reached or answers with a server error, `look <id>`, `take`, `submit` and `discover` refuse
@@ -526,6 +527,9 @@ pull request's head instead, so `submit` updates it; `baseCommit` is where it le
 `Continues your pull request #<n>.` With no open one, or without a usable sign-in, `take` starts at the bounty branch.
 A folder that already holds a
 take of this id refuses `already-taken`, any other folder `workspace-exists`.
+An accepted solution stops nobody: while the issue is open, `take` and `submit` work as before and print one more line,
+`#<n> is already accepted.` (`accepted` in `--json`, `null` otherwise). A closed issue refuses `bounty-not-open`; `take`
+asks GitHub for it only on an accepted bounty, and without a usable sign-in goes by the website.
 Deleting the folder is the only way to give up, and the bounty can then be
 taken again. A take file that does not read as one (or a `.git` that is not a
 real folder) refuses `taken-record-unreadable`.

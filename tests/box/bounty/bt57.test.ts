@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { pullRequestText } from '../../../packages/box-bounty/attempt.js';
 
-const FACTS = { repository: 'owner/project', bountyBranch: 'box-bounty/bt-0123456789ab', baseCommit: 'a'.repeat(40), reward: 45, paysOnMerge: true, owner: 'owner', open: true, title: 'T', issueNumber: 61, closesIssue: null };
+const FACTS = { repository: 'owner/project', bountyBranch: 'box-bounty/bt-0123456789ab', baseCommit: 'a'.repeat(40), reward: 45, paysOnMerge: true, owner: 'owner', open: true, title: 'T', issueNumber: 61, closesIssue: null, accepted: null };
 
 describe('BT57: a hostile board address never reaches GitHub as live text', () => {
   it('7. a hostile board address leaves the link out: no link line, none of its characters', () => {
