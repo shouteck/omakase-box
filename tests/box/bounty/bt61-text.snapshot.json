@@ -86,7 +86,7 @@
       "close",
       "<id>"
     ],
-    "stdout": "Closed: <id>.\nAccepted: #1 by @solver-a.\nPayment: $10 to @solver-a, not known whether paid.\n",
+    "stdout": "Closed: <id>.\nAccepted: #1 by @solver-a.\nPayment: $10 to @solver-a, not known whether paid.\nBranch removed: box-bounty/<id>\n",
     "stderr": "",
     "status": 0
   },

@@ -97,7 +97,7 @@ describe('BT119 — how a bounty stands is read from GitHub', { timeout: 120000 
     expect(issue(g).state).toBe('closed');
     expect(statusOf(g)).not.toContain('next:');
     onBare(g, ['update-ref', 'refs/heads/main', tipOf(g)]);
-    expect(closeBounty(g.repo, g.id).lines).toEqual([`Closed already: ${g.id}.`, 'Accepted: #1 by @solver.']);
+    expect(closeBounty(g.repo, g.id).lines).toEqual([`Closed already: ${g.id}.`, 'Accepted: #1 by @solver.', `Branch removed: ${bountyBranch(g)}`]);
     expect(hasBranch(g)).toBe(false);
     expect(comments(g)).toHaveLength(1);
   }));
@@ -185,7 +185,7 @@ describe('BT119 — how a bounty stands is read from GitHub', { timeout: 120000 
   }));
 
   it('close removes the branch once; a second close says so; neither writes a comment', () => fixture(g => {
-    expect(closeBounty(g.repo, g.id).lines).toEqual([`Closed: ${g.id}. Nothing was accepted.`]);
+    expect(closeBounty(g.repo, g.id).lines).toEqual([`Closed: ${g.id}. Nothing was accepted.`, `Branch removed: ${bountyBranch(g)}`]);
     expect(hasBranch(g)).toBe(false);
     expect(closeBounty(g.repo, g.id).lines).toEqual([`Closed already: ${g.id}.`]);
     expect(comments(g)).toEqual([]);
