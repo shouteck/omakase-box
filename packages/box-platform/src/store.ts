@@ -76,6 +76,7 @@ export const OWED = `(EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = b.id A
     AND NOT EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = b.id AND c.state = 'paid')))`;
 
 export const isOwed = async (db: Db, id: string): Promise<boolean> => await db.prepare(`SELECT 1 AS yes FROM bounties b WHERE b.id = ? AND ${OWED}`).bind(id).first() !== null;
+export const isAccepted = async (db: Db, id: string): Promise<boolean> => await db.prepare('SELECT 1 AS yes FROM acceptances WHERE bounty_id = ?').bind(id).first() !== null;
 
 /** A list read over several runs holds what GitHub said until its last page (refresh.ts). */
 const heldPages = (db: Db, where: string, value: string): Statement =>

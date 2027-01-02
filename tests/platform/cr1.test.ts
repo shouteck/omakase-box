@@ -47,7 +47,7 @@ const bookmark = async (): Promise<Bookmark> => JSON.parse((await meta(CIRCLE_KE
 const everything = async () => Object.fromEntries(await Promise.all((await all<{ name: string }>("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name"))
   .map(async ({ name }) => [name, (await all<Record<string, unknown>>(`SELECT * FROM ${name}`)).filter(row => !String(row['key']).startsWith('budget_'))] as const)));
 /** The ids a question asked about, in the order it asked. */
-const askedIn = (query: string): string[] => [...query.matchAll(/box-bounty\/(bt-[a-f\d]{12})/g)].map(match => match[1]!);
+const askedIn = (query: string): string[] => [...query.matchAll(/"box-bounty\/(bt-[a-f\d]{12})/g)].map(match => match[1]!);
 
 describe('a run with nothing changed', () => {
   it('makes one request and writes only the bookmark and the time the site was read', async () => {
@@ -137,6 +137,68 @@ describe('a change made on GitHub by hand is found by the next round', () => {
     r.standin.issues.splice(0, 2);
     await run();
     expect(await all('SELECT id FROM bounties')).toEqual([{ id: idOf(3) }]);
+  });
+
+  describe('its branch deleted', () => {
+    const confirming = `/repos/${REPOSITORY}/git/ref/heads/box-bounty/${idOf(1)}`;
+    it('open and nothing accepted: the bounty is removed, once the branch and the issue were read again', async () => {
+      const issue = issueOf(1, { pulls: [pullOf(61)] });
+      await list(issue, issueOf(2));
+      // GitHub closes the pull requests into a deleted branch.
+      issue.branchGone = true;
+      issue.pulls![0]!.state = 'closed';
+      await run();
+      expect(await all('SELECT id FROM bounties')).toEqual([{ id: idOf(2) }]);
+      expect(await all('SELECT number FROM pull_requests')).toEqual([]);
+      expect(r.standin.requests).toEqual(['/graphql', confirming, `/repos/${REPOSITORY}/issues/1`]);
+    });
+
+    it('closed: it stays as closed, and leaves once its issue is opened again', async () => {
+      const issue = issueOf(1, { state: 'closed', closedAt: ago(DAY), branchGone: true });
+      await list(issue);
+      await run();
+      expect(await bounty(1)).toMatchObject({ issue_state: 'closed' });
+      expect(r.standin.requests).not.toContain(confirming);
+      Object.assign(issue, { state: 'open', closedAt: undefined });
+      await run();
+      expect(await bounty(1)).toBeNull();
+    });
+
+    it('accepted, its issue open or closed: nothing changes', async () => {
+      const merged = (n: number) => ({ pulls: [pullOf(60 + n, { state: 'closed' as const, merged_at: ago(DAY) })] });
+      await list(accepting(issueOf(1, merged(1))), accepting(issueOf(2, { ...merged(2), state: 'closed', closedAt: ago(DAY) })));
+      await run();
+      for (const issue of r.standin.issues) issue.branchGone = true;
+      const before = await all('SELECT id, amount, title, gone_at, issue_state FROM bounties ORDER BY id');
+      expect(before).toHaveLength(2);
+      await run();
+      expect(await all('SELECT id, amount, title, gone_at, issue_state FROM bounties ORDER BY id')).toEqual(before);
+    });
+
+    it('`close` between the question and the read: it is saved as closed, not removed', async () => {
+      const issue = issueOf(1);
+      await list(issue);
+      issue.branchGone = true;
+      r.standin.question = answer => { Object.assign(issue, { state: 'closed', closedAt: ago(0) }); return { json: { data: answer.data } }; };
+      await run();
+      expect(await bounty(1)).toMatchObject({ issue_state: 'closed' });
+    });
+
+    it('a question that says so wrongly, or does not say, removes nothing', async () => {
+      await list(issueOf(1));
+      for (const ref of [null, undefined]) {
+        r.standin.question = answer => { answer.data['b0'].ref = ref; return { json: { data: answer.data } }; };
+        await run();
+        expect(await bounty(1)).toMatchObject({ issue_state: 'open', gone_at: null });
+      }
+    });
+
+    it('many at once: all are removed, in as many runs as the reads take', async () => {
+      await list(...Array.from({ length: 7 }, (_, n) => issueOf(n + 1)));
+      for (const issue of r.standin.issues) issue.branchGone = true;
+      for (let n = 0; n < 4; n++) await run();
+      expect(await all('SELECT id FROM bounties')).toEqual([]);
+    });
   });
 
   it.each([

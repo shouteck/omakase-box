@@ -5,7 +5,7 @@
 import { acceptanceFor, acceptedLines, checkAccept, recordAcceptance, setIssueState, type Website } from './accept.js';
 import { checkSolutionTree } from './collect.js';
 import { BountyRefused } from './errors.js';
-import { boardAddress, boardUnreachable, rewardOf, websiteDown } from './board.js';
+import { boardAddress, boardUnreachable, rewardOf, websiteDown, websiteLacks } from './board.js';
 import { api, apiOnce, invalid, isObject, pages, remoteBranchSha, remoteGit, signedAccount } from './gh.js';
 import { gitOutcome } from './git.js';
 import { mainBranch, notYours } from './github-bounty.js';
@@ -142,7 +142,8 @@ export interface CloseResult {
 
 const closed = (id: string, outcome: 'closed' | 'already-closed', branch: Finished): CloseResult => ({
   id, outcome, accepted: null, recorded: null, branchKept: branch.kept,
-  lines: [outcome === 'closed' ? `Closed: ${id}. Nothing was accepted.` : `Closed already: ${id}.`, ...branch.lines]
+  // A bounty that left the website may have been accepted before: then only the solver's and the poster's own pages say so.
+  lines: [outcome === 'closed' ? `Closed: ${id}. ${websiteLacks(id) ? 'Omakase Box does not list it; anything owed is on omakasebox.dev/me.' : 'Nothing was accepted.'}` : `Closed already: ${id}.`, ...branch.lines]
 });
 
 export function closeBounty(root: string, id: string): CloseResult {

@@ -469,14 +469,19 @@ The tool needs no account or credential for any of this:
   round: open ones, accepted ones and those closed for at most 30 days, until paid. What
   changed on an issue, its pull requests or its project is saved, so a change made
   outside the tool shows within a round (one round a minute for up to 100 bounties). An
-  issue or a project that is gone takes its bounties off the site as before. A run lists
+  issue or a project that is gone takes its bounties off the site as before, and so does a
+  deleted bounty branch while the issue is open and nothing is accepted: nobody can solve
+  it then. Putting the branch back does not list it again. A closed or an accepted bounty
+  stays as it is without its branch, which `close` removes itself. A run lists
   no bounty, records no acceptance and changes no reward or payment. A project whose
   bounties are all finished is asked about when it was last read over an hour ago, so
   one gone private still leaves the site.
 - **`status` says what the board shows.** It reads `/bounties/<id>.json` for every
   posted bounty it names, all in one batch under one deadline, and for the five most
   recent closed ones, and prints one line each: `Omakase Box: listed (…) · <page>`,
-  `Omakase Box: not listed yet; …`, `Not listed: above your maximum per bounty. …` (the
+  `Omakase Box: not listed yet; …`, `Omakase Box: not listed, its branch was deleted on GitHub.
+  Close it, then post it again.` (`board.branchDeleted` in `--json`), `Omakase Box: not listed, because the
+  project is private. Anything owed is still on omakasebox.dev/me.` (`board.projectPrivate`), `Not listed: above your maximum per bounty. …` (the
   website names this bounty's issue as over the owner's maximum; the compact status then leaves out its `none open` line);
   for an accepted one, the payment line. `status --json` carries the board's facts
   under each bounty's `board` and who pays as `owed_now.way` (`automatic`, `owner`,
@@ -531,6 +536,10 @@ take of this id refuses `already-taken`, any other folder `workspace-exists`.
 An accepted solution stops nobody: while the issue is open, `take` and `submit` work as before and print one more line,
 `#<n> is already accepted.` (`accepted` in `--json`, `null` otherwise). A closed issue refuses `bounty-not-open`; `take`
 asks GitHub for it only on an accepted bounty, and without a usable sign-in goes by the website.
+Both refuse `bounty-not-open` before anything is made or sent when the bounty is gone from GitHub: `<id> is no longer
+available: its branch was deleted on GitHub`, `…: its issue was deleted` or `…: its project is private or was
+deleted` (GitHub answers the same for both). One that is only missing from the website refuses `board-unread`: `<id> is not on Omakase
+Box: it was taken down or is not listed yet; nothing changed`.
 Deleting the folder is the only way to give up, and the bounty can then be
 taken again. A take file that does not read as one (or a `.git` that is not a
 real folder) refuses `taken-record-unreadable`.
@@ -552,7 +561,8 @@ fetched it, or at `baseCommit`, whichever is closer to `HEAD`.
 `status <id>` with the folder there gives the solver's line. With nothing submitted on an accepted bounty it is
 `<id>: #<n> was accepted`, with the issue open or closed. When GitHub cannot be read it is
 `<id>: GitHub could not be read` (signed out: `<id>: GitHub could not be read: gh is not signed in`); when the website
-answers that a solution is accepted, the line says so. Without it, the
+answers that a solution is accepted, the line says so. A bounty gone from GitHub is said in the words `submit` uses; with its
+issue or project gone the line adds `Anything you earned is still on omakasebox.dev/me`. Without the folder, the
 poster's view; failing that, the bounty as the website names it and this
 account's pull request on it, so payment can still be followed. `status` with no
 id lists the folders under `<home>/omakase-box` that hold a take, with no
@@ -632,7 +642,9 @@ accept or with nothing accepted, when nothing is owed. It never waits for a paym
 changes what is owed. It makes no acceptance: with a website set it goes by the website's record, and refuses
 `board-unread` with nothing written when the website gives no usable answer. It closes
 the issue, then handles the branch; a stop in between is finished by running `close` again. Its first line is
-`Closed: <id>.`, or `Closed already: <id>.` when the issue was already closed. When the pull request is open and not marked merged, the accepted commit is in `HEAD` or the main
+`Closed: <id>.`, or `Closed already: <id>.` when the issue was already closed. With nothing accepted the first says `Nothing
+was accepted.`; when the website does not list the bounty it says so instead, and that anything owed is on
+omakasebox.dev/me, because a bounty that left the website may have been accepted before. When the pull request is open and not marked merged, the accepted commit is in `HEAD` or the main
 branch, and the branch's tip is an ancestor of it, the commit is pushed to the branch without force, so GitHub marks the
 pull request merged; the tool reads it for about ten seconds, and without the mark the branch stays. In every other case
 nothing is pushed: `close` never marks merged what the poster did not merge.

@@ -47,6 +47,11 @@ export function replayReads(directory: string) {
       const issue = issues().find(entry => entry.number === Number(issueNumber));
       return issue === undefined ? missing : ok(issue);
     }
+    const ref = /^git\/ref\/(heads\/.+)$/.exec(route)?.[1];
+    if (ref !== undefined) {
+      const sha = git('rev-parse', '--verify', '--quiet', `refs/${ref}`).stdout.trim();
+      return sha === '' ? missing : ok({ ref: `refs/${ref}`, object: { type: 'commit', sha } });
+    }
     const pull = (pr: Pull) => {
       const merged = pr.merged_at ?? (onBranch(pr.head.sha, pr.base.ref) ? pr.updated_at : null);
       return { ...pr, merged_at: merged, state: merged === null ? pr.state : 'closed', user: { ...pr.user, id: 2 }, author_association: 'NONE' };
