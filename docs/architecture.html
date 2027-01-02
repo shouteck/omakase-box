@@ -719,7 +719,7 @@ paid:{n:'Paid',now:'The solver has the money, and for nearly every bounty this i
 disputed:{n:'Disputed',now:'Stripe or PayPal is deciding who is right, with the poster and the solver. We take no side. Nobody can pay meanwhile, so the solver is not paid twice. This can take two to three months.',
  poster:'“Disputed”, and no Pay button.',solver:'“Disputed”.',
  outs:[['paid','The solver wins','The payment stands.'],['owed','The poster wins','The money went back, so it is the same as a full refund.']]},
-closed:{n:'Closed',now:'The poster ended the bounty and accepted nobody. Nothing is owed. The issue is closed and the bounty branch is gone. Solutions that came in stay on GitHub.',
+closed:{n:'Closed',now:'The poster ended the bounty and accepted nobody. Nothing is owed. The issue is closed. `close` also removes the bounty branch, unless commits on it would be lost, and GitHub then closes the open pull requests into it. Closing the issue on GitHub leaves the branch and the pull requests as they are.',
  poster:'“Closed. Nothing is owed.”',solver:'The same.',
  outs:[['open','The issue is opened again','The poster reopens the issue on GitHub within 30 days. The sweep notices it within about a minute.'],['owed','The poster accepts a solution after all','This works only while the pull request is still open, for example when the issue was closed on GitHub and the branch is still there. It is rare.']]}
 };
@@ -1164,7 +1164,7 @@ const SOL={
 owed:[LATE,DEBT,'Mia can accept another solution only after Sam returned the whole payment. That is why we still save new ones.'],
 paying:[LATE,DEBT],
 paid:[LATE,'The sweep no longer asks about a paid bounty, so what is done by hand on GitHub is not noticed: a new pull request, or closing the issue. Our commands tell the website themselves.',DEBT],
-closed:['`take` and `submit` stop, because Mia is finished.','Mia can still accept a solution that is already there.','The sweep keeps asking for 30 days, in case the issue is opened again.']};
+closed:['`take` and `submit` stop, because Mia is finished.','Closed means the issue is closed. `close` also removes the bounty branch, unless commits on it would be lost. Closing the issue on GitHub leaves the branch there.','When the branch is removed, GitHub closes the open pull requests into it. Mia can only accept a solution whose pull request is still open or was merged.','The sweep keeps asking for 30 days, in case the issue is opened again.']};
 SOL.disputed=SOL.paid;
 const spot=k=>{const [x,y]=LP[k];return [x+20,y]};
 function play(){
