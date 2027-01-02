@@ -725,6 +725,26 @@ describe('the pages', () => {
     }
   });
 
+  it('KA1: a bounty no longer on GitHub shows its payment alone: no task, no solutions, no project and no link to GitHub', async () => {
+    const { page, close } = await fresh({ width: 360 });
+    const id = STATE_IDS.owed;
+    const real = await (await fetch(`${board.url}/api/bounties/${id}`)).json() as any;
+    const gone = { ...real.bounty, gone: true, title: 'Bounty no longer on GitHub', task: '', repository: '', languages: [], links: { issue: null }, solutions: [] };
+    await page.route(`**/api/bounties/${id}`, route => route.fulfill({ json: { ...real, bounty: gone } }));
+    try {
+      await visit(page, `/b/${id}/`);
+      await expect.poll(() => page.locator('[data-payment]').innerText()).toContain('Owed to example-quill');
+      const text = await page.locator('main').innerText();
+      expect(text).toContain('Bounty no longer on GitHub');
+      expect(text).toContain('Its payment stays here.');
+      expect(text).toContain('example-mara');
+      expect(await page.locator('#task, #solutions, [data-issue]').count()).toBe(0);
+      expect(await page.locator('main a[href*="github.com"]').count()).toBe(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      await page.screenshot({ path: join(SHOTS, 'ka1-gone.png'), fullPage: true });
+    } finally { await close(); }
+  });
+
   it('the front page says it in few words, shows the real product, and leads to the detail', async () => {
     const { page, close } = await fresh();
     await visit(page, '/');

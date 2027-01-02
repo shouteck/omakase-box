@@ -324,9 +324,10 @@ describe('what is owed stays', () => {
     for (const [index, text] of answers.entries()) {
       // An answer that says the asked address is not there may repeat what was asked.
       const shown = text.replace(/"(error|asked)":"[^"]*"/g, '');
-      // Its own page's three answers, and get_bounty: the people and the payment.
-      const own = [8, 9, 10, 16].includes(index);
-      expect([index, shown.includes(SOLVER), shown.includes(OWNER), shown.includes('Secret'), shown.includes('example-org')]).toEqual([index, own, own, false, false]);
+      // Its feed address and get_bounty name both people; its page reads them from two answers.
+      const solver = [8, 10, 16].includes(index);
+      const poster = [8, 9, 16].includes(index);
+      expect([index, shown.includes(SOLVER), shown.includes(OWNER), shown.includes('Secret'), shown.includes('example-org')]).toEqual([index, solver, poster, false, false]);
     }
     expect((await get(`/api/bounties/${ID}`, owner)).status).toBe(200);
   });

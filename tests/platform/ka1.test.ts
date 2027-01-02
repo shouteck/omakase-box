@@ -26,7 +26,11 @@ const ask = async (path: string, init: RequestInit = {}) => {
 async function list(amount = 45): Promise<void> { r.standin.issues = [issue(amount)]; await next(); expect(await row()).toMatchObject({ title: 'Secret title words' }); }
 
 const close = () => { Object.assign(r.standin.issues[0]!, { state: 'closed', closedAt: new Date(r.clock.at).toISOString() }); };
-const accept = () => { r.standin.issues = [accepting(r.standin.issues[0]!)]; };
+const accept = () => {
+  const one = r.standin.issues[0]!;
+  const at = new Date(r.clock.at).toISOString();
+  r.standin.issues = [accepting({ ...one, pulls: [{ ...one.pulls![0]!, state: 'closed', merged_at: at }] })];
+};
 const STATES: Record<string, () => Promise<void>> = {
   Open: async () => {},
   Closed: async () => { close(); await next(); },

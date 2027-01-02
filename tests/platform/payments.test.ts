@@ -216,7 +216,7 @@ describe('on the real routes', () => {
   });
 
   // @guards BD1
-  it('a private repository: nothing of it is shown, and the payment stays on the bounty's own page', async () => {
+  it('a private repository: nothing of it is shown, and the payment stays on its own page', async () => {
     await recordByHand(r.env.DB, ID, SOLVER, new Date(r.clock.at).toISOString(), 50);
     r.standin.repositories.get(repository)!.visibility = 'private';
     r.clock.at += 6 * MINUTE;

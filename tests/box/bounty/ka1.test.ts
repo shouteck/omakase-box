@@ -32,7 +32,7 @@ beforeAll(async () => {
   for (const paid of [false, true]) kept.set(paid, await websiteAnswer(id, async (run: Run) => {
     await postedRow(run, id, base);
     await pullRow(run, id, 1, 'solver', 'open');
-    await run(`INSERT INTO acceptances (bounty_id, pull_number, commit_sha, accepted_at) VALUES (?, 1, ?, '2026-11-03T00:00:00.000Z')`, id, base);
+    await run(`INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at) VALUES (?, 1, ?, 1, '2026-11-03T00:00:00.000Z')`, id, base);
     if (paid) await run(`INSERT INTO charges (bounty_id, state, pull_number, solver, account_id, amount, payment_method, payment_intent, at) VALUES (?, 'paid', 1, 'solver', 'acct_x', 45, NULL, 'pi_x', 1793880000000)`, id);
     await run(`UPDATE bounties SET gone_at = '2026-11-04T00:00:00.000Z', title = '', task = '', repository = '', issue_number = 0, work_commit = '', issue_state = 'closed' WHERE id = ?`, id);
   }));
