@@ -48,7 +48,7 @@ describe('AC1 — accept records the choice, close ends the bounty', { timeout: 
     const sha = g.pr('solver');
     const accepted = acceptBounty(g.repo, g.id, 1, sha);
     const result = closeBounty(g.repo, g.id);
-    expect(result.lines).toEqual([`Closed: ${g.id}.`, ...accepted.lines]);
+    expect(result.lines).toEqual([`Closed: ${g.id}.`, ...accepted.lines, `Branch removed: ${branchOf(g)}`, '1 open pull request was closed with it.']);
     expect(result).toMatchObject({ outcome: 'accepted', accepted: { n: 1 }, branchKept: null });
     expect(Object.keys(closeDocument(result, result.lines, []))).toEqual(expect.arrayContaining(['outcome', 'accepted', 'recorded', 'branchKept']));
     expect(issueState(g)).toBe('closed');
@@ -66,6 +66,21 @@ describe('AC1 — accept records the choice, close ends the bounty', { timeout: 
     expect(issueState(g)).toBe('closed');
     expect(tipOf(g)).toBe('');
     expect(comments(g)).toEqual([]);
+  }));
+
+  it('close names the removed branch, and how many open pull requests went with it', reward(g => {
+    g.pr('solver');
+    g.pr('other');
+    const result = closeBounty(g.repo, g.id);
+    expect(result.lines).toEqual([`Closed: ${g.id}. Nothing was accepted.`, `Branch removed: ${branchOf(g)}`, '2 open pull requests were closed with it.']);
+    expect(result.branchKept).toBeNull();
+    expect(tipOf(g)).toBe('');
+    // The branch is gone already: nothing is said of it.
+    expect(closeBounty(g.repo, g.id).lines).toEqual([`Closed already: ${g.id}.`]);
+  }));
+
+  it('close with no open pull request names the removed branch only', reward(g => {
+    expect(closeBounty(g.repo, g.id).lines).toEqual([`Closed: ${g.id}. Nothing was accepted.`, `Branch removed: ${branchOf(g)}`]);
   }));
 
   // @guards D5

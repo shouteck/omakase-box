@@ -6,7 +6,7 @@ import { acceptanceFor, acceptedLines, checkAccept, recordAcceptance, setIssueSt
 import { checkSolutionTree } from './collect.js';
 import { BountyRefused } from './errors.js';
 import { boardAddress, boardUnreachable, rewardOf, websiteDown } from './board.js';
-import { api, apiOnce, invalid, isObject, remoteBranchSha, remoteGit, signedAccount } from './gh.js';
+import { api, apiOnce, invalid, isObject, pages, remoteBranchSha, remoteGit, signedAccount } from './gh.js';
 import { gitOutcome } from './git.js';
 import { mainBranch, notYours } from './github-bounty.js';
 import { loadRecord, saveRecord, type Acceptance, type BountyRecord } from './record.js';
@@ -48,17 +48,34 @@ function keptBy(root: string, record: BountyRecord, tip: string): string | null 
   return status === 'behind' || status === 'identical' ? null : `Branch kept: ${record.github.branch} has commits that are not in main`;
 }
 
+/** What became of the branch: the line saying why it stays, or null when it is gone; and what `close` prints about it. */
+export interface Finished { readonly kept: string | null; readonly lines: readonly string[] }
+const stays = (kept: string): Finished => ({ kept, lines: [kept] });
+
+/** How many pull requests into the branch are open. GitHub closes them with it. Null when the list could not be read: that
+    stops nothing. Read anew, never from this run's earlier list: `close` may just have made one merged. */
+function openPulls(root: string, repository: string, branch: string): number | null {
+  try {
+    return pages(root, `repos/${repository}/pulls?state=open&base=${encodeURIComponent(branch)}`).filter(pull => isObject(pull) && pull['state'] !== 'closed' && typeof pull['merged_at'] !== 'string').length;
+  } catch (error) {
+    if (!(error instanceof BountyRefused)) throw error;
+    return null;
+  }
+}
+
+const closedWithIt = (open: number | null): string[] => open === null ? ['GitHub closes any open pull request into it.']
+  : open === 0 ? [] : [open === 1 ? '1 open pull request was closed with it.' : `${open} open pull requests were closed with it.`];
+
 /**
  * Finishes the bounty branch. With a solution accepted, merged here by the poster and containing the branch's tip, the head
  * is pushed to the branch without force, so GitHub marks its pull request merged; the branch is not removed before that
- * mark. In every other case nothing is pushed. Returns the line saying the branch was kept, or null when it is gone. A stop
- * is not a failure.
+ * mark. In every other case nothing is pushed. A stop is not a failure.
  */
-export function finishBranch(root: string, record: BountyRecord, accepted: Acceptance | undefined): string | null {
+export function finishBranch(root: string, record: BountyRecord, accepted: Acceptance | undefined): Finished {
   const { repository, branch } = record.github;
   try {
     let tip = remoteBranchSha(root, repository, branch);
-    if (tip === null) return null;
+    if (tip === null) return { kept: null, lines: [] };
     if (accepted !== undefined) {
       let pull = readPull(root, repository, accepted.n);
       if (!pull.merged && pull.open && held(root, record, accepted.commit) && isAncestor(root, tip, accepted.commit)) {
@@ -67,7 +84,7 @@ export function finishBranch(root: string, record: BountyRecord, accepted: Accep
           try { remoteGit(root, repository, ['push', `${accepted.commit}:refs/heads/${branch}`]); }
           catch (error) {
             if (!(error instanceof BountyRefused)) throw error;
-            return keptFor(record, 'the push was refused');
+            return stays(keptFor(record, 'the push was refused'));
           }
           tip = accepted.commit;
           // Real GitHub marks a moment after the push (seen in the sandbox, BT51).
@@ -78,17 +95,18 @@ export function finishBranch(root: string, record: BountyRecord, accepted: Accep
             pull = readPull(root, repository, accepted.n);
           }
         }
-        if (!pull.merged) return keptFor(record, 'its pull request is not marked merged');
+        if (!pull.merged) return stays(keptFor(record, 'its pull request is not marked merged'));
       }
     }
     const kept = keptBy(root, record, tip);
-    if (kept !== null) return kept;
+    if (kept !== null) return stays(kept);
+    const open = openPulls(root, repository, branch);
     // Conditional on the tip just checked: a commit pushed meanwhile is not lost.
     remoteGit(root, repository, ['push', `--force-with-lease=refs/heads/${branch}:${tip}`, `:refs/heads/${branch}`]);
-    return null;
+    return { kept: null, lines: [`Branch removed: ${branch}`, ...closedWithIt(open)] };
   } catch (error) {
     if (!(error instanceof BountyRefused)) throw error;
-    return keptFor(record, error.reason);
+    return stays(keptFor(record, error.reason));
   }
 }
 
@@ -122,9 +140,9 @@ export interface CloseResult {
   readonly lines: readonly string[];
 }
 
-const closed = (id: string, outcome: 'closed' | 'already-closed', branchKept: string | null): CloseResult => ({
-  id, outcome, accepted: null, recorded: null, branchKept,
-  lines: [outcome === 'closed' ? `Closed: ${id}. Nothing was accepted.` : `Closed already: ${id}.`, ...(branchKept === null ? [] : [branchKept])]
+const closed = (id: string, outcome: 'closed' | 'already-closed', branch: Finished): CloseResult => ({
+  id, outcome, accepted: null, recorded: null, branchKept: branch.kept,
+  lines: [outcome === 'closed' ? `Closed: ${id}. Nothing was accepted.` : `Closed already: ${id}.`, ...branch.lines]
 });
 
 export function closeBounty(root: string, id: string): CloseResult {
@@ -143,9 +161,9 @@ export function closeBounty(root: string, id: string): CloseResult {
     const website: Website = { recorded: boardAddress() === '' ? null : true };
     // The issue first, then the branch: a stop in between is finished by running `close` again.
     if (!wasClosed) setIssueState(root, repository, number, 'closed');
-    const kept = finishBranch(root, record, accepted);
+    const branch = finishBranch(root, record, accepted);
     const first = wasClosed ? `Closed already: ${id}.` : `Closed: ${id}.`;
-    return { id, outcome: 'accepted', accepted, recorded: website.recorded, branchKept: kept, lines: [first, ...acceptedLines(record, accepted.n, accepted.solver, website), ...(kept === null ? [] : [kept])] };
+    return { id, outcome: 'accepted', accepted, recorded: website.recorded, branchKept: branch.kept, lines: [first, ...acceptedLines(record, accepted.n, accepted.solver, website), ...branch.lines] };
   }
   const already = publication.issueState === 'closed';
   if (!already) setIssueState(root, repository, number, 'closed');

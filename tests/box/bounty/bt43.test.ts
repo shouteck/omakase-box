@@ -827,7 +827,7 @@ describe('BT43 a solver\'s commit subject (correction 4)', () => {
     const closed = inRepo(repo, ['close', later]);
     expect(closed.status, closed.stderr).toBe(0);
     expect(rawGuarded(closed.stdout)).toEqual([]);
-    expect(outputLines(closed.stdout)).toEqual([`Closed: ${later}. Nothing was accepted.`]);
+    expect(outputLines(closed.stdout)).toEqual([`Closed: ${later}. Nothing was accepted.`, `Branch removed: box-bounty/${later}`]);
     expect(nextLines(closed.stdout).filter(line => line.includes('approved'))).toEqual([]);
     for (const comment of state().comments) expect(comment.body).not.toContain('approved by the owner');
   }));

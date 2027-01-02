@@ -60,7 +60,10 @@ describe('AP1 — accept records the choice, close finishes', { timeout: 120000 
     expect(result.lines.at(-1)).toContain('$5');
     expect(tipOf(g)).toBe(tip);
     expect(marked(g)).toBe(false);
-    expect(closeBounty(g.repo, g.id).branchKept).toBeNull();
+    const closed = closeBounty(g.repo, g.id);
+    expect(closed.branchKept).toBeNull();
+    // Marked merged, so it is not one that the removal closed.
+    expect(closed.lines.at(-1)).toBe(`Branch removed: ${branchOf(g)}`);
     expect(head(g)).toBe(merged);
     ended(g, sha);
   }, 'Repair app', undefined, 5));

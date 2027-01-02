@@ -641,7 +641,10 @@ it, or is in `HEAD`, in this copy's main branch, or in GitHub's default branch. 
 `Branch kept: <branch> has commits that are not in main`. The removal holds only for the tip just checked. A branch that
 stays is not a failure of the command: one line says why.
 
-GitHub closes the open pull requests into a removed branch. The accepted solution stays accepted and owed.
+A removed branch is named: `Branch removed: <branch>`. GitHub closes the open pull requests into it, so the next line says
+how many there were: `<n> open pull requests were closed with it.` It is left out when there were none, and is
+`GitHub closes any open pull request into it.` when they could not be read, which stops nothing. The accepted solution
+stays accepted and owed.
 
 `accept` and `close` write no comment but the accept comment and never rewrite the
 issue.
@@ -728,7 +731,8 @@ its checks again on the commit named.
   solver's diff inside a labelled block, marked as theirs. `--full` prints
   a large change.
 - `accept <id> <n> <commit>` accepts the named solution; it does not merge it.
-- `close <id>` closes the issue and removes the bounty branch; if you accepted nothing, no reward is paid. Closing again does
+- `close <id>` closes the issue and removes the bounty branch, unless commits on it would be lost. It says which, and
+  how many open pull requests were closed with the branch. If you accepted nothing, no reward is paid. Closing again does
   whatever is still missing.
 
 ## The answer comes back
