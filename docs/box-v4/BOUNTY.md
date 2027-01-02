@@ -346,8 +346,9 @@ first, since your own filters, merge drivers and hooks run on that merge.
 3. It prints who was accepted and the payment line.
 
 Running it again on the same solution posts no second comment and prints the same. The issue stays open until
-`close`, which ends the bounty and removes its branch (below). An accepted bounty takes no further solution, whether
-its issue is open or closed: the acceptance says that.
+`close`, which ends the bounty and removes its branch (below). While the issue is open,
+others can still `take` the bounty and `submit` a solution; both say which one is accepted. A later solution earns
+nothing: the acceptance stands.
 
 ## Post and collect on GitHub
 

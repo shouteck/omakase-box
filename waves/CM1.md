@@ -9,6 +9,7 @@ Base: `084f1bb4` (`origin/master`) · Branch: `shouteck/close-says-what`
 - GitHub closes the open pull requests into a removed branch. `close` counts them just before and prints
   `<n> open pull requests were closed with it.`, and nothing when there are none.
 - When the branch is removed and when it stays, and everything in `--json` but `lines`, is as before.
+- `BOUNTY.md` no longer says that an accepted bounty takes no further solution. SA1 changed that and missed the sentence.
 
 ## Known limits
 
