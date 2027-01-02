@@ -374,7 +374,9 @@ async function solutionsOf(env: Env, viewer: Viewer, now: number) {
   const hidden = (await env.DB.prepare(`SELECT b.id, b.amount, b.poster, p.number, p.opened_at FROM bounties b JOIN pull_requests p ON p.bounty_id = b.id
     WHERE b.gone_at IS NOT NULL AND p.author_id = ? AND (b.poster_id IS NULL OR b.poster_id != ?) GROUP BY b.id ORDER BY p.opened_at DESC, b.id LIMIT ?`)
     .bind(viewer.github_id, viewer.github_id, OWN_MAX).all<{ id: string; amount: number; poster: string; number: number; opened_at: string }>()).results;
-  const lost = (await Promise.all(hidden.map(async row => (await loadPayments(env.DB, 'b.id = ?', row.id))[0]))).flatMap((input, index) => {
+  type Lost = { id: string; title: string; repository: string; issue_number: number; pull_number: number; gone: number; created_at: string; reward: number; from: string }
+    & ({ stage: 'due'; since: string } | { stage: 'paid'; settled: 'disputed' } | { stage: 'paid'; paid_by: string; paid_at: string });
+  const lost = (await Promise.all(hidden.map(async row => (await loadPayments(env.DB, 'b.id = ?', row.id))[0]))).flatMap((input, index): Lost[] => {
     const row = hidden[index]!;
     const payment = input === undefined ? null : paymentOf(input);
     if (input === undefined || payment === null || payment.owed === null || !same(payment.owed.to, viewer.login)) return [];

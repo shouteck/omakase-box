@@ -18,7 +18,7 @@ export async function websiteAnswer(id: string, seed: (run: Run) => Promise<void
   const db = localDb(SCHEMA);
   try {
     await seed(async (sql, ...values) => { await db.prepare(sql).bind(...values).run(); });
-    const detail = await bountyDetail({ DB: db } as never, id, WEBSITE_NOW, WEBSITE_ORIGIN);
+    const detail = await bountyDetail({ DB: db } as never, id, WEBSITE_NOW, WEBSITE_ORIGIN, true);
     if (detail === null) throw new Error(`the website does not answer for ${id}`);
     return JSON.parse(JSON.stringify(detail)) as Record<string, unknown>;
   } finally {

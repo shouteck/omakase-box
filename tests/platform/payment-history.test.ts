@@ -39,7 +39,7 @@ beforeEach(async () => {
 afterEach(async () => { vi.restoreAllMocks(); await stripe.stop(); await paypal.stop(); await r.close(); });
 
 const ticks = async (count: number) => { for (let turn = 0; turn < count; turn += 1) { r.clock.at += MINUTE; await refresh(r.env); await settleCharges(r.env); await settlePayPal(r.env); } };
-const held = async (id = POSTED) => await r.env.DB.prepare('SELECT 1 AS yes FROM bounties WHERE id = ?').bind(id).first() !== null;
+const held = async (id = POSTED) => await r.env.DB.prepare('SELECT 1 AS yes FROM bounties WHERE id = ? AND gone_at IS NULL').bind(id).first() !== null;
 
 describe.each(['stripe'] as const)('payment history: %s', rail => {
   const count = () => (rail === 'stripe' ? stripe.charged() : paypal.captures).length;

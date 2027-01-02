@@ -420,7 +420,7 @@ describe('visibility, on the real routes', () => {
   });
 
   // @guards BD1
-  it('a private repository: the payment answer is gone, and the payee\'s answer is kept but not shown', async () => {
+  it('a private repository: the payment answer stays, without a method or a word of the repository', async () => {
     await saveQuill(await signIn(PAYEE));
     await recordByHand(r.env.DB, STATE_IDS.owed, PAYEE.login, new Date(NOW).toISOString());
     const payee = await signIn(PAYEE);
@@ -428,8 +428,11 @@ describe('visibility, on the real routes', () => {
     r.standin.repositories.get('example-tidepool/ledger-lite')!.visibility = 'private';
     r.clock.at += 6 * MINUTE;
     const gone = await send(await signIn(OWNER), `/api/bounties/${STATE_IDS.owed}/payment`);
-    expect(gone.status).toBe(404);
-    expect(await gone.text()).not.toContain(SECRET_EMAIL);
+    expect(gone.status).toBe(200);
+    const said = await gone.text();
+    expect(said).not.toContain(SECRET_EMAIL);
+    expect(said).not.toContain('ledger-lite');
+    expect(JSON.parse(said).title).toBe('Bounty no longer on GitHub');
     expect((await r.env.DB.prepare('SELECT COUNT(*) AS n FROM receipts').first<{ n: number }>())?.n).toBe(1);
   });
 });

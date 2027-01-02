@@ -504,16 +504,17 @@ export function readBoardFacts(root: string, onlyId?: string, amountsFor: readon
     const answers = readDetails(ids);
     const asked = boardScope(root).filter(record => ids.includes(record.id) && !fresh(storedFact(root, record.id)));
     // Why one is not listed, read from GitHub once and not again when the facts are kept a second time.
-    const why = new Map(asked.flatMap(({ id, github }) => {
+    type Why = { readonly aboveMaximum?: true; readonly projectPrivate?: true; readonly branchDeleted?: true };
+    const why = new Map(asked.flatMap(({ id, github }): (readonly [string, Why])[] => {
       const reply = answers[ids.indexOf(id)]!;
       if ('failed' in reply) return [];
       if (reply.status !== 404) {
         const bounty = jsonOf(reply)?.['bounty'];
-        return isObject(bounty) && bounty['gone'] === true && projectPrivate(root, github) ? [[id, { projectPrivate: true as const }] as const] : [];
+        return isObject(bounty) && bounty['gone'] === true && projectPrivate(root, github) ? [[id, { projectPrivate: true }]] : [];
       }
-      return [[id, aboveMaximumOf(reply.text, github.repository, github.issue?.number) ? { aboveMaximum: true as const }
-        : projectPrivate(root, github) ? { projectPrivate: true as const }
-          : github.issueState === 'open' && branchDeleted(root, github) ? { branchDeleted: true as const } : {}] as const];
+      return [[id, aboveMaximumOf(reply.text, github.repository, github.issue?.number) ? { aboveMaximum: true }
+        : projectPrivate(root, github) ? { projectPrivate: true }
+          : github.issueState === 'open' && branchDeleted(root, github) ? { branchDeleted: true } : {}]];
     }));
     const factsFor = (payee: (id: string) => string | null) => asked.map(({ id }): { id: string; fact: BoardFact } => {
       const reply = answers[ids.indexOf(id)]!;

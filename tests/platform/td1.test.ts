@@ -476,9 +476,9 @@ describe('TD1 rule 8: the paces of a read', () => {
   });
 
   it.each([
-    ['its issue is deleted', () => { r.standin.issues = []; }, false],
-    ['its label is taken off', () => { issueOf(1).unlabelled = true; }, true]
-  ])('a paid bounty is not asked about; after the changed call, because %s, it ends as before', async (_name, change, stays) => {
+    ['its issue is deleted', () => { r.standin.issues = []; }, true],
+    ['its label is taken off', () => { issueOf(1).unlabelled = true; }, false]
+  ])('a paid bounty is not asked about; after the changed call, because %s, it stays paid', async (_name, change, gone) => {
     await ready();
     merge(1); await read(); await settle(); await read(HOUR);
     expect([await stateOf(1), await inCircle(1)]).toEqual(['paid', false]);
@@ -486,7 +486,8 @@ describe('TD1 rule 8: the paces of a read', () => {
     await read(); await read();
     expect(await one('SELECT 1 AS yes FROM bounties WHERE id = ?', idOf(1))).not.toBeNull();
     expect(await changed(1)).toBe(204);
-    expect(await one('SELECT 1 AS yes FROM bounties WHERE id = ?', idOf(1)) !== null).toBe(stays);
+    expect((await one('SELECT gone_at FROM bounties WHERE id = ?', idOf(1)))!['gone_at'] !== null).toBe(gone);
+    expect([await stateOf(1), await inCircle(1)]).toEqual(['paid', false]);
   });
 });
 

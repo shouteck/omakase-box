@@ -469,19 +469,22 @@ The tool needs no account or credential for any of this:
   round: open ones, accepted ones and those closed for at most 30 days, until paid. What
   changed on an issue, its pull requests or its project is saved, so a change made
   outside the tool shows within a round (one round a minute for up to 100 bounties). An
-  issue or a project that is gone takes its bounties off the site as before, and so does a
+  issue or a project that is gone takes its open and closed bounties off the site, and so does a
   deleted bounty branch while the issue is open and nothing is accepted: nobody can solve
   it then. Putting the branch back does not list it again. A closed or an accepted bounty
-  stays as it is without its branch, which `close` removes itself. A run lists
+  stays as it is without its branch, which `close` removes itself. Once a solution is accepted
+  the bounty never leaves the site: with its issue or its project gone its page stays, and shows
+  the reward, the poster, the solver, the pull request's number and the payment, and no title,
+  task or project (`gone: true` in its answers). It is in no list, and automatic payment still pays it. A run lists
   no bounty, records no acceptance and changes no reward or payment. A project whose
   bounties are all finished is asked about when it was last read over an hour ago, so
-  one gone private still leaves the site.
+  one gone private still loses its bounties' texts.
 - **`status` says what the board shows.** It reads `/bounties/<id>.json` for every
   posted bounty it names, all in one batch under one deadline, and for the five most
   recent closed ones, and prints one line each: `Omakase Box: listed (…) · <page>`,
   `Omakase Box: not listed yet; …`, `Omakase Box: not listed, its branch was deleted on GitHub.
   Close it, then post it again.` (`board.branchDeleted` in `--json`), `Omakase Box: not listed, because the
-  project is private. Anything owed is still on omakasebox.dev/me.` (`board.projectPrivate`), `Not listed: above your maximum per bounty. …` (the
+  project is private. Anything owed is still on omakasebox.dev/me.` (`board.projectPrivate`), `Omakase Box: its page shows only the payment, because the project is private · <page>` (an accepted one; `board.gone`), `Not listed: above your maximum per bounty. …` (the
   website names this bounty's issue as over the owner's maximum; the compact status then leaves out its `none open` line);
   for an accepted one, the payment line. `status --json` carries the board's facts
   under each bounty's `board` and who pays as `owed_now.way` (`automatic`, `owner`,
@@ -538,7 +541,7 @@ An accepted solution stops nobody: while the issue is open, `take` and `submit` 
 asks GitHub for it only on an accepted bounty, and without a usable sign-in goes by the website.
 Both refuse `bounty-not-open` before anything is made or sent when the bounty is gone from GitHub: `<id> is no longer
 available: its branch was deleted on GitHub`, `…: its issue was deleted` or `…: its project is private or was
-deleted` (GitHub answers the same for both). One that is only missing from the website refuses `board-unread`: `<id> is not on Omakase
+deleted` (GitHub answers the same for both; `take` of one the website keeps only for its payment: `…: its project is private, or its issue was deleted`). One that is only missing from the website refuses `board-unread`: `<id> is not on Omakase
 Box: it was taken down or is not listed yet; nothing changed`.
 Deleting the folder is the only way to give up, and the bounty can then be
 taken again. A take file that does not read as one (or a `.git` that is not a
@@ -562,7 +565,8 @@ fetched it, or at `baseCommit`, whichever is closer to `HEAD`.
 `<id>: #<n> was accepted`, with the issue open or closed. When GitHub cannot be read it is
 `<id>: GitHub could not be read` (signed out: `<id>: GitHub could not be read: gh is not signed in`); when the website
 answers that a solution is accepted, the line says so. A bounty gone from GitHub is said in the words `submit` uses; with its
-issue or project gone the line adds `Anything you earned is still on omakasebox.dev/me`. Without the folder, the
+issue or project gone the line adds `Anything you earned is still on omakasebox.dev/me`, and once a solution is accepted it is
+the payment first, then why: `<id> accepted, you earned $5 from @<poster>. Its project is private or was deleted`. Without the folder, the
 poster's view; failing that, the bounty as the website names it and this
 account's pull request on it, so payment can still be followed. `status` with no
 id lists the folders under `<home>/omakase-box` that hold a take, with no

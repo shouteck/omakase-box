@@ -139,7 +139,8 @@ describe.each(['stripe'] as const)('PF63 through %s', provider => {
     stripe.intents.length = 0; (stripe as unknown as { keys: Map<string, unknown> }).keys.clear();
     paypal.orders.length = 0; (paypal as unknown as { byRequest: Map<string, unknown> }).byRequest.clear();
     await disappear();
-    expect(await stored()).toBeNull();
+    // KA1: it stays, without its texts, until the issue is there again.
+    expect(await r.env.DB.prepare('SELECT title, gone_at FROM bounties WHERE id = ?').bind(ID).first()).toMatchObject({ title: '', gone_at: expect.any(String) });
     r.standin.issues.push(issue); await read(); await settle();
     expect(await stored()).toBe(PROMISED);
     expect(asked()).toEqual([]);
@@ -182,12 +183,11 @@ describe('PF63: what is said and kept', () => {
     expect((await get(`/bounties/${ID}.json`)).bounty.reward).toEqual({ amount: PROMISED, currency: 'USD' });
   });
 
-  it.each([['still listed', 0], ['already off the board', 1]])('a repository gone private leaves nothing of its rewards, keeps its payment record and shows neither: %s', async (_name, kept) => {
+  it.each([['still listed', 0], ['its issue already deleted', 1]])('a repository gone private: a paid bounty keeps its page with the reward and the payment, and nothing of the repository: %s', async (_name, first) => {
     await owned('stripe', PROMISED);
     merge(); await read(); await settle();
     expect(asked()).toEqual([PROMISED]);
-    if (kept === 1) await disappear();
-    expect((await r.env.DB.prepare(`SELECT key FROM meta WHERE key LIKE 'reward_%'`).all()).results).toHaveLength(kept);
+    if (first === 1) await disappear();
     expect((await r.env.DB.prepare('SELECT state FROM charges').all()).results).toHaveLength(1);
     r.standin.repositories.get(REPO)!.visibility = 'private';
     // A project with no bounty in the circle is asked about once it was last read over an hour ago.
@@ -195,6 +195,10 @@ describe('PF63: what is said and kept', () => {
     await read();
     expect((await r.env.DB.prepare(`SELECT key FROM meta WHERE key LIKE 'reward_%'`).all()).results).toEqual([]);
     expect((await r.env.DB.prepare('SELECT bounty_id, state, amount FROM charges').all()).results).toEqual([{ bounty_id: ID, state: 'paid', amount: PROMISED }]);
-    for (const path of [`/api/bounties/${ID}`, `/api/bounties/${ID}/payment`, `/bounties/${ID}.json`]) expect((await handle(new Request(`${ORIGIN}${path}`), r.env)).status, path).toBe(404);
+    for (const path of [`/api/bounties/${ID}`, `/api/bounties/${ID}/payment`, `/bounties/${ID}.json`]) {
+      const answer = await handle(new Request(`${ORIGIN}${path}`), r.env);
+      expect(answer.status, path).toBe(200);
+      expect(await answer.text(), path).not.toContain(REPO);
+    }
   });
 });

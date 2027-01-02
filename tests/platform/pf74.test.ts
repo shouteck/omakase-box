@@ -300,7 +300,7 @@ describe('what is owed stays', () => {
   const deleted = async () => { r.standin.issues = []; await env.DB.prepare(`UPDATE bounties SET issue_state = 'open', mark = '' WHERE id = ?`).bind(ID).run(); await nextRead(); };
   const goPrivate = async () => { r.standin.repositories.set(REPOSITORY, { language: 'TypeScript', visibility: 'private' }); await nextRead(); r.clock.at += 24 * 60 * MINUTE; await refreshUntilDone(r); };
 
-  it.each([['the issue is deleted', deleted], ['the repository is private', goPrivate]] as const)('%s: kept without any text, and on the two people\'s pages only', async (_name, happen) => {
+  it.each([['the issue is deleted', deleted], ['the repository is private', goPrivate]] as const)('%s: kept without any text, on the two people\'s pages', async (_name, happen) => {
     const { owner, solver } = await owed();
     await happen();
     const row = (await bountyRow())!;
@@ -313,7 +313,7 @@ describe('what is owed stays', () => {
     expect((await get(`/api/bounties/${ID}/payment`, solver)).status).toBe(200);
   });
 
-  it('no public address shows its id or its people', async () => {
+  it('only its own addresses show it, and no address shows a word of it or its repository', async () => {
     const { owner } = await owed();
     await goPrivate();
     expect((await bountyRow())!.gone_at).not.toBeNull();
@@ -324,26 +324,28 @@ describe('what is owed stays', () => {
     for (const [index, text] of answers.entries()) {
       // An answer that says the asked address is not there may repeat what was asked.
       const shown = text.replace(/"(error|asked)":"[^"]*"/g, '');
-      expect([index, shown.includes(SOLVER), shown.includes(OWNER), /"id":"bt-00000000000a"/.test(shown), shown.includes('Secret')]).toEqual([index, false, false, false, false]);
+      // Its own page's three answers, and get_bounty: the people and the payment.
+      const own = [8, 9, 10, 16].includes(index);
+      expect([index, shown.includes(SOLVER), shown.includes(OWNER), shown.includes('Secret'), shown.includes('example-org')]).toEqual([index, own, own, false, false]);
     }
-    expect((await get(`/api/bounties/${ID}`, owner)).status).toBe(404);
+    expect((await get(`/api/bounties/${ID}`, owner)).status).toBe(200);
   });
 
-  it('never charged automatically while gone, and the owner pays it from their page', async () => {
+  it('charged automatically while gone, once, and its row stays', async () => {
     const owner = await ownerOn();
     const account = await solverReady();
     await merged();
     await deleted();
     await settleCharges(env);
-    expect(s.charged(account)).toHaveLength(0);
-    expect((await post(`/api/bounties/${ID}/payment`, owner, { method: 'saved_card', reward: 45 })).body.state).toBe('paid');
-    expect(s.charged(account)).toHaveLength(1);
+    await settleCharges(env);
+    expect(s.charged(account)).toMatchObject([{ amount: 4500 }]);
     await nextRead();
-    expect(await bountyRow()).toBeNull();
+    expect(await bountyRow()).toMatchObject({ title: '', gone_at: expect.any(String) });
+    expect((await me(owner)).bounties.list).toMatchObject([{ id: ID, title: GONE_TITLE, stage: 'paid', paid_by: 'Stripe, automatic', gone: 7 }]);
     expect(await stateOf()).toBe('paid');
   });
 
-  it('a claim the owner asked for is not sent again for a bounty that is gone', async () => {
+  it('a claim the owner asked for is finished for a bounty that is gone, once', async () => {
     const owner = await ownerOn();
     const account = await solverReady();
     await merged();
@@ -353,23 +355,26 @@ describe('what is owed stays', () => {
     expect(await stateOf()).toBe('charging');
     await deleted();
     await settleCharges(env);
-    expect(s.charged(account)).toHaveLength(0);
+    await settleCharges(env);
+    expect(s.charged(account)).toHaveLength(1);
+    expect(await stateOf()).toBe('paid');
   });
 
-  it('the solver says they were paid: what is left of the row goes', async () => {
+  it('the solver says they were paid: the row stays, paid', async () => {
     const { solver } = await owed();
     await deleted();
     expect((await post(`/api/bounties/${ID}/receipt`, solver, { says: 'received' })).status).toBe(200);
     await nextRead();
-    expect(await bountyRow()).toBeNull();
+    expect(await bountyRow()).toMatchObject({ title: '', gone_at: expect.any(String) });
+    expect((await me(solver)).solutions.list).toMatchObject([{ id: ID, title: GONE_TITLE, stage: 'paid', gone: 7 }]);
   });
 
-  it('the Stripe page returns to Your page', async () => {
+  it('the Stripe page returns to the bounty\'s page', async () => {
     const { owner } = await owed();
     await solverReady();
     await deleted();
     expect((await post(`/api/bounties/${ID}/payment`, owner, { method: 'stripe' })).status).toBe(200);
-    expect(s.sent.filter(call => call.path === '/v1/checkout/sessions').at(-1)!.form.get('success_url')).toBe(`${ORIGIN}/me/`);
+    expect(s.sent.filter(call => call.path === '/v1/checkout/sessions').at(-1)!.form.get('success_url')).toBe(`${ORIGIN}/b/${ID}/`);
   });
 
   it('public again with the same issue: the mark is cleared and the texts come back', async () => {
@@ -515,7 +520,7 @@ describe('the owner\'s list with a gone bounty owed', () => {
     expect(dueSum(body.bounties.list)).toBe(body.you_owe.reduce((sum: number, row: { amount: number }) => sum + row.amount, 0));
   });
 
-  it('once the gone one is paid it is not in the list; the other one still is, once', async () => {
+  it('once the gone one is paid it is in the list as paid; the other one is still due; each once', async () => {
     const owner = await ownerOn();
     const account = await solverReady();
     await merged(issue(), other());
@@ -523,8 +528,7 @@ describe('the owner\'s list with a gone bounty owed', () => {
     expect((await post(`/api/bounties/${ID}/payment`, owner, { method: 'saved_card', reward: 45 })).body.state).toBe('paid');
     expect(s.charged(account)).toHaveLength(1);
     await nextRead();
-    const ids = (await me(owner)).bounties.list.map((row: { id: string }) => row.id);
-    expect(ids.filter((id: string) => id === ID)).toHaveLength(0);
-    expect(ids.filter((id: string) => id === OTHER)).toHaveLength(1);
+    const list = (await me(owner)).bounties.list as { id: string; stage: string }[];
+    expect(list.map(row => [row.id, row.stage]).sort()).toEqual([[ID, 'paid'], [OTHER, 'due']]);
   });
 });
