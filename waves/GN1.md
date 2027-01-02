@@ -32,3 +32,4 @@ Base: `dc1e39ac` (`origin/master`) · Branch: `shouteck/gone-bounties`
 ## Changed expectations
 - fx1.test.ts::an id the website does not know is still to be checked — the refusal has clearer words and no longer says `nothing was taken`, which `submit` printed too
 - pf5.test.ts::asks for every open bounty in one batch and keeps each one's facts — five of its six bounties are issues without a branch, and their line now says so
+- tests/box/bounty/bt61-text.snapshot.json — `look` of an id the poster has no bounty for also says that GitHub has no issue of theirs for it

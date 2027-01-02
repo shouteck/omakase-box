@@ -106,7 +106,7 @@
       "1"
     ],
     "stdout": "",
-    "stderr": "look refused (unknown-bounty): no bounty <id> — this project has no record for it\n",
+    "stderr": "look refused (unknown-bounty): no bounty <id> — this project has no record for it, and you have no issue for it on GitHub\n",
     "status": 3
   },
   {
