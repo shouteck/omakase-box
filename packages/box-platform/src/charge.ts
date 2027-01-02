@@ -8,7 +8,7 @@ import { CHARGE_WORDS, endedWords, type ChargeState } from './charge-words.js';
 import { BudgetSpent, type Env, GitHub, GitHubUnavailable } from './github.js';
 import { notCounted, type AcceptedPull } from './payments.js';
 import { accountGone, errorCode, errorWords, isCardError, stripe, StripeUnavailable, stripeOn } from './stripe.js';
-import { getMeta, IS_OPEN, isGone, log, runAll, setMeta, SOLVER_SAID, type Statement } from './store.js';
+import { getMeta, IS_OPEN, log, runAll, setMeta, SOLVER_SAID, type Statement } from './store.js';
 import { acceptedOf } from './accept.js';
 import { DUE_CONDITIONS, DUE_STATES, LOOK_AGAIN_MS, payLine, pictureLine } from './to-do.js';
 
@@ -361,8 +361,8 @@ async function reconcileCharge(env: Env, now: number): Promise<boolean> {
   if (found?.paid != null) return paid(found.paid);
   if (found?.disputed !== undefined) return paid(found.disputed, 'disputed');
   if (found?.unfinished === true) return false;
-  // A bounty off the board keeps its charge row: what was started is still looked up, and nothing new is taken.
-  const onBoard = await db.prepare('SELECT 1 AS yes FROM bounties WHERE id = ? AND gone_at IS NULL').bind(held.bounty_id).first() !== null;
+  // A bounty off the website keeps its charge row: what was started is still looked up, and nothing new is taken.
+  const onBoard = await db.prepare('SELECT 1 AS yes FROM bounties WHERE id = ?').bind(held.bounty_id).first() !== null;
   const asked = held.origin === 'owner';
   // Only the accepted pull request can be claimed again. The attempt asks Stripe for an earlier payment before it charges.
   const retry = onBoard && held.recorded !== 1 && held.customer_id !== null && (await acceptedOf(env, held.bounty_id))?.pull_number === held.pull_number
@@ -685,7 +685,7 @@ export async function authenticationPage(env: Env, id: string, origin: string, n
   if (first?.state === 'disputed') await saveCharge(env, id, 'disputed', { number: row.pull_number } as Owed, row.account_id, null, first.payment_intent, row.amount, now);
   if (first !== null) return { error: first.state === 'disputed' ? `${endedWords('disputed')} Nothing was charged.` : CHARGE_WORDS[first.state as 'solver-disconnected' | 'solver-not-ready'] };
   // The key names what this page replaces, so clicks at once share one page.
-  const session = await stripe(env, 'POST', '/v1/checkout/sessions', checkoutForm(id, row.amount, row.pull_number, await backTo(env, id, origin)), { ...on, idempotency: `pf11/${id}/authenticate/${held ?? 'first'}${await afterRefund(env, id)}` });
+  const session = await stripe(env, 'POST', '/v1/checkout/sessions', checkoutForm(id, row.amount, row.pull_number, backTo(id, origin)), { ...on, idempotency: `pf11/${id}/authenticate/${held ?? 'first'}${await afterRefund(env, id)}` });
   if (session.status !== 200 || typeof session.json['url'] !== 'string' || typeof session.json['id'] !== 'string') return { error: `${errorWords(session)} Nothing was charged.` };
   return holdPage(env, id, 'owner-must-authenticate', row.at, { id: session.json['id'], url: session.json['url'], account: row.account_id }, now);
 }
@@ -732,7 +732,7 @@ async function holdPage(env: Env, id: string, state: 'owner-paying' | 'owner-mus
 
 // ---- the owner's own click (PF13) ---------------------------------------------
 
-const backTo = async (env: Env, id: string, origin: string): Promise<string> => `${origin}${await isGone(env.DB, id) ? '/me/' : `/b/${id}/`}`;
+const backTo = (id: string, origin: string): string => `${origin}/b/${id}/`;
 
 export type PayFacts = Pick<ChargeFacts, 'amount' | 'poster' | 'poster_id' | 'landed' | 'solver' | 'recorded'> & { state: ChargeState | null; provider?: 'Stripe' | 'PayPal';
   /** The amount a request names, when it names one. It is only compared: what is charged is `amount`. */
@@ -879,7 +879,7 @@ export async function openPayPage(env: Env, id: string, origin: string, now: num
   const now_held = await claimPage(env, id, row, pull, account, amount, null, held, now);
   if (now_held === null) return { error: 'A charge has been started and has not finished. Nothing more was charged. Next: reload this page in a few minutes.' };
   const asked = await pageAsked(env, id, `pf13/${id}/pay/${held ?? await afterFreed(env, id)}${await afterRefund(env, id)}`, `${account} ${amount} ${pull.number} ${origin}`, Math.floor(now_held.at / 1000) + PAGE_MINUTES * 60, now);
-  const session = await stripe(env, 'POST', '/v1/checkout/sessions', { ...checkoutForm(id, amount, pull.number, await backTo(env, id, origin)), expires_at: String(asked.expires) }, { account, idempotency: asked.key });
+  const session = await stripe(env, 'POST', '/v1/checkout/sessions', { ...checkoutForm(id, amount, pull.number, backTo(id, origin)), expires_at: String(asked.expires) }, { account, idempotency: asked.key });
   if (session.status !== 200 || typeof session.json['url'] !== 'string' || typeof session.json['id'] !== 'string') {
     await setMeta(env.DB, `page_asked/${id}`, JSON.stringify({ ...asked, expires: 0 })); // No page came of it: the next click asks under another key.
     return { error: `${errorWords(session)} Nothing was charged.` };

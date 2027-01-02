@@ -116,6 +116,9 @@ export default function PaymentCard({ id, b, amount, state, issue, onView }) {
   // The prompt names this bounty's own address on the board. Its wording is approved by the owner.
   const copy = `Solve this bounty with Omakase Box: ${typeof window === 'undefined' ? '' : window.location.origin}/b/${b.id}/`;
 
+  // A bounty no longer on GitHub has no issue to open.
+  const onGitHub = issue === null ? null : <a href={issue} rel="nofollow noopener" data-issue className="btn line w" style={{ marginTop: 12 }}><GitHubMark size={16} /><span>View on GitHub</span></a>;
+
   // Not read yet, or no answer: the amount, the GitHub link and who posted it. Nothing about paying is shown until the status is read.
   if (view === null) {
     return (
@@ -129,7 +132,7 @@ export default function PaymentCard({ id, b, amount, state, issue, onView }) {
             </>
           ) : null}
         </div>
-        <a href={issue} rel="nofollow noopener" data-issue className="btn line w" style={{ marginTop: 12 }}><GitHubMark size={16} /><span>View on GitHub</span></a>
+        {onGitHub}
         <div className="facts">
           <div><PersonIcon /><span className="soft">Posted by</span><b><Avatar name={b.poster} />{b.poster}</b></div>
         </div>
@@ -161,7 +164,7 @@ export default function PaymentCard({ id, b, amount, state, issue, onView }) {
         {view?.can_authenticate ? <button type="button" onClick={() => toStripe('authenticate')} className="btn w f">Finish on Stripe</button> : null}
         {gotPaid ? <button type="button" data-got-paid onClick={() => setAnswering(true)} className="btn line w f"><span>I got paid</span></button> : null}
 
-        <a href={issue} rel="nofollow noopener" data-issue className="btn line w" style={{ marginTop: 12 }}><GitHubMark size={16} /><span>View on GitHub</span></a>
+        {onGitHub}
         {error ? <p role="alert" className="mt-3 text-sm">{error}</p> : null}
       </div>
 

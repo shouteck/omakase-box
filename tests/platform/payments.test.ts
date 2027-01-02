@@ -216,11 +216,13 @@ describe('on the real routes', () => {
   });
 
   // @guards BD1
-  it('a private repository: nothing of it is shown, and the record is kept for its return', async () => {
+  it('a private repository: nothing of it is shown, and the payment stays on its own page', async () => {
     await recordByHand(r.env.DB, ID, SOLVER, new Date(r.clock.at).toISOString(), 50);
     r.standin.repositories.get(repository)!.visibility = 'private';
     r.clock.at += 6 * MINUTE;
-    expect((await send(null, `/bounties/${ID}.json`)).status).toBe(404);
+    const kept = await (await send(null, `/bounties/${ID}.json`)).json() as any;
+    expect(kept.bounty).toMatchObject({ gone: true, poster_says: { title: '', task: '' }, repository: { name: '', language: null, url: '' }, links: { issue: '' }, payment: { recorded_paid: { by: SOLVER } } });
+    expect(JSON.stringify(kept)).not.toContain(repository);
     expect(await clicks()).toBe(1);
     expect((await (await send(null, `/bounties.json?repository=${encodeURIComponent(repository)}`)).json() as any).bounties).toEqual([]);
   });

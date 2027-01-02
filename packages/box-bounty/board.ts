@@ -155,9 +155,11 @@ export function readBountyDetail(id: string): { readonly detail: Record<string, 
 /** The website's record of the acceptance of one bounty, and whether its payment was refunded. */
 export type WebsiteRecord = Recorded & { readonly author: string; readonly refunded: boolean };
 
-/** The bounty of an answer when it is of this very issue (repository and number), or null. */
+/** The bounty of an answer when it is of this very issue (repository and number), or null. One the website keeps only for its
+    payment names no repository and no issue, so its id alone says it. */
 function bountyOf(id: string, detail: Record<string, unknown>, repository: string, number: number): Record<string, unknown> | null {
   const bounty = isObject(detail['bounty']) ? detail['bounty'] : {};
+  if (bounty['gone'] === true) return bounty['id'] === id ? bounty : null;
   const where = isObject(bounty['repository']) ? bounty['repository']['name'] : null;
   const issue = isObject(bounty['links']) ? bounty['links']['issue'] : null;
   return bounty['id'] === id && typeof where === 'string' && where.toLowerCase() === repository.toLowerCase() && typeof issue === 'string' && issue.endsWith(`/issues/${number}`) ? bounty : null;
@@ -208,6 +210,8 @@ const TELL_DEADLINE_MS = 10_000;
 export const ABOVE_MAXIMUM_LINE = 'Not listed: above your maximum per bounty. Change it: omakasebox.dev/me';
 export const NOT_LISTED_YET_LINE = 'Omakase Box: not listed yet';
 export const PROJECT_PRIVATE_LINE = 'Omakase Box: not listed, because the project is private. Anything owed is still on omakasebox.dev/me.';
+/** KA1: the website keeps the page of a bounty once a solution is accepted, without anything of its project. */
+export const PAYMENT_ONLY_LINE = 'Omakase Box: its page shows only the payment';
 export const BRANCH_DELETED_LINE = 'Omakase Box: not listed, its branch was deleted on GitHub. Close it, then post it again.';
 /** Said once by a command that got no usable answer: it then states nothing of the reward, the accepted solution or payment. */
 export const UNREACHABLE_LINE = 'Omakase Box could not be reached.';
@@ -340,7 +344,8 @@ export type BoardFact =
   /** `projectPrivate`: its project is private, and the website never shows one. `branchDeleted`: it is open and its branch is gone from GitHub, so the website took it off. `aboveMaximum`: this bounty's own issue is one the website does not list because of the owner's maximum. */
   | { readonly kind: 'not-listed'; readonly at: string; readonly aboveMaximum?: true; readonly projectPrivate?: true; readonly branchDeleted?: true }
   | {
-    readonly kind: 'listed'; readonly at: string; readonly page: string; readonly solutions: number; readonly payment: PaymentState;
+    /** `gone`: the website can no longer read its issue or project, and keeps the page for the payment. */
+    readonly kind: 'listed'; readonly gone?: true; readonly projectPrivate?: true; readonly at: string; readonly page: string; readonly solutions: number; readonly payment: PaymentState;
     readonly amount: number | null; readonly to: string | null; readonly since: string | null; readonly pullRequest: number | null;
     readonly recordedBy: string | null; readonly recordedAt: string | null; readonly solverBy: string | null; readonly solverSays: string | null; readonly solverAt: string | null;
     readonly charge?: string | null; readonly stripe?: boolean; readonly paypal?: boolean; readonly paypalCharge?: boolean;
@@ -367,7 +372,7 @@ function factFrom(id: string, detail: Record<string, unknown>, at: string, payee
   const to = loginOr(owed['to']);
   const accepted = isObject(bounty['accepted']) ? countOr(bounty['accepted']['pull_request']) : null;
   return {
-    kind: 'listed', at, page: `${boardAddress()}${pagePath(id)}`, solutions, payment: state,
+    kind: 'listed', ...(bounty['gone'] === true ? { gone: true as const } : {}), at, page: `${boardAddress()}${pagePath(id)}`, solutions, payment: state,
     amount: countOr(owed['amount']), to,
     since: dayOr(owed['since']), pullRequest: to === null ? null : accepted,
     recordedBy: loginOr(recorded['by']), recordedAt: dayOr(recorded['at']),
@@ -383,15 +388,16 @@ function factFrom(id: string, detail: Record<string, unknown>, at: string, payee
 
 /** BT109: one public read of a bounty for a solver's one-line status: the payment fact, the poster, the bounty's state, and the
     solution number the owner accepted (null when none, or when the board does not say). Never kept; never signed in. */
-export function readBountyView(id: string): { readonly fact: BoardFact; readonly poster: string | null; readonly state: string | null; readonly accepted: number | null; readonly repository: string | null; readonly issue: number | null } | null {
+export function readBountyView(id: string): { readonly fact: BoardFact; readonly poster: string | null; readonly state: string | null; readonly accepted: number | null; readonly repository: string | null; readonly issue: number | null; readonly gone: boolean } | null {
   if (boardAddress() === '') return null;
   const at = new Date().toISOString();
   const read = readBountyDetail(id);
-  if ('failed' in read) return { fact: read.notListed === true ? { kind: 'not-listed', at } : { kind: 'unreachable', at, reason: read.failed }, poster: null, state: null, accepted: null, repository: null, issue: null };
+  if ('failed' in read) return { fact: read.notListed === true ? { kind: 'not-listed', at } : { kind: 'unreachable', at, reason: read.failed }, poster: null, state: null, accepted: null, repository: null, issue: null, gone: false };
   const bounty = isObject(read.detail['bounty']) ? read.detail['bounty'] : {};
   const accepted = isObject(bounty['accepted']) ? countOr(bounty['accepted']['pull_request']) : null;
   const link = isObject(bounty['links']) && typeof bounty['links']['issue'] === 'string' ? /\/issues\/([1-9]\d{0,8})$/.exec(bounty['links']['issue']) : null;
   return {
+    gone: bounty['gone'] === true,
     issue: link === null ? null : Number(link[1]),
     fact: factFrom(id, read.detail, at) ?? { kind: 'unreachable', at, reason: 'its answer could not be read' },
     poster: loginOr(bounty['poster']),
@@ -498,12 +504,17 @@ export function readBoardFacts(root: string, onlyId?: string, amountsFor: readon
     const answers = readDetails(ids);
     const asked = boardScope(root).filter(record => ids.includes(record.id) && !fresh(storedFact(root, record.id)));
     // Why one is not listed, read from GitHub once and not again when the facts are kept a second time.
-    const why = new Map(asked.flatMap(({ id, github }) => {
+    type Why = { readonly aboveMaximum?: true; readonly projectPrivate?: true; readonly branchDeleted?: true };
+    const why = new Map(asked.flatMap(({ id, github }): (readonly [string, Why])[] => {
       const reply = answers[ids.indexOf(id)]!;
-      if ('failed' in reply || reply.status !== 404) return [];
-      return [[id, aboveMaximumOf(reply.text, github.repository, github.issue?.number) ? { aboveMaximum: true as const }
-        : projectPrivate(root, github) ? { projectPrivate: true as const }
-          : github.issueState === 'open' && branchDeleted(root, github) ? { branchDeleted: true as const } : {}] as const];
+      if ('failed' in reply) return [];
+      if (reply.status !== 404) {
+        const bounty = jsonOf(reply)?.['bounty'];
+        return isObject(bounty) && bounty['gone'] === true && projectPrivate(root, github) ? [[id, { projectPrivate: true }]] : [];
+      }
+      return [[id, aboveMaximumOf(reply.text, github.repository, github.issue?.number) ? { aboveMaximum: true }
+        : projectPrivate(root, github) ? { projectPrivate: true }
+          : github.issueState === 'open' && branchDeleted(root, github) ? { branchDeleted: true } : {}]];
     }));
     const factsFor = (payee: (id: string) => string | null) => asked.map(({ id }): { id: string; fact: BoardFact } => {
       const reply = answers[ids.indexOf(id)]!;
@@ -511,6 +522,7 @@ export function readBoardFacts(root: string, onlyId?: string, amountsFor: readon
       if (reply.status === 404) return { id, fact: { kind: 'not-listed', at, ...why.get(id) } };
       const detail = jsonOf(reply);
       const fact = detail === null ? null : factFrom(id, detail, at, payee(id));
+      if (fact?.kind === 'listed' && fact.gone === true) return { id, fact: { ...fact, ...why.get(id) } };
       return { id, fact: fact ?? { kind: 'unreachable', at, reason: reply.status === 200 ? 'its answer could not be read' : `it answered ${reply.status}` } };
     });
     const keep = (): void => {
@@ -552,6 +564,7 @@ export function boardLine(root: string, record: BountyRecord): string | null {
   if (fact === null) return null;
   if (fact.kind === 'unreachable') return websiteDown(record.id) ? null : 'Omakase Box: its answer could not be read';
   if (fact.kind === 'not-listed') return fact.aboveMaximum === true ? ABOVE_MAXIMUM_LINE : fact.projectPrivate === true ? PROJECT_PRIVATE_LINE : fact.branchDeleted === true ? BRANCH_DELETED_LINE : NOT_LISTED_YET_LINE;
+  if (fact.gone === true) return `${PAYMENT_ONLY_LINE}${fact.projectPrivate === true ? ', because the project is private' : ''} · ${fact.page}`;
   return `Omakase Box: listed (${record.github.repository}) · ${fact.page}`;
 }
 

@@ -38,7 +38,7 @@ async function callTool(env: Env, now: number, origin: string, name: unknown, ar
     return 'error' in page ? toolError(page.error) : toolResult(page);
   }
   if (name === GET_BOUNTY.name) {
-    const detail = typeof input['id'] === 'string' ? await bountyDetail(env, input['id'], now, origin) : null;
+    const detail = typeof input['id'] === 'string' ? await bountyDetail(env, input['id'], now, origin, true) : null;
     return detail === null ? toolError(NOT_ON_BOARD) : toolResult(detail);
   }
   if (name === HOW_TO_USE.name) return { content: [{ type: 'text', text: llmsText(origin) }] };

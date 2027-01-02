@@ -34,7 +34,7 @@ function View({ data }) {
   const acceptedNumber = read ? b.accepted?.pull_request ?? null : null;
   const accepted = read && (acceptedNumber !== null || b.state === 'accepted' || (pay?.payment?.owed ?? null) !== null);
   const paid = read && pay?.payment?.recorded_paid != null;
-  const reached = [true, b.solutions.length > 0, accepted, paid];
+  const reached = [true, b.solutions.length > 0 || b.gone === true, accepted, paid];
   // The last step reached is the one the bounty is in; the steps before it are done, and Paid is done once reached.
   const last = reached.lastIndexOf(true);
 
@@ -42,7 +42,7 @@ function View({ data }) {
     <>
       <SampleNote data={data} />
       {data.stale && data.read_at ? <p role="status" className="soft mb-4">GitHub can&apos;t be reached. Shown as of {fmtTime(data.read_at)} UTC.</p> : null}
-      <nav aria-label="Breadcrumb" className="crumb"><a href="/board/">Bounties</a> / <span>{b.repository}</span></nav>
+      <nav aria-label="Breadcrumb" className="crumb"><a href="/board/">Bounties</a>{b.gone ? null : <> / <span>{b.repository}</span></>}</nav>
       <div className="btop">
         <h1>{b.title}</h1>
         {/* Not read yet: the row keeps the height of a chip, so the page does not jump when the answer comes. */}
@@ -66,7 +66,11 @@ function View({ data }) {
 
       {/* Without a track (a failed read) the columns keep the drawing's 28 px under the title. */}
       <div className="two" style={read || status === 'pending' ? undefined : { marginTop: 28 }}>
-        <div className="min-w-0">
+        {b.gone ? (
+          <div className="min-w-0" data-gone>
+            <div className="box"><p className="soft">GitHub no longer shows this bounty: its project is private, or its issue was deleted. Its payment stays here.</p></div>
+          </div>
+        ) : <div className="min-w-0">
           <section className="sec" id="task">
             <h2>Task</h2>
             <div className="box task">
@@ -101,7 +105,7 @@ function View({ data }) {
               </div>
             )}
           </section>
-        </div>
+        </div>}
 
         <PaymentCard id={b.id} b={b} amount={b.amount} state={b.state} issue={b.links.issue} onView={onView} />
       </div>

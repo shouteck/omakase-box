@@ -308,7 +308,7 @@ describe('PC1 f: leaving the website and coming back', () => {
     await changes(async () => { visibility('public'); await read(); }, 'Payment due');
   });
 
-  it('a paid bounty that returns reads Paid once its pull request is read again', async () => {
+  it('a paid bounty that returns reads Paid at once', async () => {
     await listed(); await accepted();
     await post(`/api/bounties/${ID}/receipt`, await signIn(SOLVER), { says: 'received' });
     await makePictures(env);
@@ -317,8 +317,7 @@ describe('PC1 f: leaving the website and coming back', () => {
     visibility('public');
     r.clock.at += 70 * MINUTE;
     expect((await put(`/api/bounties/${ID}`, { repository: REPOSITORY, issue_number: 1 })).status).toBe(201);
-    expect(shows(), 'no pull request is held yet').not.toBe('Paid');
-    await changes(() => refreshUntilDone(r), 'Paid');
+    expect(shows()).toBe('Paid');
   });
 
   it('an issue never listed has no file', async () => {

@@ -38,7 +38,7 @@ function Row({ b, now }) {
     ? <Avatar name={b.solver} className="av l" />
     : <span className="ic"><Svg size={18}>{b.stage === 'closed' ? CLOSED_ICON : (STAGES.find(s => s.key === b.stage)?.icon ?? STAGES[0].icon)}</Svg></span>;
   const meta = b.stage === 'paid'
-    ? <><span>{b.repository}</span>{solved}{b.settled ? null : <span>{paidWith(b.paid_by)}</span>}</>
+    ? <>{b.gone ? null : <span>{b.repository}</span>}{solved}{b.settled ? null : <span>{paidWith(b.paid_by)}</span>}</>
     : b.stage === 'due'
       ? <>{b.gone ? null : <span>{b.repository}</span>}{solved}</>
       : <><span>{b.repository}</span><span title={b.created_at}>{ago(b.created_at, now)}</span></>;

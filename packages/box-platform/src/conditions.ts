@@ -6,7 +6,7 @@ export const SOLVER_SAID = (row = 'paid_clicks'): string => `${row}.withdrawn = 
 export const UNSETTLED_WHERE = [`NOT EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = b.id AND c.state IN ('paid', 'disputed'))`,
   `NOT EXISTS (SELECT 1 FROM paid_clicks k WHERE k.bounty_id = b.id AND ${SOLVER_SAID('k')})`];
 
-/** A bounty kept only for what is owed (PF74): its issue or repository can no longer be read. Every public read has this. */
+/** False for a bounty kept only for its payment (PF74, KA1): its issue or repository can no longer be read. Every list has this. */
 export const ON_GITHUB = 'b.gone_at IS NULL';
 
 /** DK1: an open bounty of one task: what the question answers and what stops a second one being saved. A settled bounty is

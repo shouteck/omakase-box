@@ -14,7 +14,7 @@ import { endedWords } from './charge-words.js';
 import { freePage } from './free-page.js';
 import { problem } from './problems.js';
 import { dueNeeds } from './needs.js';
-import { FROM_LISTED, readBounty, stateOf } from './query.js';
+import { FROM_LISTED, readBounty, readKept, stateOf } from './query.js';
 import { LOGIN } from './refresh.js';
 import { payLine, pictureLine, unmarked } from './to-do.js';
 import { GONE_TITLE, isGone, SHOWN_STATE, SOLUTION } from './store.js';
@@ -273,6 +273,18 @@ function goneOwed(youOwe: readonly DebtRow[]) {
   }));
 }
 
+/** KA1: the owner's paid and disputed bounties GitHub no longer has: rows as goneOwed's. */
+async function gonePaid(env: Env, viewer: Viewer) {
+  const inputs = await loadPayments(env.DB, 'b.gone_at IS NOT NULL AND b.poster_id = ?', viewer.github_id);
+  return inputs.slice(0, OWN_MAX).flatMap(input => {
+    const payment = paymentOf(input);
+    const settled = endedOf(payment.state);
+    if (payment.owed === null || (payment.recorded_paid === null && settled === null)) return [];
+    const base = { id: input.id, title: GONE_TITLE, repository: '', issue_number: 0, created_at: payment.owed.since, reward: input.amount, solutions: 1, stage: 'paid' as const, solver: payment.owed.to, note: null, gone: owedPull(input) };
+    return [settled !== null ? { ...base, settled } : { ...base, paid_by: paidBy(payment.recorded_paid!.source, input.charge?.origin) }];
+  });
+}
+
 async function debtsOf(env: Env, login: string, now: number) {
   const lists = (where: string, mine: (input: BountyPayment, payment: ReturnType<typeof paymentOf>) => boolean) => debtRows(env, login, now, where, mine);
   return {
@@ -358,16 +370,21 @@ async function solutionsOf(env: Env, viewer: Viewer, now: number) {
     if (await readBounty(env, read.find(row => row.repository.toLowerCase() === repository)!.id, now) === null) gone.add(repository);
   }
   const rows = read.filter(row => !gone.has(row.repository.toLowerCase()) && !same(row.poster, viewer.login));
-  // PF74: what is owed to this person on a bounty no longer on GitHub; it has no title, repository or page.
+  // PF74, KA1: what is owed or was paid to this person on a bounty no longer on GitHub; it has no title and no repository.
   const hidden = (await env.DB.prepare(`SELECT b.id, b.amount, b.poster, p.number, p.opened_at FROM bounties b JOIN pull_requests p ON p.bounty_id = b.id
     WHERE b.gone_at IS NOT NULL AND p.author_id = ? AND (b.poster_id IS NULL OR b.poster_id != ?) GROUP BY b.id ORDER BY p.opened_at DESC, b.id LIMIT ?`)
     .bind(viewer.github_id, viewer.github_id, OWN_MAX).all<{ id: string; amount: number; poster: string; number: number; opened_at: string }>()).results;
-  const lost = (await Promise.all(hidden.map(async row => (await loadPayments(env.DB, 'b.id = ?', row.id))[0]))).flatMap((input, index) => {
+  type Lost = { id: string; title: string; repository: string; issue_number: number; pull_number: number; gone: number; created_at: string; reward: number; from: string }
+    & ({ stage: 'due'; since: string } | { stage: 'paid'; settled: 'disputed' } | { stage: 'paid'; paid_by: string; paid_at: string });
+  const lost = (await Promise.all(hidden.map(async row => (await loadPayments(env.DB, 'b.id = ?', row.id))[0]))).flatMap((input, index): Lost[] => {
     const row = hidden[index]!;
     const payment = input === undefined ? null : paymentOf(input);
-    if (input === undefined || payment === null || payment.owed === null || !(OWING.has(payment.state))) return [];
-    if (!same(payment.owed.to, viewer.login)) return [];
-    return [{ id: row.id, title: GONE_TITLE, repository: '', issue_number: 0, pull_number: owedPull(input), gone: owedPull(input), created_at: row.opened_at, reward: row.amount, from: row.poster, stage: 'due' as const, since: payment.owed.since }];
+    if (input === undefined || payment === null || payment.owed === null || !same(payment.owed.to, viewer.login)) return [];
+    const base = { id: row.id, title: GONE_TITLE, repository: '', issue_number: 0, pull_number: owedPull(input), gone: owedPull(input), created_at: row.opened_at, reward: row.amount, from: row.poster };
+    if (OWING.has(payment.state)) return [{ ...base, stage: 'due' as const, since: payment.owed.since }];
+    const settled = endedOf(payment.state);
+    if (settled !== null) return [{ ...base, stage: 'paid' as const, settled }];
+    return payment.recorded_paid === null ? [] : [{ ...base, stage: 'paid' as const, paid_by: paidBy(payment.recorded_paid.source, input.charge?.origin), paid_at: payment.recorded_paid.at }];
   });
   const ids = rows.map(row => row.id);
   const inputs = new Map(ids.length === 0 ? [] : (await loadPayments(env.DB, `b.id IN (${ids.map(() => '?').join(', ')})`, ...ids)).map(input => [input.id, input]));
@@ -398,17 +415,10 @@ async function solutionsOf(env: Env, viewer: Viewer, now: number) {
   return { list: list.map(row => row.stage === 'due' ? { ...row, automatic: needs.get(row.id)?.need === 'coming' } : row), more: read.length > OWN_MAX };
 }
 
-/**
- * The payment facts of a bounty on the board. One no longer on GitHub (PF74) has no public answer at all: its facts are
- * read only for its poster and for a solver with a pull request on it, who act from Your page.
- */
-async function paymentInput(env: Env, id: string, now: number, viewer: Viewer | null): Promise<BountyPayment | null> {
-  const read = await readBounty(env, id, now);
-  if (read === null) {
-    if (viewer === null || !await isGone(env.DB, id)) return null;
-    const input = (await loadPayments(env.DB, 'b.id = ?', id))[0];
-    return input !== undefined && (await isPoster(env, id, viewer) || input.pulls.some(pull => pull.author_id === viewer.github_id)) ? input : null;
-  }
+/** The payment facts of a bounty on the website, one no longer on GitHub included (KA1): its payment is as public as before. */
+async function paymentInput(env: Env, id: string, now: number): Promise<BountyPayment | null> {
+  const read = await readBounty(env, id, now) ?? await readKept(env, id);
+  if (read === null) return null;
   return (await loadPayments(env.DB, 'b.id = ?', id))[0] ?? emptyPayment(read.row);
 }
 
@@ -439,7 +449,7 @@ async function paymentView(env: Env, id: string, viewer: Viewer | null, now: num
     try { await readPayPage(env, id, viewer.github_id, now); } catch (error) { if (!(error instanceof StripeUnavailable)) throw error; }
     try { if (paypalOn(env) && await isPoster(env, id, viewer)) await finishOrder(env, id, now); } catch (error) { if (!(error instanceof PayPalUnavailable)) throw error; }
   }
-  const input = await paymentInput(env, id, now, viewer);
+  const input = await paymentInput(env, id, now);
   if (input === null) return notHere();
   const facts = factsOf(input);
   const login = viewer?.login ?? null;
@@ -487,7 +497,7 @@ async function paymentView(env: Env, id: string, viewer: Viewer | null, now: num
  * first, as the owner's record does. The solver can take it back while the record is theirs. A record the owner made is answered as before.
  */
 async function answerReceipt(env: Env, id: string, viewer: Viewer, says: 'received' | null, now: number): Promise<Response> {
-  const input = await paymentInput(env, id, now, viewer);
+  const input = await paymentInput(env, id, now);
   if (input === null) return notHere();
   const facts = factsOf(input);
   if (roleOf(facts, viewer) !== 'payee') return problem('not-allowed', (payeePull(facts)?.author_id ?? null) === null && payeePull(facts) !== null ? "Recording is refused: this bounty's account could not be confirmed by GitHub id; nothing changed. Next: Omakase Box fills the id at its next read of the issue on GitHub." : 'Only the solver owed on this bounty can answer. Nothing changed.');
@@ -840,7 +850,7 @@ export async function accountResponse(request: Request, env: Env, url: URL, now:
     // The owed and the owner's list read the same debts once: a bounty no longer on GitHub is listed here, once, as due (PF74 gone).
     const debts = await debtsOf(env, viewer.login, now);
     const bounties = await bountiesOf(env, viewer, now);
-    return json(200, { signed_in: true, login: viewer.login, sponsors_page: `https://github.com/sponsors/${viewer.login}`, methods: (await methodsOfLogin(env, viewer.login)).map(shown), pay: await payOf(env, viewer), paypal: await paypalOf(env, viewer), ...debts, bounties: { ...bounties, list: [...bounties.list, ...goneOwed(debts.you_owe)] }, solutions: await solutionsOf(env, viewer, now) });
+    return json(200, { signed_in: true, login: viewer.login, sponsors_page: `https://github.com/sponsors/${viewer.login}`, methods: (await methodsOfLogin(env, viewer.login)).map(shown), pay: await payOf(env, viewer), paypal: await paypalOf(env, viewer), ...debts, bounties: { ...bounties, list: [...bounties.list, ...goneOwed(debts.you_owe), ...await gonePaid(env, viewer)] }, solutions: await solutionsOf(env, viewer, now) });
   }
   if (PAY_ROUTES.includes(`${method} ${path}`)) {
     const refusal = writeRefusal(request, url, method !== 'DELETE');
@@ -870,7 +880,7 @@ export async function accountResponse(request: Request, env: Env, url: URL, now:
 
 /** The poster's click on a bounty: a provider's page, the saved card, or the confirmation Stripe asks for. */
 async function payByPoster(request: Request, env: Env, url: URL, id: string, paying: boolean, viewer: Viewer, now: number): Promise<Response> {
-  const input = await paymentInput(env, id, now, viewer);
+  const input = await paymentInput(env, id, now);
   if (input === null) return notHere();
   if (roleOf(factsOf(input), viewer) !== 'owner' || !await isPoster(env, id, viewer)) return problem('not-allowed', 'Only the poster of this bounty can pay from this page. Nothing changed.');
   let way = 'authentication';
