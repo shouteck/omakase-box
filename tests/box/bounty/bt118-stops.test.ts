@@ -106,13 +106,13 @@ const ROWS: readonly Row[] = [
       expect(context.state().prs[0]!.merged).toBe(true);
       expect(git(context.bare, ['for-each-ref', 'refs/heads/box-bounty/'])).toBe('');
     },
-    calls: ['GET user', 'GET repos/owner/project/issues', 'GET repos/owner/project/issues/:n/comments', 'GET repos/owner/project/pulls', 'GET repos/owner/project/issues/:n', 'PATCH repos/owner/project/issues/:n', 'git ls-remote', 'GET repos/owner/project/pulls/:n', 'git push', 'GET repos/owner/project/pulls/:n', 'git push']
+    calls: ['GET user', 'GET repos/owner/project/issues', 'GET repos/owner/project/issues/:n/comments', 'GET repos/owner/project/pulls', 'GET repos/owner/project/issues/:n', 'PATCH repos/owner/project/issues/:n', 'git ls-remote', 'GET repos/owner/project/pulls/:n', 'git push', 'GET repos/owner/project/pulls/:n', 'GET repos/owner/project/pulls', 'git push']
   },
   {
     command: 'close',
     world: posted(context => ['close', context.id]),
     done: context => { once(context); expect(context.state().issues[0]!.state).toBe('closed'); },
-    calls: ['GET user', 'GET repos/owner/project/issues', 'GET repos/owner/project/issues/:n/comments', 'GET repos/owner/project/pulls', 'GET repos/owner/project/issues/:n', 'PATCH repos/owner/project/issues/:n', 'git ls-remote', 'git push']
+    calls: ['GET user', 'GET repos/owner/project/issues', 'GET repos/owner/project/issues/:n/comments', 'GET repos/owner/project/pulls', 'GET repos/owner/project/issues/:n', 'PATCH repos/owner/project/issues/:n', 'git ls-remote', 'GET repos/owner/project/pulls', 'git push']
   }
 ];
 

@@ -24,3 +24,4 @@ Base: `084f1bb4` (`origin/master`) · Branch: `shouteck/close-says-what`
 - bt43.test.ts::a subject merged by hand, accepted and published by a later post is printed by neither the post nor the close — one line follows, the removed branch
 - ap1-accept.test.ts::merged by hand, then accept and close: owed, the pull request marked merged, the branch gone, one comment — also checks that a pull request marked merged is not counted as closed
 - tests/box/bounty/bt61-text.snapshot.json — recorded again: `close` prints the line that names the removed branch
+- bt118-stops.test.ts::makes exactly the calls the table names, and keeps nothing when done — `close` reads the list of open pull requests once more just before it removes the branch
