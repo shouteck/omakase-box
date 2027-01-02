@@ -282,7 +282,8 @@ describe('status', { timeout: 180000 }, () => {
     // Six open records: all are asked in the one batch, and each keeps what it answered.
     expect(requests().filter(request => request.path.startsWith('/bounties/')).length).toBe(6);
     expect(said).not.toContain('Omakase Box: not read yet');
-    expect(said.split('Omakase Box: not listed yet')).toHaveLength(7);
+    // Five of them have no branch on GitHub, which their line says.
+    expect(said.split('Omakase Box: not listed')).toHaveLength(7);
   }, undefined, undefined, 5));
 
   it('--json carries the same facts, on stdout alone', () => {

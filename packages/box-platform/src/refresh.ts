@@ -6,7 +6,7 @@ import { samePerson } from '../../box-bounty/decisions.js';
 import { markedTask, taskKeyText, titleId, titleIn, visibleText } from '../../box-bounty/task-text.js';
 import { BudgetSpent, type Env, GitHub, GitHubUnavailable, isPublicRepository } from './github.js';
 import { defaultMaximum } from './automatic.js';
-import { aboveMaximumKey, claimedBefore, claimText, type Db, digestOf, getMeta, getMetas, log, metaStatement, promiseKey, purgeRepository, removeBounty, runAll, setMeta, type Statement, isGone, isOwed, OWED } from './store.js';
+import { aboveMaximumKey, claimedBefore, claimText, type Db, digestOf, getMeta, getMetas, log, metaStatement, promiseKey, purgeRepository, removeBounty, runAll, setMeta, type Statement, isGone, isAccepted, isOwed, OWED } from './store.js';
 import { REWARD_REMOVED } from './charge.js';
 import { DAY_MS, fillToDo, PASS_KEY, payLine, pictureLine, pictureLineForPulls, pictureLineOnChange } from './to-do.js';
 import { circle } from './circle.js';
@@ -383,6 +383,19 @@ export async function readIssueAgain(env: Env, github: GitHub, id: string, repos
   }
   // A held bounty is never refused as a second one of its task.
   return await storeIssue(env, github, listed, now) === true ? 'read' : 'removed';
+}
+
+/**
+ * Takes an open bounty with nothing accepted off the site once GitHub confirms that its branch is gone. The branch is asked
+ * first and the issue after it: `close` closes the issue before it removes the branch, so a bounty being closed is saved as
+ * closed. False when the branch is there or GitHub did not say: nothing changed.
+ */
+export async function removeBranchless(env: Env, github: GitHub, id: string, repository: string, number: number, now: number): Promise<boolean> {
+  if ((await github.get(`/repos/${repository}/git/ref/heads/box-bounty/${id}`)).status !== 404) return false;
+  if (await readIssueAgain(env, github, id, repository, number, now) !== 'read') return true;
+  const open = await env.DB.prepare("SELECT 1 AS yes FROM bounties WHERE id = ? AND issue_state = 'open'").bind(id).first() !== null;
+  if (open && !await isAccepted(env.DB, id)) await removeBounty(env.DB, id, 'readable', now);
+  return true;
 }
 
 /**

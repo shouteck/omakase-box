@@ -10,7 +10,7 @@ import { issueStateOf } from './accept.js';
 import { ownPull, type OwnPull } from './attempt.js';
 import { boardUnreachable, countOr, readBountyDetail } from './board.js';
 import { BountyRefused } from './errors.js';
-import { gitFromGitHub, isObject, READABLE_LOGIN, remoteUrl, signedAccount } from './gh.js';
+import { gitFromGitHub, isObject, READABLE_LOGIN, remoteBranchSha, remoteUrl, signedAccount } from './gh.js';
 import { git, mergeBase } from './git.js';
 import { repositoryAddress } from './repository.js';
 
@@ -90,9 +90,29 @@ export function issueLink(bounty: Record<string, unknown>): { readonly url: stri
   return /^[1-9]\d{0,8}$/.test(digits) ? { url, number: Number(digits) } : null;
 }
 
+/** Why a bounty cannot be solved any more, as `take`, `submit` and `status` say it. */
+export const BRANCH_GONE = 'its branch was deleted on GitHub';
+export const NOT_ON_GITHUB = 'GitHub does not show its issue or its project';
+export const noLonger = (id: string, why: string): string => `${id} is no longer available: ${why}`;
+
+/** A GitHub read of a bounty's issue or project: one that is not there refuses as no longer available, any other failure by its own name. */
+export function onGitHub<T>(id: string, ending: string, read: () => T): T {
+  try { return read(); }
+  catch (error) {
+    if (error instanceof BountyRefused && error.reason === 'github-repository-missing') throw new BountyRefused('bounty-not-open', `${noLonger(id, NOT_ON_GITHUB)}; ${ending}`);
+    throw error;
+  }
+}
+
+/** Before a solver's copy or push: without the bounty branch there is nothing to solve, and no pull request can be opened. */
+export function branchOrRefuse(root: string, id: string, repository: string, ending: string): void {
+  if (remoteBranchSha(root, repository, `box-bounty/${id}`) === null) throw new BountyRefused('bounty-not-open', `${noLonger(id, BRANCH_GONE)}; ${ending}`);
+}
+
 export function bountyFacts(id: string): Facts {
   const read = readBountyDetail(id);
   if ('failed' in read && read.down === true) throw boardUnreachable();
+  if ('failed' in read && read.notListed === true) throw new BountyRefused('board-unread', `${id} is not on Omakase Box: it was taken down or is not listed yet; nothing changed`);
   if ('failed' in read) throw new BountyRefused('board-unread', `${id} could not be read from Omakase Box: ${read.failed}; nothing was taken`);
   const b = isObject(read.detail['bounty']) ? read.detail['bounty'] : {};
   const repository = isObject(b['repository']) && typeof b['repository']['name'] === 'string' ? repositoryAddress(b['repository']['name']) : null;
@@ -156,10 +176,11 @@ export function takeBounty(id: string): TakeResult {
   if (facts.issueNumber === null || !READABLE_LOGIN.test(facts.owner)) throw new BountyRefused('board-unread', `Omakase Box's answer for ${id} did not read as a bounty; nothing was taken`);
   // An accepted solution stops nobody, a closed issue does. The website stops following the issue of a paid bounty, so GitHub is asked.
   const { accepted, issueNumber } = facts;
-  if (accepted !== null && ifSignedIn(() => issueStateOf(tmpdir(), facts.repository, issueNumber)) === 'closed') {
+  if (accepted !== null && onGitHub(id, 'nothing was taken', () => ifSignedIn(() => issueStateOf(tmpdir(), facts.repository, issueNumber))) === 'closed') {
     throw new BountyRefused('bounty-not-open', `${id} is closed on GitHub; nothing was taken`);
   }
-  const submitted = openSubmission(facts.repository, id);
+  const submitted = onGitHub(id, 'nothing was taken', () => openSubmission(facts.repository, id));
+  branchOrRefuse(tmpdir(), id, facts.repository, 'nothing was taken');
   const root = dirname(workspace);
   // What this run makes is removed again if the take fails halfway (BT117); nothing else is ever removed.
   const madeRoot = !existsSync(root);

@@ -256,7 +256,7 @@ describe('the website cannot be reached', { timeout: 120000 }, () => {
   it('an id the website does not know is still to be checked', () => {
     routes({});
     setBoardAddress(board);
-    expect(() => takeBounty(id)).toThrow(/could not be read from Omakase Box: Omakase Box does not list it; nothing was taken$/);
+    expect(() => takeBounty(id)).toThrow(/is not on Omakase Box: it was taken down or is not listed yet; nothing changed$/);
   });
 });
 

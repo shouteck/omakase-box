@@ -189,7 +189,8 @@ export function classifyGitHubFailure(result: { readonly error?: Error | undefin
   }
   if (code === 401 || result.status === 4 || stderr.includes('gh auth login')) return new BountyRefused('github-not-signed-in', 'GitHub does not accept this sign-in: gh is not signed in or its token has expired');
   if (code === 403) return new BountyRefused('github-permission-denied', 'GitHub says this account may not do this here');
-  if (code === 404) return new BountyRefused('github-repository-missing', 'GitHub says this does not exist, or this account cannot see it');
+  // 410: an issue that was deleted.
+  if (code === 404 || code === 410) return new BountyRefused('github-repository-missing', 'GitHub says this does not exist, or this account cannot see it');
   if (code >= 500 && code <= 599) return new BountyRefused('github-unavailable', 'GitHub answered with a server error');
   if (code === 422) {
     // GitHub's own words for a refused request (the reason, the field), so a caller can tell "not there yet" from a refusal.

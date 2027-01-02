@@ -7,9 +7,9 @@
 // is compared with them, and an unchanged bounty costs no write. A half is written with what it stands for, or after it,
 // never before. A bounty with digests that no longer belongs (to-do.ts, WATCHED) leaves.
 import { BudgetSpent, type Env, GitHub, GitHubUnavailable, RepositoryUnanswered } from './github.js';
-import { readIssueAgain, readPullRequests, readRepository, savePullRequests } from './refresh.js';
+import { readIssueAgain, readPullRequests, readRepository, removeBranchless, savePullRequests } from './refresh.js';
 import { ON_GITHUB } from './conditions.js';
-import { type Db, getMeta, metaStatement, runAll, type Statement } from './store.js';
+import { type Db, getMeta, isAccepted, metaStatement, runAll, type Statement } from './store.js';
 import { closedSince, HOUR_MS, WATCHED } from './to-do.js';
 
 /** Bounties in one question. A question that fails halves the next one, down to one bounty; one bounty that fails is passed. */
@@ -60,7 +60,7 @@ const repositoryField = (full: string): string => {
 
 /** `b<n>` asks about the nth bounty, `r<n>` about the nth project. */
 export function questionOf(bounties: readonly { id: string; repository: string; issue_number: number }[], projects: readonly string[]): string {
-  return `query{${bounties.map((bounty, n) => `b${n}:${repositoryField(bounty.repository)}{nameWithOwner issue(number:${Number(bounty.issue_number)}){state closedAt title lastEditedAt author{login}} pullRequests(baseRefName:${JSON.stringify(`box-bounty/${bounty.id}`)},first:20,orderBy:{field:UPDATED_AT,direction:DESC}){${PULLS}}}`).join(' ')} ${
+  return `query{${bounties.map((bounty, n) => `b${n}:${repositoryField(bounty.repository)}{nameWithOwner issue(number:${Number(bounty.issue_number)}){state closedAt title lastEditedAt author{login}} pullRequests(baseRefName:${JSON.stringify(`box-bounty/${bounty.id}`)},first:20,orderBy:{field:UPDATED_AT,direction:DESC}){${PULLS}} ref(qualifiedName:${JSON.stringify(`refs/heads/box-bounty/${bounty.id}`)}){name}}`).join(' ')} ${
     projects.map((name, n) => `r${n}:${repositoryField(name)}{${PROJECT}}`).join(' ')}}`;
 }
 
@@ -102,6 +102,8 @@ export function projectSaid(answer: Answered, alias: string): ProjectSaid {
 export interface BountySaid {
   /** Null: GitHub says the issue is not there. */
   readonly issue: string | null;
+  /** The issue is open and GitHub names no bounty branch: nobody can solve it. Not part of the mark. */
+  readonly branchGone: boolean;
   readonly pulls: string;
   readonly total: number;
   readonly nodes: readonly Json[];
@@ -120,9 +122,10 @@ export function bountySaid(answer: Answered, alias: string): BountySaid | null {
     return [node['number'], node['state'], node['isDraft'], node['createdAt'], node['mergedAt'], node['headRefOid'], author?.['__typename'], author?.['login'], author?.['databaseId']];
   })]);
   const issue = object(said['issue']);
-  if (issue === null) return said['issue'] === null && answer.missing.has(`${alias}.issue`) ? { issue: null, pulls, total, nodes: sorted } : null;
+  if (issue === null) return said['issue'] === null && answer.missing.has(`${alias}.issue`) ? { issue: null, branchGone: false, pulls, total, nodes: sorted } : null;
   return {
     issue: digest([said['nameWithOwner'], issue['state'], issue['closedAt'], issue['title'], issue['lastEditedAt'], object(issue['author'])?.['login']]),
+    branchGone: issue['state'] === 'OPEN' && said['ref'] === null,
     pulls, total, nodes: sorted
   };
 }
@@ -188,6 +191,11 @@ async function readBounty(env: Env, github: GitHub, member: Member, said: Bounty
   const fits = member.fits === 1;
   const issueChanged = said.issue === null ? fits : said.issue !== issue;
   const pullsChanged = said.pulls !== pulls;
+  // A branch that is gone stays gone, so its bounty leaves the site; a closed or an accepted one has no more use for it.
+  if (fits && said.branchGone && !await isAccepted(env.DB, member.id)) {
+    if (github.left < 2) return false;
+    if (await removeBranchless(env, github, member.id, member.repository, member.issue_number, now)) return true;
+  }
   if (!issueChanged && !pullsChanged) return true;
   if ((issueChanged || said.total > said.nodes.length) && github.left < 1) return false;
   let saved = issue;

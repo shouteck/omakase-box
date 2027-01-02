@@ -36,6 +36,8 @@ export type StandinIssue = {
   amount: number; createdAt: string; state?: 'open' | 'closed'; closedAt?: string;
   /** The label was taken off. */
   unlabelled?: boolean;
+  /** The bounty branch was deleted on GitHub. */
+  branchGone?: boolean;
   /** Replaces the whole body: for malformed and missing blocks. */
   rawBody?: string;
   /** GitHub's last change to the issue: comments, state and edits move it, a merge does not. Absent: the latest of
@@ -180,6 +182,11 @@ export class Standin {
       }
       return { status: 404 };
     }
+    match = /^\/repos\/([^/]+\/[^/]+)\/git\/ref\/heads\/box-bounty\/(bt-[a-f\d]{12})$/.exec(path);
+    if (match) {
+      const issue = this.issues.find(entry => entry.repository === match![1] && entry.id === match![2]);
+      return issue?.branchGone === true ? { status: 404 } : { status: 200, json: { ref: `refs/heads/box-bounty/${match[2]!}`, object: { type: 'commit', sha: commitFor(match[2]!) } } };
+    }
     match = /^\/repos\/([^/]+\/[^/]+)\/pulls$/.exec(path);
     if (match) {
       const issue = this.issues.find(entry => entry.repository === match![1] && `box-bounty/${entry.id}` === query.get('base'));
@@ -247,6 +254,7 @@ export class Standin {
       const newest = [...pulls].sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at) || b.number - a.number).slice(0, 20);
       data[alias!] = {
         nameWithOwner: current,
+        ref: this.answer(`/repos/${name}/git/ref/heads/${JSON.parse(base!) as string}`, new URLSearchParams(), token).status === 200 ? { name: JSON.parse(base!) as string } : null,
         issue: issue.status !== 200 || facts === undefined ? missing(alias!, 'issue') : {
           state: facts.state.toUpperCase(), closedAt: facts.closed_at ?? null, title: facts.title,
           // A change of the text moves GitHub's time of the last edit; the stand-in answers a mark of the text for it.
