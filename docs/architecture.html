@@ -123,6 +123,7 @@ button.tx{font-family:inherit;color:inherit;text-align:left;background:none;bord
 <div id="view"></div>
 <div id="logsrc" hidden>
 <ul>
+   <li>2 January 2027: agreed: once a solution is accepted, the bounty never leaves our website. If the project goes private or the issue is deleted, its page stays with the reward, the people and the payment, and automatic payment goes on.</li>
    <li>2 January 2027: agreed: when the bounty branch is deleted before a solution is accepted, the bounty goes Off the board too. take, submit and status say so.</li>
    <li>2 January 2027: agreed: take and submit also work when a solution is already accepted, as long as the issue is open. They say which one is accepted, and the solver decides.</li>
    <li>2 January 2027: clearer: the states in Life of a bounty include Off the board, for a project that goes private or an issue that is deleted.</li>
@@ -401,7 +402,7 @@ db:{n:'Database',g:'web',job:'The website’s memory. Part of it is a copy of Gi
  why:[['Search and lists','Filtering and sorting would be slow if every visit had to ask GitHub.'],['GitHub’s limit','About 5,000 questions an hour. Visitors would use that up.'],['Outages','The site still shows bounties when GitHub is down.'],['Payments','What is owed stays known, even if someone deletes the issue.']],
  links:[['reader','in','what changed on GitHub','every minute'],['owed','both','accepted solutions','when a choice is read'],['auto','both','one payment record per bounty','at every step of a payment'],['click','both','the same payment record','at every step'],['hand','in','the solver’s word','when confirmed'],['pages','out','everything shown','on each visit']],
  holds:'One payment record per bounty. The database itself makes a second one impossible.',
- rules:['Payment records stay even when the bounty is gone.'],
+ rules:['Payment records always stay.','An accepted bounty stays, without its task, title and project name, when GitHub no longer shows it.'],
  fails:[['It is lost','Bounties come back from GitHub. Connections, settings and “I got paid” come only from a backup.'],['A bad upgrade','Cloudflare can go back to any minute of the last 7 days.']],
  limits:['Free plan: 500 MB for one database, room for roughly 90,000 bounties','Free plan: 5 million rows read a day, used mostly by bounties that are still active'],
  weak:['Losing payment records would show paid work as owed. Before a card is charged, we also ask Stripe whether it was already paid, so that is the second guard.','Some money rules live in the loose notes instead of proper tables.']},
@@ -819,8 +820,8 @@ another:['Mia accepts another solution',['decide','calls','owed','todo','db'],[
  'Only a full refund makes this possible. Otherwise accepting is final. There is no `pay` line, because Mia pays this one in person.','cmd'],
 reopen:['Mia reopens the issue',['record','reader','todo','pic','db'],[['m','g','Reopens the issue'],...SWEEP('Save that it is open','`bounties`','Open')],'The sweep looks at a closed bounty for 30 days.','git'],
 gone:['The issue is deleted, or the project goes private',['record','reader','todo','pic','db'],[
- ['m','g','Deletes the issue','or makes the project private'],['~','Within about a minute: the sweep, part of the minute run'],['r','d','Which 100 bounties are next?','`bounties` `meta`'],['r','g','How are these 100 now?'],['g','r','This one is not there','',1],['r','g','Ask again, only for this one'],['g','r','Not there','',1],['r','d','Nothing owed: remove it. Owed: erase the texts, keep the debt','`bounties` `pull_requests`'],['r','l','The picture must go','`picture`'],['~','Later in the same run'],['i','l','Which pictures are due?','`picture`'],['i','i','Removes the picture']],
- 'The records of payments always stay.','git'],
+ ['m','g','Deletes the issue','or makes the project private'],['~','Within about a minute: the sweep, part of the minute run'],['r','d','Which 100 bounties are next?','`bounties` `meta`'],['r','g','How are these 100 now?'],['g','r','This one is not there','',1],['r','g','Ask again, only for this one'],['g','r','Not there','',1],['r','d','Remove the bounty and its solutions','`bounties` `pull_requests`'],['r','l','The picture must go','`picture`'],['~','Later in the same run'],['i','l','Which pictures are due?','`picture`'],['i','i','Removes the picture']],
+ 'Only before a solution is accepted. After that the bounty stays on our website.','git'],
 branch:['The bounty branch is deleted',['record','reader','todo','pic','db'],[
  ['m','g','Deletes the bounty branch','GitHub closes the pull requests into it'],['~','Within about a minute: the sweep, part of the minute run'],['r','d','Which 100 bounties are next?','`bounties` `meta`'],['r','g','How are these 100 now?'],['g','r','This one is open, but its branch is not there','',1],['r','g','Ask again for the branch'],['g','r','Not there','',1],['r','g','Is the issue still open?'],['g','r','Yes','',1],['r','d','Remove the bounty and its solutions','`bounties` `pull_requests`'],['r','l','The picture must go','`picture`'],['~','Later in the same run'],['i','l','Which pictures are due?','`picture`'],['i','i','Removes the picture']],
  'Only before a solution is accepted. `close` closes the issue before it removes the branch, so that bounty stays Closed. Putting the branch back does not bring the bounty back.','git'],
@@ -841,14 +842,17 @@ lateclose:['Mia runs `close` after accepting',['decide','record','calls','reader
  ['m','t','`close`'],['t','g','Is it Mia’s bounty?'],['t','c','Is a solution accepted?'],['c','d','Read the record','`acceptances`'],['c','t','Yes, #15','',1],['t','g','Close the issue'],['t','g','Remove the bounty branch','if nothing on it would be lost'],...TOLD,['r','d','Save that it is closed','`bounties`'],['r','l','A new picture is due','`picture`'],['r','c','Saved','',1],['c','i','Make the picture now'],['i','l','Take this bounty’s line','`picture`'],['i','i','Saves the new picture','with the same label as before'],['i','c','Done','',1],['c','t','Done','',1],['t','m','Closed','what Sam earned stays',1]],
  'Only the issue closes. The acceptance and the payment stay as they are. If the website is down at the start, nothing is closed.','cmd'],
 lateissue:['The issue is closed after accepting',['record','reader','todo','pic','db'],[['m','g','Closes the issue'],...SWEEP('Save that it is closed','`bounties`','with the same label as before')],'Who is owed does not change. From now on `take` and `submit` stop. The sweep asks only until the bounty is paid.','git'],
-latereopen:['The issue is opened again after accepting',['record','reader','todo','pic','db'],[['m','g','Reopens the issue'],...SWEEP('Save that it is open','`bounties`','with the same label as before')],'Who is owed does not change. `take` and `submit` work again.','git']
+latereopen:['The issue is opened again after accepting',['record','reader','todo','pic','db'],[['m','g','Reopens the issue'],...SWEEP('Save that it is open','`bounties`','with the same label as before')],'Who is owed does not change. `take` and `submit` work again.','git'],
+lategone:['The issue is deleted, or the project goes private, after accepting',['record','reader','auto','todo','pic','db'],[
+ ['m','g','Deletes the issue','or makes the project private'],['~','The sweep, part of the minute run'],['r','g','Ask again, only for this one'],['g','r','Not there','',1],['r','d','Erase the task, the title and the project name. Keep who is owed and the payment','`bounties` `pull_requests`'],['r','l','The picture must go','`picture`'],['~','Later in the same run'],['i','l','Which pictures are due?','`picture`'],['i','i','Removes the picture'],['~','If automatic payment is on, and the reward is not paid yet'],['u','l','Which payment is due?','`pay`'],['u','s','Charge $5 to Mia’s card, for Sam'],['u','d','Save that it is paid','`charges`'],['~','When Sam looks'],['z','t','`status`'],['t','z','“You earned $5 from mia”','and why no more can be sent',1]],
+ 'The bounty stays in its state, and its page stays too. Open and owed bounties are noticed within about a minute, a project with only paid bounties within about an hour. A deleted issue of a paid bounty is noticed only when our tool tells of a change.','git']
 };
 // In these diagrams the solver is Lee, with solution #18. ACC stands for the accepted solution, #15.
 const LEE=new Set(['latetake','latesubmit','latepr','lateprclosed']);
 const forLee=(id,d)=>{let s=JSON.stringify(d);if(LEE.has(id))s=s.replace(/\bSam\b/g,'Lee').replace(/\bsam\b/g,'lee').replace(/\b15\b/g,'18').replace(/\b8d21f0c/g,'b07c4e2');return JSON.parse(s.replace(/ACC/g,'15').replace(/ACA/g,'sam'))};
 const HOW={cmd:['t','A command. It tells our website at once, and does not wait for the sweep.'],read:['t','A command that only reads.'],git:['g','Done by hand on GitHub. Nobody tells our website, so the sweep has to find it.'],web:['w','A click on our website. We know at once.'],pay:['s','Stripe or PayPal tells our website.'],run:['s','Nobody tells our website, so the minute run has to look.'],self:['w','Our website starts this by itself.']};
 const F=Object.entries(Q).map(([id,q])=>[id,q[0].replace(/`/g,''),q[1]]);
-const FLOWS=[['Work',['post','edit','take','submit','accept','close']],['By hand on GitHub',['pr','prclosed','issue','reopen','gone','branch']],['Paying',['auto','click','hand','pays']],['When something changes or goes wrong',['declined','left','late','undo','refund','another','dispute','keeps','wins']],['After a solution is accepted',['latetake','latesubmit','latepr','lateprclosed','lateclose','lateissue','latereopen']]];
+const FLOWS=[['Work',['post','edit','take','submit','accept','close']],['By hand on GitHub',['pr','prclosed','issue','reopen','gone','branch']],['Paying',['auto','click','hand','pays']],['When something changes or goes wrong',['declined','left','late','undo','refund','another','dispute','keeps','wins']],['After a solution is accepted',['latetake','latesubmit','latepr','lateprclosed','lateclose','lateissue','latereopen','lategone']]];
 
 const SETTLED=[
 ['A full refund makes the reward owed again','Accepted work stays owed until it is paid for good. A person can pay again, and we never charge it by ourselves again. A dispute holds the bounty until it is settled.','After a refund the bounty stays owed, even if both sides are done with it.'],
@@ -946,25 +950,26 @@ const ico=w=>`<i class="ic ${w}"><svg viewBox="0 0 16 16" aria-hidden="true">${I
 const WHO={t:'Our tool',w:'Our website',g:'GitHub',s:'Stripe or PayPal'};
 const CHIP={open:['Open','#8fd3a5'],owed:['Payment due','#9dbfec'],paying:['Payment due','#9dbfec'],paid:['Paid','#8fd3a5'],disputed:['Disputed','#c9c8c2'],closed:['Closed','#c9c8c2'],off:['Off the board','#c9c8c2']};
 const SEE={open:['Waiting for solutions','The task and the reward'],owed:['You owe sam','You’re owed'],paying:['Payment on its way','You’re owed'],paid:['Paid','Paid'],disputed:['Disputed','Disputed'],closed:['Closed. Nothing is owed','Closed. Nothing is owed'],off:['','']};
-let sim={st:'open',n:0,hand:false,back:false,noauto:false,was:''},playing=0;
+let sim={st:'open',n:0,hand:false,back:false,noauto:false},playing=0;
 // [where, words, next state or '' to stay, arrow label, change of the sample]
-function acts(){const {st,n,hand,back,noauto,was,shut}=sim,A=[];const a=(w,q,t,to='',l='',ch)=>A.push([w,t,to,l,ch,q]);
+function acts(){const {st,n,hand,back,noauto,shut}=sim,A=[];const a=(w,q,t,to='',l='',ch)=>A.push([w,t,to,l,ch,q]);
  if(st==='open'){a('t','take','Sam runs `take`');a('t','edit','Mia runs `edit`');a('t','submit','Sam runs `submit`','','',{n:n+1});a('g','pr','Sam opens a pull request','','',{n:n+1});if(n)a('g','prclosed','A pull request is closed','','',{n:n-1});
-  if(n)a('t','accept','Mia runs `accept`','owed','accept');a('t','close','Mia runs `close`','closed','close');a('g','issue','The issue is closed','closed','close');a('g','branch','The bounty branch is deleted','off','',{was:'open'})}
- if(st==='owed'){if(!noauto)a('w','auto','Automatic payment starts','paying','payment starts');a('w','click','Mia clicks Pay','paying','payment starts');a('w','hand','Mia paid by hand, Sam clicks “I got paid”','paid','paid by hand',{hand:true});if(back&&n>1)a('t','another','Mia accepts another solution')}
+  if(n)a('t','accept','Mia runs `accept`','owed','accept');a('t','close','Mia runs `close`','closed','close');a('g','issue','The issue is closed','closed','close');a('g','branch','The bounty branch is deleted','off')}
+ if(st==='owed'){if(!noauto)a('w','auto','Automatic payment starts','paying','payment starts');a('w','click','Mia clicks Pay','paying','payment starts');a('w','hand','Mia paid by hand, Sam clicks “I got paid”','paid','paid by hand',{hand:true});if(back&&n>1&&!sim.gone)a('t','another','Mia accepts another solution')}
  if(st==='paying'){a('s','pays','The payment goes through','paid','confirmed',{hand:false});a('s','declined','The card is declined','owed','declined',{noauto:true});a('s','left','Mia leaves the payment page','owed','payment page left',{noauto:true})}
  if(st==='paid'){if(hand)a('w','undo','Sam takes back “I got paid”','owed','payment undone',{hand:false});else{a('s','refund','The money is returned in full','owed','payment undone',{back:true,noauto:true});a('s','dispute','Mia disputes the payment','disputed','dispute opened')}}
  if(st==='disputed'){a('s','keeps','Sam keeps the money','paid','solver wins');a('s','wins','Mia gets it back','owed','poster wins',{back:true,noauto:true})}
  if(st==='closed'){a('g','reopen','Mia reopens the issue, within 30 days','open','opened again');if(n)a('t','accept','Mia runs `accept` after all','owed','accepted after all',{shut:true})}
  // An accepted bounty still follows its issue on GitHub. Once it is paid the sweep no longer asks, so then only our commands reach the website.
- if(['owed','paying','paid','disputed'].includes(st)){const asks=st==='owed'||st==='paying';
+ if(!sim.gone&&['owed','paying','paid','disputed'].includes(st)){const asks=st==='owed'||st==='paying';
   if(!shut){a('t','latetake','Lee, another solver, runs `take`');a('t','latesubmit','Lee runs `submit`','','',{n:n+1});if(asks)a('g','latepr','Lee opens a pull request','','',{n:n+1})}
   if(asks&&n>1)a('g','lateprclosed','Lee’s pull request is closed','','',{n:n-1});
   a('t','edit','Mia runs `edit`');
   if(!shut){a('t','lateclose','Mia runs `close`','','',{shut:true});if(asks)a('g','lateissue','The issue is closed','','',{shut:true})}
-  else if(asks)a('g','latereopen','Mia reopens the issue','','',{shut:false})}
- if(st==='off')a('t','post',was==='owed'||was==='paid'?'Mia posts a new bounty':'Mia posts it again','open','',{n:0,hand:false,back:false,noauto:false,shut:false});
- else a('g','gone',st==='paid'?'The project goes private':'The issue is deleted, or the project goes private','off','',{was:st==='paying'||st==='disputed'?'owed':st});
+  else if(asks)a('g','latereopen','Mia reopens the issue','','',{shut:false});
+  a('g','lategone',asks?'The issue is deleted, or the project goes private':'The project goes private','','',{gone:true})}
+ if(st==='off')a('t','post','Mia posts it again','open','',{n:0,hand:false,back:false,noauto:false,shut:false,gone:false});
+ if(st==='open'||st==='closed')a('g','gone','The issue is deleted, or the project goes private','off');
  return A}
 // The diagram behind an action: one bar for each part, time runs downwards.
 const LN={m:'Mia',z:'Sam',t:'Our tool',g:'GitHub',s:'Stripe or PayPal',x:'GitHub adapter',c:'Public API',p:'Pages',a:'Accounts',r:'GitHub reader',o:'Who is owed',u:'Automatic payment',k:'One click',q:'Automatic, one click',h:'By hand',d:'Database',l:'To-do list',i:'Pictures'};
@@ -998,7 +1003,7 @@ const X={
 'mt:`close`':{k:'Command',c:`omakase-box close ${BT}`},
 'mt:`accept`':{k:'Command',c:`omakase-box accept ${BT} 15 8d21f0c`,u:[['15','The pull request of the solution'],['8d21f0c','The commit Mia has read. If Sam changed the code since, accept stops']]},
 'another/`accept`':{k:'Command',c:`omakase-box accept ${BT} 18 b07c4e2`,u:[['18','Another solution, instead of #15']]},
-'zt:`discover`':{k:'Command',c:'omakase-box discover'},'zt:`take`':{k:'Command',c:`omakase-box take ${BT}`},'zt:`submit`':{k:'Command',c:`omakase-box submit ${BT}`,n:'Our tool first looks in Sam’s folder: there must be at least one new commit, and nothing uncommitted.'},
+'zt:`status`':{k:'Command',c:`omakase-box status ${BT}`},'zt:`discover`':{k:'Command',c:'omakase-box discover'},'zt:`take`':{k:'Command',c:`omakase-box take ${BT}`},'zt:`submit`':{k:'Command',c:`omakase-box submit ${BT}`,n:'Our tool first looks in Sam’s folder: there must be at least one new commit, and nothing uncommitted.'},
 'tz:A folder with the code and the task':{k:'On Sam’s computer',c:`~/omakase-box/${BT}`,u:[['the code',`On a new branch, \`box-solve/${BT}\``],['.git/omakase-box/take.json','A small note of ours: project, issue, poster and starting commit. `submit` reads it']]},
 'mw:Pay $5':{k:OUR,c:`POST /api/bounties/${BT}/payment`,s:'{"method": "stripe", "reward": 5}',b:'{"url": "https://checkout.stripe.com/…"}',u:[['reward: 5','What Mia saw on the page. If our record says something else, nothing is charged'],['url','The payment page. Mia’s browser goes there']],n:'The other methods are `paypal` and `saved_card`.',w:'mia'},
 'mw:Opens Your page':{k:OUR,c:'GET /api/me',b:'{"signed_in": true, "login": "mia", …}',u:[['the rest','What Mia owes, and how each payment stands']],w:'mia'},
@@ -1042,7 +1047,7 @@ const X={
 'wg:How are these 100 now?':{k:'GitHub API, GraphQL',c:'POST /graphql',s:`query {\n  b0: repository(owner: "mia", name: "shop") {\n    issue(number: 12) { state title lastEditedAt … }\n    pullRequests(baseRefName: "box-bounty/${BT}") { nodes { number state headRefOid … } }\n    ref(qualifiedName: "refs/heads/box-bounty/${BT}") { name }\n  }\n  b1: …   and so on, up to b99\n}`,b:'{"data": {"b0": {"issue": {"state": "OPEN", …}, "pullRequests": {…}, "ref": {…}}, "b1": {…}, …}}',u:[['b0, b1, …','One entry for each bounty. 100 answers for one request'],['lastEditedAt','Shows that the task was edited'],['an entry is missing','The issue is gone, or the project is private'],['ref is null','The bounty branch is gone']],w:'web'},
 'wg:Ask again for the branch':{k:GH,c:`GET ${RP}/git/ref/heads/box-bounty/${BT}`,b:'404 Not Found',u:[['404','It is really gone'],['200','A false alarm. The bounty stays']],w:'web'},
 'wg:Is the issue still open?':{k:GH,c:`GET ${RP}/issues/12`,b:'{"state": "open"}',u:[['open','Mia did not run `close`. We remove the bounty'],['closed','Mia is closing it. We save it as closed']],w:'web'},
-'wg:Ask again, only for this one':{k:GH,c:`GET ${RP}/issues/12`,b:'404 Not Found',u:[['404','It is really gone. We remove the bounty'],['200','A false alarm. The bounty stays']],n:'For a project that may have gone private we ask `GET '+RP+'` instead.',w:'web'},
+'wg:Ask again, only for this one':{k:GH,c:`GET ${RP}/issues/12`,b:'404 Not Found',u:[['404','It is really gone'],['200','A false alarm. The bounty stays']],n:'For a project that may have gone private we ask `GET '+RP+'` instead.',w:'web'},
 // inside our website
 'ww:Make the picture now':{k:IN,c:'makePictures(bounty)',n:'The part that handles this call asks for the picture at once, so that it is there when somebody opens the issue. If it fails, the line on the to-do list stays and the minute run tries again.'},'ww:Saves the new picture':PIC,
 'ww:Read it now':{k:IN,c:'listNamedIssue(bounty, "mia/shop", 12)',n:'The GitHub reader reads this one issue at once. This is the only way a new bounty gets onto the board.'},
@@ -1104,7 +1109,7 @@ const X={
 'wd:Save that it is owed again':{k:SQ,c:`UPDATE charges SET state = 'refunded' WHERE payment_intent = 'pi_…'\nDELETE FROM receipts WHERE bounty_id = '${BT}'\nINSERT INTO meta (key, value) VALUES ('merge_payment_off/${BT}', 'refunded/…')`,u:[['merge_payment_off','Our website never charges for this bounty by itself again']]},
 'wd:Save that it is disputed':{k:SQ,c:"UPDATE charges SET state = 'disputed' WHERE payment_intent = 'pi_…'"},
 'wd:Remove the bounty and its solutions':{k:SQ,c:`DELETE FROM pull_requests WHERE bounty_id = '${BT}'\nDELETE FROM bounties WHERE id = '${BT}'`},
-'wd:Nothing owed: remove it. Owed: erase the texts, keep the debt':[{t:'Nothing is owed',k:SQ,c:`DELETE FROM pull_requests WHERE bounty_id = '${BT}'\nDELETE FROM bounties WHERE id = '${BT}'`},{t:'Sam is still owed',k:SQ,c:`UPDATE bounties SET gone_at = …, title = '', task = '', repository = '' WHERE id = '${BT}'`,n:'The reward, Mia, Sam and the accepted solution stay, so the debt can still be paid.'}],
+'wd:Erase the task, the title and the project name. Keep who is owed and the payment':[{k:SQ,c:`UPDATE bounties SET gone_at = …, title = '', task = '', repository = '' WHERE id = '${BT}'`,n:'The reward, Mia, Sam and the accepted solution stay, so the debt can still be paid.'}],
 'wd:Can Sam receive money?':{k:SQ,c:'SELECT account_id, … FROM stripe_accounts WHERE github_id = <Sam’s number>',b:'no row',u:[['no row','Sam has not connected Stripe']]},
 'wd:Save that Sam is not ready':{k:SQ,c:`INSERT INTO charges (bounty_id, state, …) VALUES ('${BT}', 'solver-not-ready', …)`},
 'wd:Save it':{k:SQ,c:"UPDATE stripe_accounts SET … ready … WHERE account_id = 'acct_…'",n:'From now on posters can pay Sam through Stripe.'},
@@ -1168,35 +1173,37 @@ const drawSeq=()=>{const b=document.getElementById('behind');if(b)b.innerHTML=be
 // What happens to solutions once the bounty is no longer open.
 const LATE='`take` and `submit` still work while the issue is open. They say which solution is already accepted.';
 const DEBT='More commits, a merge or closing the issue do not change who is paid.';
+const STAYS='Once a solution is accepted the bounty never leaves our website, whatever happens on GitHub: a private project, a deleted issue or a deleted branch.';
+const KEEP=['Nobody can see the bounty on GitHub any more, but money is involved, so it stays here in its state.','Its page shows the reward, Mia, Sam, the number of the accepted pull request and the payment. We erase the task, the title and the project name. It is in no list, and its picture is gone.','Automatic payment, one click and by hand work as before.','`take` and `submit` stop and say why. `status` tells Sam “you earned $5 from mia”, and then that the project is private or the issue was deleted.'];
 const SOL={
-owed:[LATE,DEBT,'Mia can accept another solution only after Sam returned the whole payment. That is why we still save new ones.'],
-paying:[LATE,DEBT],
-paid:[LATE,'The sweep no longer asks about a paid bounty, so what is done by hand on GitHub is not noticed: a new pull request, or closing the issue. Our commands tell the website themselves.',DEBT],
+owed:[LATE,DEBT,STAYS,'Mia can accept another solution only after Sam returned the whole payment. That is why we still save new ones.'],
+paying:[LATE,DEBT,STAYS],
+paid:[LATE,'The sweep no longer asks about a paid bounty, so what is done by hand on GitHub is not noticed: a new pull request, or closing the issue. Our commands tell the website themselves.',DEBT,STAYS],
 closed:['`take` and `submit` stop, because Mia is finished.','Closed means the issue is closed. `close` also removes the bounty branch, unless commits on it would be lost. Closing the issue on GitHub leaves the branch there.','When the branch is removed, GitHub closes the open pull requests into it. Mia can only accept a solution whose pull request is still open or was merged.','The sweep keeps asking for 30 days, in case the issue is opened again.']};
 SOL.disputed=SOL.paid;
-SOL.off=['Nobody can see the bounty on GitHub any more, or its branch is gone and nobody can solve it. So its page, its place in the list and its picture are gone. `take`, `submit` and `status` say it is no longer available.','A deleted branch counts only before a solution is accepted. Later the branch is not needed, and `close` removes it itself.','Nothing owed: we delete the bounty and its solutions.','Accepted, not paid: the debt stays. We erase the task, the title and the project name, and keep only what paying needs. Mia and Sam still see it on their own page. Mia can still pay, but automatic payment does not.','Paid: the payment record stays.','Nothing brings a bounty back by itself: not a project that is public again, and not a branch that is put back. After a deleted branch Mia runs `close` and posts again.'];
+SOL.off=['Nobody can see the bounty on GitHub any more, or its branch is gone and nobody can solve it. So its page, its place in the list and its picture are gone. `take`, `submit` and `status` say it is no longer available.','Only Open and Closed bounties can leave. Once a solution is accepted the bounty stays, because money is involved.','A deleted branch counts only while the bounty is open. Later the branch is not needed, and `close` removes it itself.','We delete the bounty and its solutions. Nothing was accepted, so nothing is owed.','Nothing brings a bounty back by itself: not a project that is public again, and not a branch that is put back. After a deleted branch Mia runs `close` and posts again.'];
 const spot=k=>{const [x,y]=LP[k];return [x+20,y]};
 function play(){
  const sel=sim.st,off=sel==='off',[tx,ty]=spot(sel);
  const heads='<defs>'+['ah','ahs'].map(m=>`<marker id="${m}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path class="${m}" d="M0 0L8 4L0 8z"/></marker>`).join('')+'</defs>';
  const pic=`<svg viewBox="0 56 1126 454" class="life" role="group" aria-label="The states of a bounty. Choose one to go there.">${heads}
  ${LE.map(([a,,d,t,x,y,o={}],i)=>{const hot=a===sel;return `<path class="arr${hot?' hot':''}" data-e="${i}" d="${d}" marker-end="url(#${hot?'ahs':'ah'})"/><text class="al${hot?' hot':''}" x="${x}" y="${y}" text-anchor="${o.a||'middle'}">${esc(t)}</text>`}).join('')}
- <path class="arr soon" d="M24 412H1100"/><path class="arr${off?'':' hot'}" d="M99 412V444" marker-end="url(#${off?'ah':'ahs'})"/><text class="al${off?'':' hot'}" x="112" y="433">from any state: the project goes private, or the issue is deleted. From Open also: the bounty branch is deleted</text>
+ <path class="arr${sel==='open'?' hot':''}" d="M24 192H9V474H22" marker-end="url(#${sel==='open'?'ahs':'ah'})"/><path class="arr${sel==='closed'?' hot':''}" d="M99 346V444" marker-end="url(#${sel==='closed'?'ahs':'ah'})"/><text class="al${sel==='open'||sel==='closed'?' hot':''}" x="112" y="398">the project goes private, or the issue is deleted</text><text class="al${sel==='open'?' hot':''}" x="112" y="420">from Open also: the bounty branch is deleted</text><text class="al" x="320" y="478">Owed, Being paid, Paid and Disputed never leave our website</text>
  ${Object.entries(LP).map(([k,[x,y,t,u]])=>`<g class="node${k===sel?' sel':''}" tabindex="0" role="button" data-go="l-${k}" aria-label="${t}"${k===sel?' aria-current="true"':''}><rect x="${x}" y="${y}" width="150" height="56" rx="8"/><text class="t" x="${x+75}" y="${y+(u?25:33)}" text-anchor="middle">${t}</text>${u?`<text class="s" x="${x+75}" y="${y+44}" text-anchor="middle">${u}</text>`:''}</g>`).join('')}
  ${`<g class="tok" transform="translate(${tx} ${ty})" aria-hidden="true"><rect x="-17" y="-11" width="34" height="22" rx="11"/><text y="4.5" text-anchor="middle">$5</text></g>`}</svg>`;
  const [chip,col]=CHIP[sel],[m,z]=SEE[sel],n=sim.n,all=acts().map((x,i)=>[x,i]);
  const btns=l=>l.map(([[w,t,to],i])=>`<button data-act="${i}">${ico(w)}<span>${tick(t)}</span>${to?`<em>${to==='off'?'Off the board':L[to].n}</em>`:''}</button>`).join(''),stay=all.filter(([x])=>!x[2]);
- const note=off?(sim.was==='owed'?'Sam is still owed the reward.':sim.was==='paid'?'Sam keeps the money.':'Nothing is owed.'):'';
+ const note=off?'Nothing is owed.':'',gone=sim.gone&&!off;
  return `<div class="scroll">${pic}</div>
  <div class="pbar"><button class="pb" data-start="1">${tick('↺ From the start: Mia runs `post`')}</button><button class="pb" data-play="1">${playing?'Stop':'▶ Play the normal way'}</button></div>
  <div class="pg"><section class="bc${off?' off':''}" aria-label="The bounty">
- <div class="bm"><strong>Fix the login redirect</strong><b>$5</b></div>
- <div class="bs"><span class="bl" style="background:${col}">${chip}</span>${Array.from({length:Math.min(n,8)},()=>'<i></i>').join('')}<span>${n===0?'No solutions yet':n===1?'1 solution':n+' solutions'}</span>${sim.shut&&!off?'<span>Issue closed</span>':''}</div>
+ <div class="bm"><strong>${gone?'Bounty no longer on GitHub':'Fix the login redirect'}</strong><b>$5</b></div>
+ <div class="bs"><span class="bl" style="background:${col}">${chip}</span>${gone?'':Array.from({length:Math.min(n,8)},()=>'<i></i>').join('')}<span>${gone?'Only the payment is left':n===0?'No solutions yet':n===1?'1 solution':n+' solutions'}</span>${sim.shut&&!off&&!gone?'<span>Issue closed</span>':''}</div>
  ${off?`<p>${note}</p>`:`<dl><div><dt><i class="av">M</i>Mia sees</dt><dd>${m}</dd></div><div><dt><i class="av z">S</i>Sam sees</dt><dd>${z}</dd></div></dl>`}</section>
- <section class="ac"><h2 id="ptitle" tabindex="-1">${off?'Off the board':L[sel].n}</h2><p class="mut">What moves the bounty</p>${btns(all.filter(([x])=>x[2]))}${stay.length?`<p class="mut st">What can also happen. The bounty stays ${L[sel].n}</p>${btns(stay)}`:''}${SOL[sel]?`<h3 class="sol">${off?'What happens to the bounty':'Solutions in this state'}</h3><ul>${SOL[sel].map(x=>`<li>${tick(x)}</li>`).join('')}</ul>`:''}</section></div>`}
+ <section class="ac"><h2 id="ptitle" tabindex="-1">${off?'Off the board':L[sel].n}</h2><p class="mut">What moves the bounty</p>${btns(all.filter(([x])=>x[2]))}${stay.length?`<p class="mut st">What can also happen. The bounty stays ${L[sel].n}</p>${btns(stay)}`:''}${SOL[sel]?`<h3 class="sol">${off||gone?'What happens to the bounty':'Solutions in this state'}</h3><ul>${(gone?KEEP:SOL[sel]).map(x=>`<li>${tick(x)}</li>`).join('')}</ul>`:''}</section></div>`}
 function life(id){
- if(id==='off'&&sim.st!=='off'){sim={...sim,st:'off',was:sim.st==='paying'||sim.st==='disputed'?'owed':sim.st};behind=['gone',Q.gone[0]]}
- if(L[id]&&id!==sim.st){sim={st:id,n:Math.max(sim.n,1),hand:false,back:false,noauto:false,was:''};const k={open:'post',owed:'accept',paying:'click',paid:'pays',disputed:'dispute',closed:'close'}[id];behind=[k,Q[k][0]]}
+ if(id==='off'&&sim.st!=='off'){sim={...sim,st:'off',gone:false};behind=['gone',Q.gone[0]]}
+ if(L[id]&&id!==sim.st){sim={st:id,n:Math.max(sim.n,1),hand:false,back:false,noauto:false};const k={open:'post',owed:'accept',paying:'click',paid:'pays',disputed:'dispute',closed:'close'}[id];behind=[k,Q[k][0]]}
  return `<p class="lead">Follow one bounty. Mia posts it, Sam solves it. Click what happens: you see where the bounty goes and, below, what our parts do.</p>
  <div id="play">${play()}</div>
  <section id="behind" aria-live="off">${behindOf(...behind)}</section>
@@ -1218,11 +1225,11 @@ async function act(i){
  if(!playing)showSeq()}
 function showSeq(){const r=document.getElementById('behind').getBoundingClientRect(),need=r.top+Math.min(r.height,innerHeight*.6)-innerHeight;if(need>0)scrollBy({top:need,behavior:still()?'auto':'smooth'})}
 async function playAll(){
- const run=++playSeq;playing=run;sim={st:'open',n:0,hand:false,back:false,noauto:false,was:''};behind=['post','Mia runs `post`'];drawPlay();drawSeq();
+ const run=++playSeq;playing=run;sim={st:'open',n:0,hand:false,back:false,noauto:false};behind=['post','Mia runs `post`'];drawPlay();drawSeq();
  for(const w of ['`submit`','`accept`','Automatic','goes through']){await wait(900);if(playing!==run||!document.getElementById('play'))break;const i=acts().findIndex(x=>x[1].includes(w)),b=document.querySelector(`#play [data-act="${i}"]`);b?.classList.add('press');await wait(600);if(playing!==run||!document.getElementById('play'))break;await act(i)}
  if(playing===run){playing=0;drawPlay()}}
 let playSeq=0;
-document.addEventListener('click',e=>{if(!e.target.closest('[data-start]')||moving)return;playing=0;sim={st:'open',n:0,hand:false,back:false,noauto:false,was:''};behind=['post','Mia runs `post`'];history.replaceState(null,'','#l-open');drawPlay();drawSeq();document.querySelector('#play [data-start]').focus({preventScroll:true});showSeq()});
+document.addEventListener('click',e=>{if(!e.target.closest('[data-start]')||moving)return;playing=0;sim={st:'open',n:0,hand:false,back:false,noauto:false};behind=['post','Mia runs `post`'];history.replaceState(null,'','#l-open');drawPlay();drawSeq();document.querySelector('#play [data-start]').focus({preventScroll:true});showSeq()});
 document.addEventListener('click',async e=>{const p=e.target.closest('[data-play]'),b=e.target.closest('[data-act]');if(!p&&!b)return;
  if(p){if(playing){playing=0;drawPlay()}else playAll();document.querySelector('#play [data-play]')?.focus({preventScroll:true});return}
  playing=0;await act(+b.dataset.act);if(e.detail===0)document.getElementById('ptitle')?.focus({preventScroll:true})});
@@ -1411,7 +1418,7 @@ const TC=[
 ['Reward edited','Someone changes the $5 in the issue to $1. The website does not take it over. Sam is still owed $5.',{'Reward in the text':'$1'},{}],
 ['Accept comment deleted','The comment was only how the website learned about the choice. The record stays, and Sam is still owed.',{'Accept comment':'gone'},{}],
 ['Issue closed','The bounty shows as closed. What Mia owes does not depend on it.',{Issue:'closed'},{Issue:'closed'}],
-['Issue deleted','The bounty leaves the website, with its task. The debt stays, and Mia and Sam still see it on their own pages.',{Task:'gone',Issue:'gone','Reward in the text':'gone','Accept comment':'gone'},{Task:'gone','Bounty branch':'gone',Issue:'gone'}]];
+['Issue deleted','The task leaves the website. The bounty’s page stays, with the reward, Mia, Sam and the payment.',{Task:'gone',Issue:'gone','Reward in the text':'gone','Accept comment':'gone'},{Task:'gone','Bounty branch':'gone',Issue:'gone'}]];
 let trs=0;
 const truthPic=()=>{const [,txt,g,w]=TC[trs],card=(h,u,rows,ch)=>`<section class="dbc"><h5>${h}</h5><p class="mut">${u}</p><dl>${rows.map(([k,v])=>`<div class="${ch[k]?'chd':''}"><dt>${k}</dt><dd>${esc(ch[k]||v)}</dd></div>`).join('')}</dl></section>`;
  return `<div class="pick dbp">${TC.map((x,i)=>i?`<button data-tr="${i}" aria-pressed="${i===trs}">${x[0]}</button>`:'').join('')}</div><div class="deepbox"><p style="margin-top:0" aria-live="polite">${esc(txt)}</p><div class="tr3">${card('On GitHub','anyone with access can change it',TB.g,g)}${card('The work, on our website','follows GitHub',TB.w,w)}${card('The deal, on our website','never changes because of an edit',TB.d,{})}</div></div>`};
