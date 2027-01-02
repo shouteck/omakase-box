@@ -124,6 +124,7 @@ button.tx{font-family:inherit;color:inherit;text-align:left;background:none;bord
 <div id="logsrc" hidden>
 <ul>
    <li>2 January 2027: agreed: take and submit also work when a solution is already accepted, as long as the issue is open. They say which one is accepted, and the solver decides.</li>
+   <li>2 January 2027: clearer: the states in Life of a bounty include Off the board, for a project that goes private or an issue that is deleted.</li>
    <li>2 January 2027: clearer: Life of a bounty shows everything that can still happen after a solution is accepted, each with its diagram. Another solver, Lee, hands in the later solutions.</li>
    <li>2 January 2027: clearer: the diagrams show GitHub adapter as its own column, and Life of a bounty says for each state what happens to new solutions.</li>
    <li>2 January 2027: clearer: the map shows calls in and calls out apart. Public calls is now called Public API (incoming). GitHub adapter (outgoing) is new on the map: the website reads projects on GitHub only through it. Sign-in with GitHub is its own way out.</li>
@@ -924,7 +925,7 @@ function map(sel){
 const list=a=>`<ul>${a.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`;
 const dl=a=>`<dl>${a.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`;
 // ---- life of a bounty ----
-const LP={open:[24,150,'Open',''],owed:[320,150,'Owed','accepted, not paid'],paying:[640,150,'Being paid','by Stripe or PayPal'],paid:[950,150,'Paid',''],disputed:[640,262,'Disputed',''],closed:[24,290,'Closed','nothing owed']};
+const LP={open:[24,150,'Open',''],owed:[320,150,'Owed','accepted, not paid'],paying:[640,150,'Being paid','by Stripe or PayPal'],paid:[950,150,'Paid',''],disputed:[640,262,'Disputed',''],closed:[24,290,'Closed','nothing owed'],off:[24,446,'Off the board','']};
 // [from, to, path, label, x, y, {soon, a}]
 const LE=[
 ['open','owed','M174 178H318','accept',246,169],['owed','paying','M470 158H638','payment starts',554,150],['paying','owed','M640 180H472','declined',556,174],['paying','owed','M640 201H472','payment page left',556,218],
@@ -1167,12 +1168,13 @@ closed:['`take` and `submit` stop, because Mia is finished.','Mia can still acce
 SOL.disputed=SOL.paid;
 const spot=k=>{const [x,y]=LP[k];return [x+20,y]};
 function play(){
- const sel=sim.st,off=sel==='off',[tx,ty]=off?[0,0]:spot(sel);
+ const sel=sim.st,off=sel==='off',[tx,ty]=spot(sel);
  const heads='<defs>'+['ah','ahs'].map(m=>`<marker id="${m}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path class="${m}" d="M0 0L8 4L0 8z"/></marker>`).join('')+'</defs>';
- const pic=`<svg viewBox="0 56 1126 340" class="life" role="group" aria-label="The states of a bounty. Choose one to go there.">${heads}
+ const pic=`<svg viewBox="0 56 1126 454" class="life" role="group" aria-label="The states of a bounty. Choose one to go there.">${heads}
  ${LE.map(([a,,d,t,x,y,o={}],i)=>{const hot=a===sel;return `<path class="arr${hot?' hot':''}" data-e="${i}" d="${d}" marker-end="url(#${hot?'ahs':'ah'})"/><text class="al${hot?' hot':''}" x="${x}" y="${y}" text-anchor="${o.a||'middle'}">${esc(t)}</text>`}).join('')}
+ <path class="arr soon" d="M24 412H1100"/><path class="arr${off?'':' hot'}" d="M99 412V444" marker-end="url(#${off?'ah':'ahs'})"/><text class="al${off?'':' hot'}" x="112" y="433">from any state: the project goes private, or the issue is deleted</text>
  ${Object.entries(LP).map(([k,[x,y,t,u]])=>`<g class="node${k===sel?' sel':''}" tabindex="0" role="button" data-go="l-${k}" aria-label="${t}"${k===sel?' aria-current="true"':''}><rect x="${x}" y="${y}" width="150" height="56" rx="8"/><text class="t" x="${x+75}" y="${y+(u?25:33)}" text-anchor="middle">${t}</text>${u?`<text class="s" x="${x+75}" y="${y+44}" text-anchor="middle">${u}</text>`:''}</g>`).join('')}
- ${off?'':`<g class="tok" transform="translate(${tx} ${ty})" aria-hidden="true"><rect x="-17" y="-11" width="34" height="22" rx="11"/><text y="4.5" text-anchor="middle">$5</text></g>`}</svg>`;
+ ${`<g class="tok" transform="translate(${tx} ${ty})" aria-hidden="true"><rect x="-17" y="-11" width="34" height="22" rx="11"/><text y="4.5" text-anchor="middle">$5</text></g>`}</svg>`;
  const [chip,col]=CHIP[sel],[m,z]=SEE[sel],n=sim.n,all=acts().map((x,i)=>[x,i]);
  const btns=l=>l.map(([[w,t,to],i])=>`<button data-act="${i}">${ico(w)}<span>${tick(t)}</span>${to?`<em>${to==='off'?'Off the board':L[to].n}</em>`:''}</button>`).join(''),stay=all.filter(([x])=>!x[2]);
  const note=off?(sim.was==='owed'?'Sam is still owed the reward.':sim.was==='paid'?'Sam keeps the money.':'Nothing is owed.'):'';
@@ -1184,6 +1186,7 @@ function play(){
  ${off?`<p>${note}</p>`:`<dl><div><dt><i class="av">M</i>Mia sees</dt><dd>${m}</dd></div><div><dt><i class="av z">S</i>Sam sees</dt><dd>${z}</dd></div></dl>`}</section>
  <section class="ac"><h2 id="ptitle" tabindex="-1">${off?'Off the board':L[sel].n}</h2><p class="mut">What moves the bounty</p>${btns(all.filter(([x])=>x[2]))}${stay.length?`<p class="mut st">What can also happen. The bounty stays ${L[sel].n}</p>${btns(stay)}`:''}${SOL[sel]?`<h3 class="sol">Solutions in this state</h3><ul>${SOL[sel].map(x=>`<li>${tick(x)}</li>`).join('')}</ul>`:''}</section></div>`}
 function life(id){
+ if(id==='off'&&sim.st!=='off'){sim={...sim,st:'off',was:sim.st==='paying'||sim.st==='disputed'?'owed':sim.st};behind=['gone',Q.gone[0]]}
  if(L[id]&&id!==sim.st){sim={st:id,n:Math.max(sim.n,1),hand:false,back:false,noauto:false,was:''};const k={open:'post',owed:'accept',paying:'click',paid:'pays',disputed:'dispute',closed:'close'}[id];behind=[k,Q[k][0]]}
  return `<p class="lead">Follow one bounty. Mia posts it, Sam solves it. Click what happens: you see where the bounty goes and, below, what our parts do.</p>
  <div id="play">${play()}</div>
@@ -1202,7 +1205,7 @@ async function act(i){
     if(e<.12)q=seg([sx,sy],[p0.x,p0.y],e/.12);else if(e>.88)q=seg([p1.x,p1.y],[ex,ey],(e-.88)/.12);else{const a=path.getPointAtLength(len*(e-.12)/.76);q=[a.x,a.y]}
     tok.setAttribute('transform',`translate(${q[0]} ${q[1]})`);u<1?requestAnimationFrame(f):done()};requestAnimationFrame(f)})}
   moving=false;if(!document.getElementById('play')||!tok.isConnected)return}
- sim={...sim,...(ch||{}),st:to||sim.st};if(L[sim.st])history.replaceState(null,'','#l-'+sim.st);behind=[x[5],x[1]];drawPlay();drawSeq();
+ sim={...sim,...(ch||{}),st:to||sim.st};if(LP[sim.st])history.replaceState(null,'','#l-'+sim.st);behind=[x[5],x[1]];drawPlay();drawSeq();
  if(!playing)showSeq()}
 function showSeq(){const r=document.getElementById('behind').getBoundingClientRect(),need=r.top+Math.min(r.height,innerHeight*.6)-innerHeight;if(need>0)scrollBy({top:need,behavior:still()?'auto':'smooth'})}
 async function playAll(){
