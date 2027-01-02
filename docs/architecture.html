@@ -50,7 +50,7 @@ pre{margin:10px 0 0;background:var(--soft);border-radius:8px;padding:11px 14px;f
 .walk .capt{font-size:13px;color:var(--mut);margin:12px 0 -4px}.walk .because{margin:10px 0 0}.walk .because+pre{margin-top:26px}
 .walk .iffail{margin-top:10px;font-size:15px;color:var(--mut)}.iffail strong{color:var(--fg)}.more{margin-top:34px}.more ul+h3{margin-top:20px}
 .weak{background:var(--warns);border-radius:8px;padding:14px 18px}.weak h3{color:var(--warn)}
-.pick{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 22px}.pick button{border:1px solid var(--line);border-radius:7px;padding:6px 12px}.pick button[aria-pressed=true]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.pick{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 22px}.pick button{border:1px solid var(--line);border-radius:7px;padding:6px 12px}.pick button[aria-pressed=true]{background:var(--fg);color:var(--bg);border-color:var(--fg)}.pick button[aria-pressed=true] code{background:none;color:inherit}
 .steps{list-style:none;padding:0;counter-reset:s}.steps li{counter-increment:s;display:grid;grid-template-columns:26px 170px minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr);gap:4px 18px;padding:12px 0;border-top:1px solid var(--line);margin:0}
 .steps li:not(.h)::before{content:counter(s);color:var(--mut);font-weight:600}.steps li.h{counter-increment:none;border:0;color:var(--mut);font-size:13px;font-weight:600;padding-bottom:6px}.steps li.h::before{content:""}
 .dec{border-top:1px solid var(--line);padding:18px 0 22px;scroll-margin-top:60px}.dec h3{font-size:17px;margin-bottom:6px}.dec p{max-width:80ch}
@@ -109,7 +109,7 @@ button.tx{font-family:inherit;color:inherit;text-align:left;background:none;bord
 .bc{border:1px solid var(--line);border-radius:12px;padding:20px;transition:opacity .2s}.bc.off .bm,.bc.off .bs{opacity:.45}.bt{display:flex;justify-content:space-between;align-items:center;gap:12px}.bt h2{margin:0;font-size:22px}.bt h2:focus{outline:none}.bl{color:#1b1b1b;font-size:13px;font-weight:600;border-radius:10px;padding:1px 10px;white-space:nowrap}
 .bm{display:flex;justify-content:space-between;gap:12px;font-size:16px}.bm b{font-size:18px}.bs{display:flex;align-items:center;gap:5px;margin-top:10px;font-size:14px;color:var(--mut);min-height:22px}.bs .bl{margin-right:8px}.bs i{width:10px;height:10px;border-radius:50%;background:var(--acc)}.bs i+span{margin-left:4px}
 .bc>p{margin-top:16px;font-size:15px}.bc dl{grid-template-columns:minmax(0,1fr);margin:18px 0 0;padding-top:14px;border-top:1px solid var(--line);display:grid;gap:10px;font-size:15px}.bc dl div{display:grid;grid-template-columns:120px minmax(0,1fr);align-items:center}.bc dt{display:flex;align-items:center;gap:8px;color:var(--mut)}.bc dd{margin:0}.av{width:24px;height:24px;border-radius:50%;background:var(--accs);color:var(--acc);font:600 12px/24px inherit;font-style:normal;font-size:12px;line-height:24px;font-weight:700;text-align:center}.av.z{background:var(--warns);color:var(--warn)}
-.ac h2{font-size:22px;margin:0}.ac h2:focus{outline:none}.ac>p{font-size:15px;margin:0 0 12px}.ac button{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);padding:8px 14px 8px 8px;margin:0 0 8px;font-size:15px;line-height:1.35;cursor:pointer;min-height:48px;transition:transform .12s,background .12s}.ac button:hover{border-color:var(--acc)}.ac button.press{background:var(--accs);border-color:var(--acc);transform:scale(.985)}.ac button span{flex:1}.ac em{font-style:normal;font-weight:600;color:var(--acc);font-size:14px;white-space:nowrap}.ac em::before{content:"→ "}
+.ac h2{font-size:22px;margin:0}.ac h2:focus{outline:none}.ac .st{margin-top:18px}.ac .sol{font-size:15px;margin:18px 0 6px}.ac ul{font-size:15px;line-height:1.5}.ac>p{font-size:15px;margin:0 0 12px}.ac button{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);padding:8px 14px 8px 8px;margin:0 0 8px;font-size:15px;line-height:1.35;cursor:pointer;min-height:48px;transition:transform .12s,background .12s}.ac button:hover{border-color:var(--acc)}.ac button.press{background:var(--accs);border-color:var(--acc);transform:scale(.985)}.ac button span{flex:1}.ac em{font-style:normal;font-weight:600;color:var(--acc);font-size:14px;white-space:nowrap}.ac em::before{content:"→ "}
 .ic{display:inline-grid;place-items:center;width:32px;height:32px;border-radius:7px;flex:none;background:var(--soft);color:var(--fg)}.ic svg{width:17px;height:17px;min-width:0;display:block}.ic.t,.ic.w{background:var(--accs);color:var(--acc)}.ic.g{background:var(--warns);color:var(--warn)}
 @media(max-width:760px){.pg{grid-template-columns:minmax(0,1fr)}}@media(prefers-reduced-motion:reduce){.ac button,.bc{transition:none}}
 .dt .da{margin:10px 0 4px}
@@ -118,11 +118,16 @@ button.tx{font-family:inherit;color:inherit;text-align:left;background:none;bord
 <body>
 <main>
 <h1>Omakase Box: architecture</h1>
-<p class="mut">Updated 1 January 2027, from the finished code that is waiting for release. The live site still runs the older version.</p>
+<p class="mut">Updated 2 January 2027, from the finished code that is waiting for release. The live site still runs the older version.</p>
 <div class="tabs" role="tablist" id="tabs"></div>
 <div id="view"></div>
 <div id="logsrc" hidden>
 <ul>
+   <li>2 January 2027: agreed: take and submit also work when a solution is already accepted, as long as the issue is open. They say which one is accepted, and the solver decides.</li>
+   <li>2 January 2027: clearer: the states in Life of a bounty include Off the board, for a project that goes private or an issue that is deleted.</li>
+   <li>2 January 2027: clearer: Life of a bounty shows everything that can still happen after a solution is accepted, each with its diagram. Another solver, Lee, hands in the later solutions.</li>
+   <li>2 January 2027: clearer: the diagrams show GitHub adapter as its own column, and Life of a bounty says for each state what happens to new solutions.</li>
+   <li>2 January 2027: clearer: the map shows calls in and calls out apart. Public calls is now called Public API (incoming). GitHub adapter (outgoing) is new on the map: the website reads projects on GitHub only through it. Sign-in with GitHub is its own way out.</li>
 <li>1 January 2027: clearer: the steps of post now show what happens only for the first bounty from a project.</li>
 <li>1 January 2027: merged: our own web addresses follow the usual API rules, and every error has the standard format.</li>
 <li>1 January 2027: merged: post finds a task that is already open by its fingerprint, and our website saves only one bounty for it.</li>
@@ -338,7 +343,7 @@ solve:{n:'Solve',g:'tool',cmd:'discover, take, submit',job:'Lets anyone find a b
  parts:[['Discover','Lists every open bounty from the website.'],['Take','Copies the bounty’s code into omakase-box/<bounty> in the home folder. Writes nothing to GitHub.'],['Submit','Makes the solver’s own copy of the project if needed, pushes, and opens the pull request.']],
  links:[['calls','in','the list, the task, and which project and version to copy','discover, look, take and submit'],['access','out','the solver’s copy, the branch and the pull request','submit only']],
  holds:'The work folder, with a small note saying which bounty it is. The solver deletes the folder to give up.',
- rules:['No permission, limit or reservation. Several people can work on the same bounty.','Submit needs committed work and an open bounty.','One pull request per person and bounty. Submitting again updates it.','The poster’s code is never run by the tool.'],
+ rules:['No permission, limit or reservation. Several people can work on the same bounty.','Submit needs committed work and an open issue.','A bounty with an accepted solution can still be taken and submitted to. The tool says which solution is accepted.','One pull request per person and bounty. Submitting again updates it.','The poster’s code is never run by the tool.'],
  fails:[['The website is down','Discover, take and submit all stop. Nothing retries by itself.'],['GitHub is slow to create the copy','Retried for about 10 seconds, then running it again continues.']],
  limits:['Bounties are read 10 at a time, all pages'],
  weak:['Solving depends completely on the website, although the bounty itself is on GitHub.','Nothing shows that others are already working on a bounty. That is a choice we made: no restrictions.']},
@@ -359,16 +364,16 @@ access:{n:'GitHub and website access',g:'tool',cmd:'used by every command',job:'
  limits:['Website answers: 2.5 seconds','GitHub answers: 60 seconds','Git itself: no time limit'],
  weak:['A hanging Git download can hang the command.','If the posting account is lost, no one can finish its bounties with the tool.'],dec:['rename']},
 record:{n:'The shared record',g:'github',job:'Holds everything both sides must agree on, in public: the task, the code, the solutions and the poster’s choice.',
- parts:[['Issue','The bounty: task, reward and a hidden block the machines read.'],['Bounty branch','The exact code to start from. A pull request into it is a solution.'],['Pull request','A solution. Merging it decides nothing about the reward.'],['Comment','“omakase accept …”, written by the poster’s account.'],['Issue open or closed','Closed means the poster is finished. An accepted bounty takes no more solutions, even while its issue is open.']],
- links:[['access','both','the tool writes and reads all of it','on each command'],['reader','out','the website only reads, it never writes here','every minute']],
+ parts:[['Issue','The bounty: task, reward and a hidden block the machines read.'],['Bounty branch','The exact code to start from. A pull request into it is a solution.'],['Pull request','A solution. Merging it decides nothing about the reward.'],['Comment','“omakase accept …”, written by the poster’s account.'],['Issue open or closed','Closed means the poster is finished. While the issue is open, solutions can still come in, also when one is already accepted.']],
+ links:[['access','both','the tool writes and reads all of it','on each command'],['gh','out','the website only reads, it never writes here','every minute, and when a part asks']],
  holds:'The truth for bounties, solutions and choices. Payments are not on GitHub.',
  rules:['Merging makes nobody owed.','A pull request into the main branch owes nothing.','Edited comments do not count.'],
  fails:[['GitHub is down','No one can post, submit or accept. The website keeps showing what it last read.'],['The issue is deleted','The tool loses the bounty. The website keeps the debt, if there is one.'],['The poster updates the bounty branch','Nothing breaks. New solvers get the branch as it is now, and those already working bring the update in with Git if they need it.'],['The bounty branch is deleted','Nobody can take the bounty until it is put back.']],
  limits:['An issue holds 65,536 characters'],
  weak:['Anyone with write access to the project can edit the task, the reward, or the branch. An edited reward changes nothing, but an edited task is taken over silently on the website.','Nothing is signed. We trust GitHub’s answer about who wrote what.'],dec:['private']},
-calls:{n:'Public calls',g:'web',job:'Gives programs and agents the list, one bounty and the instructions, without signing in.',
+calls:{n:'Public API (incoming)',g:'web',job:'Gives programs and agents the list, one bounty and the instructions, without signing in.',
  parts:[['Find bounties','The open ones, with search and filters.'],['Get one bounty','Task, solutions, what is owed and how it is paid.'],['How to use','The same text as the skill.'],['Two forms','Plain web addresses, and MCP for agents. One source behind both.']],
- links:[['access','out','answers to the tool','whenever the tool asks'],['db','in','everything it shows','each request, kept up to a minute'],['owed','in','who is owed, and whether it is paid','each request']],
+ links:[['access','out','answers to the tool','whenever the tool asks'],['db','in','everything it shows','each request, kept up to a minute'],['owed','in','who is owed, and whether it is paid','each request'],['gh','out','“is this project still public?”','when our copy is old']],
  holds:'Nothing.',
  rules:['Read only.','A poster’s words are always marked as theirs.','Solvers’ private payment details are never in these answers.'],
  fails:[['GitHub is down','It answers with what it last read, and says it is old.']],
@@ -376,14 +381,14 @@ calls:{n:'Public calls',g:'web',job:'Gives programs and agents the list, one bou
  weak:['Every installed tool depends on the exact shape of these answers.','The website’s own pages do not use these calls. They have their own versions, with slightly different search.'],dec:['oldtools']},
 pages:{n:'Pages',g:'web',job:'What people see: the bounties, how to start, and everything they owe or are owed.',
  parts:[['Home and Get started','Explain it, and give the setup command.'],['Bounties','Open and completed, with search.'],['One bounty','Status, solutions, and paying.'],['Your page','What is due, the card, the maximum, automatic payment, and how you get paid.']],
- links:[['db','in','bounties, solutions and payment status','on each visit'],['owed','in','who is owed, in words','on each visit'],['auto','out','the switch and the maximum','Your page'],['click','out','“pay” for one or several','the poster'],['hand','out','“I got paid”','the solver'],['accounts','both','who is looking','every page']],
+ links:[['db','in','bounties, solutions and payment status','on each visit'],['owed','in','who is owed, in words','on each visit'],['auto','out','the switch and the maximum','Your page'],['gh','out','“is this project still public?”','when our copy is old'],['click','out','“pay” for one or several','the poster'],['hand','out','“I got paid”','the solver'],['accounts','both','who is looking','every page']],
  holds:'Nothing except the sign-in cookie.',
  rules:['Shows nothing about paying until the payment status is really known.','No pay button while a payment is on its way.','Bounties cannot be created here.'],
  fails:[['Something does not load','“Couldn’t load” with a Try again button.'],['No answer after paying','It asks the person to reload, and never claims that nothing was charged.']],
  limits:['20 bounties a page','Paying several together goes one by one, and stops at the first declined card'],
  weak:['The words for one payment status are chosen in five places. A change has to be made in all of them.','Nobody gets a message. A declined card or money owed is only seen by visiting.'],dec:['messages']},
 accounts:{n:'Accounts',g:'web',job:'Knows who someone is through GitHub, and holds what they connected for paying and getting paid.',
- parts:[['Sign-in','GitHub only. We ask for no access to code.'],['Getting paid','A connected Stripe or PayPal account, or ways to be paid by hand.'],['Paying','A saved card (kept by Stripe), the maximum, and the automatic payment switch.']],
+ parts:[['Sign-in','GitHub only. We ask for no access to code. It asks GitHub directly, not through the GitHub adapter.'],['Getting paid','A connected Stripe or PayPal account, or ways to be paid by hand.'],['Paying','A saved card (kept by Stripe), the maximum, and the automatic payment switch.']],
  links:[['db','both','sessions, connections and settings','on each change'],['stripe','both','creating and checking a solver’s account, saving a card','when connecting'],['paypal','both','the solver’s PayPal number','when connecting'],['reader','out','the maximum, which decides what is listed','every minute'],['auto','out','card, maximum, switch, solver ready or not','before every charge']],
  holds:'The truth for connections and settings. Card numbers stay at Stripe.',
  rules:['Rights follow the GitHub account number, not the name.','Saving a card never turns on automatic payment.','The maximum is private, and $1 until changed.'],
@@ -408,9 +413,17 @@ todo:{n:'To-do list',g:'web',job:'Remembers which payment or picture needs anoth
  parts:[['Pay','See whether this reward can be charged.'],['Picture','Make the picture on the GitHub issue again.'],['Refund','Ask PayPal whether a payment was given back.']],
  links:[['owed','in','a pay line with each accept','when a solution is accepted'],['auto','out','which payments to look at','every minute'],['click','in','a refund line','after a PayPal payment']],
  holds:'One line per bounty and kind, with a time.',rules:['A line decides nothing about money.'],fails:[['A line is missing','Once a day every bounty is checked and missing lines are added.']],limits:[],weak:[]},
+gh:{n:'GitHub adapter (outgoing)',g:'web',job:'The one way the website reads projects on GitHub. Every part that needs something from there asks through it.',
+ parts:[['Ask','Sends the question with our website’s own GitHub key.'],['Count','Counts the questions of all parts together, against what GitHub allows in an hour.'],['Pause','When GitHub limits us, it stops asking until GitHub allows it again.']],
+ links:[['record','in','issues, pull requests, comments and projects','when a part asks'],['reader','out','what GitHub answered','every minute'],['owed','out','the accept comment and the solutions','on each accept'],['calls','out','whether the project is still public','when our copy is old'],['pages','out','whether the project is still public','when our copy is old']],
+ holds:'Nothing itself. The count and the pause are in the database.',
+ rules:['It only reads. The website never writes to GitHub.','It decides nothing. The part that asked does.','Sign-in does not use it. Accounts asks GitHub directly, with the person’s own sign-in.'],
+ fails:[['GitHub is down or limits us','The part that asked is told so, and decides what to do.']],
+ limits:['GitHub allows 5,000 questions an hour with our key'],
+ weak:['All parts share one limit. If one asks too much, the others have to wait too.']},
 reader:{n:'GitHub reader',g:'web',job:'Keeps our copy of bounties and solutions the same as GitHub.',
  parts:[['Our commands','Say at once which bounty they posted or changed.'],['Entry check','Public project, a poster with rights, reward within the poster’s maximum.'],['The sweep','Asks about 100 active bounties in one question, round and round.'],['Leaving','Deleted or private bounties disappear, unless money is owed.']],
- links:[['record','in','issues and pull requests','one question a minute, and up to 5 more for what changed'],['db','out','the copy','as it reads'],['accounts','in','the poster’s maximum','when a bounty is new']],
+ links:[['gh','in','issues and pull requests','one question a minute, and up to 5 more for what changed'],['db','out','the copy','as it reads'],['accounts','in','the poster’s maximum','when a bounty is new']],
  holds:'Nothing itself. Everything goes into the database.',
  rules:['The reward is locked at the first reading. A later edit cannot change what is charged automatically.','A new bounty above the maximum is not listed.','What is owed stays, even if the issue is deleted.'],
  fails:[['GitHub is down','Everything stays as it was, and it tries again next minute.'],['GitHub limits us','It waits until GitHub allows it again.'],['Our GitHub token stops working','Updates stop. The watch job raises an alarm at its next run, which can take hours.']],
@@ -418,7 +431,7 @@ reader:{n:'GitHub reader',g:'web',job:'Keeps our copy of bounties and solutions 
  weak:['With many more than 100 active bounties, a change made by hand on GitHub shows later.','A renamed project turns automatic payment off for bounties that are owed.'],dec:['speed','rename']},
 owed:{n:'Who is owed',g:'web',job:'Decides which one solver, if any, is owed the reward.',
  parts:[['Accepted','The poster’s comment names one solution. Its solver is owed.'],['Not accepted','Nobody is owed, also when a solution is merged.'],['Never the poster','Nobody is paid for their own bounty.']],
- links:[['decide','in','the number of the accept comment','on each accept'],['auto','out','who to pay, or nobody','every minute'],['click','out','who to pay','on the poster’s click'],['hand','out','who may say “I got paid”','on the solver’s click'],['calls','out','the answer the tool shows','on request']],
+ links:[['decide','in','the number of the accept comment','on each accept'],['gh','in','that comment and the solutions, from GitHub','on each accept'],['auto','out','who to pay, or nobody','every minute'],['click','out','who to pay','on the poster’s click'],['hand','out','who may say “I got paid”','on the solver’s click'],['calls','out','the answer the tool shows','on request']],
  holds:'The accepted solution, recorded when the comment is first read. From then on our record counts, not the comment.',
  rules:['One reward per bounty.','Once recorded, an acceptance is final. Editing or deleting the comment changes nothing.','Only after a full refund can the poster accept someone else instead.','Code pushed by hand into the bounty branch owes nothing until it is accepted.'],
  fails:[['GitHub does not answer while checking','Nothing is decided, and the comment is read again.'],['The accept is refused','It is not tried again and the poster is not told. They have to accept again.']],
@@ -482,13 +495,14 @@ review:{in:[['access','solutions from GitHub'],['calls','payment status']],steps
 decide:{in:[['access','the solution as it is now']],start:'The poster picks one solution',steps:['Checks that it is still the exact version you read.','Writes the accept comment on GitHub, as proof of who accepted.','Tells the website, which records it for good.'],out:[['access','the accept comment']],mind:'From the comment on, the reward is owed. Accepting is final.'},
 solve:{in:[['calls','open bounties and their tasks']],steps:['Discover lists what is open.','Take copies the code into its own folder.','The solver works and commits there.','Submit pushes it and opens the pull request.'],out:[['access','the pull request']],mind:'Nothing appears on GitHub until submit.'},
 access:{in:[['post','a new bounty'],['decide','the choice'],['solve','a solution']],steps:['Uses your own GitHub sign-in.','Writes once, so nothing is posted twice.','Reads GitHub and the website for the other commands.'],out:[['record','issue, branch, pull request, comment'],['review','what GitHub says now']],mind:'If something fails halfway, running the same command again continues.'},
-record:{in:[['access','everything the tool writes']],steps:['The issue is the bounty.','The bounty branch is the code to start from.','A pull request into that branch is a solution.','The poster’s accept comment makes it owed.'],out:[['reader','all of it, every minute'],['access','all of it, on each command']],mind:'This is where everything happens. What is owed and paid is recorded by us, because a comment can be deleted.'},
-reader:{in:[['record','what changed']],steps:['Hears from our commands, and asks GitHub about 100 active bounties a minute.','Checks that a new one may be listed: public, a real poster, within the maximum.','Locks the reward at the first reading.','Goes through the open bounties in turn for new solutions and accepts.'],out:[['db','the copy'],['owed','accepts']],mind:'An accept made with the tool is recorded at once. New solutions usually show within a minute, once the project’s message arrives.'},
+record:{in:[['access','everything the tool writes']],steps:['The issue is the bounty.','The bounty branch is the code to start from.','A pull request into that branch is a solution.','The poster’s accept comment makes it owed.'],out:[['gh','all of it, every minute'],['access','all of it, on each command']],mind:'This is where everything happens. What is owed and paid is recorded by us, because a comment can be deleted.'},
+gh:{in:[['record','what GitHub says now']],steps:['A part of the website needs something from GitHub and asks here.','Checks that we may still ask in this hour.','Asks GitHub and passes the answer on.'],out:[['reader','for the sweep, and after our commands'],['owed','the accept comment'],['calls','whether a project is still public'],['pages','whether a project is still public']],mind:'Calls to us come in through the Public API. Our own calls to GitHub go out here. They are two different ways.'},
+reader:{in:[['gh','what changed']],steps:['Hears from our commands, and asks GitHub about 100 active bounties a minute.','Checks that a new one may be listed: public, a real poster, within the maximum.','Locks the reward at the first reading.','Goes through the open bounties in turn for new solutions and accepts.'],out:[['db','the copy'],['owed','accepts']],mind:'An accept made with the tool is recorded at once. New solutions usually show within a minute, once the project’s message arrives.'},
 db:{in:[['reader','the copy of GitHub'],['accounts','connections and settings'],['auto','payments'],['click','payments'],['hand','“I got paid”']],steps:['Keeps a copy of GitHub, so pages are fast.','Keeps our own records: payments and settings.','Allows only one payment record per bounty.'],out:[['pages','everything shown'],['calls','everything answered'],['owed','what it decides on']],mind:'The copy can be read again from GitHub. Payments and settings cannot, so those are what the daily backup protects.'},
-calls:{in:[['db','bounties and payment status']],steps:['Answers three questions: which bounties are open, what is in this one, how do I use this.','The same answers come as web addresses and as MCP.'],out:[['access','to the tool']],end:'Other agents and listing sites',mind:'Read only, no sign-in. Every installed tool depends on these answers, so changing them breaks old versions.'},
-pages:{in:[['db','bounties and payments'],['accounts','who is looking']],steps:['Shows the open and completed bounties.','On a bounty, shows who is owed and how to pay.','Your page gathers what you owe, what you are owed and your settings.'],out:[['click','“pay”'],['hand','“I got paid”'],['accounts','settings']],mind:'Nobody is sent a message. A declined card is only seen by visiting.'},
+calls:{in:[['db','bounties and payment status'],['gh','whether a project is still public']],steps:['Answers three questions: which bounties are open, what is in this one, how do I use this.','The same answers come as web addresses and as MCP.'],out:[['access','to the tool']],end:'Other agents and listing sites',mind:'Read only, no sign-in. Every installed tool depends on these answers, so changing them breaks old versions.'},
+pages:{in:[['db','bounties and payments'],['gh','whether a project is still public'],['accounts','who is looking']],steps:['Shows the open and completed bounties.','On a bounty, shows who is owed and how to pay.','Your page gathers what you owe, what you are owed and your settings.'],out:[['click','“pay”'],['hand','“I got paid”'],['accounts','settings']],mind:'Nobody is sent a message. A declined card is only seen by visiting.'},
 accounts:{in:[['pages','sign-in and settings']],steps:['Signs you in with GitHub.','Solver: connects Stripe or PayPal, or lists other ways to be paid.','Poster: saves a card, sets the maximum, turns automatic payment on.'],out:[['reader','the maximum'],['auto','card, maximum, switch, solver’s Stripe'],['db','all of it']],mind:'Saving a card never turns automatic payment on.'},
-owed:{in:[['reader','accepts']],steps:['Is there an accepted solution? Its solver is owed.','If not, nobody is owed, whatever is merged.','The poster’s own work never counts.'],out:[['auto','who to pay'],['click','who to pay'],['hand','who may confirm']],mind:'One reward per bounty, always to one solver.'},
+owed:{in:[['reader','accepts'],['gh','the accept comment']],steps:['Is there an accepted solution? Its solver is owed.','If not, nobody is owed, whatever is merged.','The poster’s own work never counts.'],out:[['auto','who to pay'],['click','who to pay'],['hand','who may confirm']],mind:'One reward per bounty, always to one solver.'},
 pic:{in:[['todo','which pictures are due'],['db','the reward and the payment']],steps:['Takes up to 10 due lines.','Draws each picture from our own record.','Saves it over the old file, then removes the line.'],out:[['record','shown in the issue']],mind:'The issue only holds the address of the picture. It is never edited.'},
 todo:{in:[['owed','a new accept'],['click','a PayPal payment']],steps:['Keeps one line per bounty and kind.','Starts nothing itself: every minute, the parts that pay and draw look in it for lines that are due.','Gives a line a new time, or removes it.'],out:[['auto','which payments to look at'],['pic','which pictures to make']],mind:'A line only says look here. It decides nothing.'},
 auto:{in:[['todo','which payments to look at'],['owed','who to pay'],['accounts','card, maximum, switch']],steps:['Is everything ready: switch on, card saved, within the maximum, solver’s Stripe connected?','If not, it stops here and the reward stays owed.','Locks the bounty, so nothing else can pay it.','Charges the card once.'],out:[['stripe','one charge'],['db','paid, or why not']],mind:'If something is missing at that moment, it is not tried later. The poster pays with one click or by hand.'},
@@ -564,6 +578,13 @@ story:[
 ['The branch as the agreement',['Sam could open a pull request into Mia’s main branch, as people do every day. That is a normal contribution and earns nothing. Only a pull request into the bounty’s own branch is an answer to the bounty:',{c:'sam:box-solve/bt-3f9a1c07d2e4  →  mia/shop:box-bounty/bt-3f9a1c07d2e4'},'This keeps the agreement visible to both sides. Nobody has to argue later about whether a change was meant as a solution.']],
 ['One way to say yes',['GitHub has no button for “I will pay for this”, so Mia’s comment does that job. Merging Sam’s pull request says nothing about the reward, whoever presses the button. If a merge without an accept leaves Sam waiting, the pull request text has already told him: “If this is accepted, @sam is owed the $5.”']],
 ['What GitHub is not trusted with',['Everything on GitHub can be edited by someone with write access. For the work itself that is fine, because everyone can see the change. For a debt it is not. So [what is owed](c-owed) and what is paid are recorded by our website, and GitHub only provides the proof.','Edits still have an effect. If the reward changes, the website notices and stops automatic payment. If the task text changes, the website simply shows the new text and says nothing. That is a gap we know about.']]]},
+
+gh:{intro:'Several parts of our website need to know something from GitHub. They do not each call GitHub in their own way. They all use this one piece of code, and it is the only one that reads projects there.',
+story:[
+['In and out are two ways',['The [Public API](c-calls) is for others who call us: our tool, agents and other sites. This part is for us when we call GitHub. A call out does not pass through the Public API, because nobody called us. Once a minute our own clock starts it.','Sometimes one leads to the other. When Mia accepts, our tool calls the Public API. The website does not believe the call, so it reads the comment on GitHub itself, through this part.']],
+['Who uses it',['The [GitHub reader](c-reader) uses it most, for the sweep and after `post`, `edit`, `submit` and `close`. [Who is owed](c-owed) uses it to read Mia’s accept comment. And before an old copy of a bounty is shown, the website asks whether the project is still public.','In the diagrams in Step by step, every arrow between our website and GitHub passes through its column.']],
+['Why only one',['GitHub counts our questions all together, so we have to count them in one place too. If GitHub says stop, every part stops. And if GitHub changes something, we change it in one place.','[Stripe](c-stripe) and [PayPal](c-paypal) each have such a part as well. They are not on the map.']],
+['The one exception',['[Signing in](c-accounts) with GitHub does not go through here. It asks who the person is, with that person’s own sign-in and not with our key. The website uses that sign-in once and does not keep it.']]]},
 
 reader:{intro:'Our website shows bounties that live on GitHub, so it has to find out when something happens there. Our own commands tell it at once. For everything people do on GitHub by hand, it asks GitHub once a minute: see [GitHub events](events).',
 story:[
@@ -731,7 +752,7 @@ const FACTS=[
 
 // Flows: step = [component, what happens, what is recorded, if it fails]
 // What happens behind each action, from top to bottom. [title, its parts, steps, note, how our website learns of it]
-// Lanes: m Mia, z Sam, t our tool, g GitHub, s Stripe or PayPal, and the parts of our website: c public calls, p pages,
+// Lanes: m Mia, z Sam, t our tool, g GitHub, s Stripe or PayPal, and the parts of our website: x GitHub adapter, c Public API, p pages,
 // a accounts, r GitHub reader, o who is owed, u automatic payment, k one click, q both of those, h by hand, d database, l to-do list, i pictures.
 // A step: [from, to, words, small words or `tables`, 1 for an answer]. A sixth value: the step happens only in that case, and is drawn in a box with those words. The same lane twice: it works by itself. ['~', words]: time passes.
 const NEWPIC=(t,now)=>[['~',now||'Within a minute: the minute run'],['i','l','Which pictures are due?','`picture`'],['i','i','Saves the new picture',t]];
@@ -750,7 +771,7 @@ edit:['Mia runs `edit`',['post','record','calls','reader','db'],[
 take:['Sam runs `discover` and `take`',['solve','calls','access'],[
  ['z','t','`discover`'],['t','c','Which bounties are open?'],['c','d','Read the list','`bounties`'],['c','t','The list','',1],['t','z','The list','',1],
  ['~','Sam chooses one'],['z','t','`take`'],['t','c','Is the bounty still open?'],['c','d','Read the bounty','`bounties` `acceptances`'],['c','t','Yes','',1],['t','g','Copy the code of the bounty branch'],['t','z','A folder with the code and the task','',1],['z','z','Works and commits','our tool is not involved']],
- 'Taking a bounty saves nothing on GitHub or on the website, so there is nothing to find.','read'],
+ 'Taking a bounty saves nothing on GitHub or on the website, so there is nothing to find. If a solution is already accepted, `take` also asks GitHub whether the issue is still open. Then it goes on and says which solution is accepted.','read'],
 submit:['Sam runs `submit`',['solve','access','record','calls','reader','db'],[
  ['z','t','`submit`'],['t','g','Is the issue still open?'],['t','c','Is the bounty still open?'],['c','d','Read the bounty','`bounties` `acceptances`'],['c','t','Yes','',1],
  ['t','g','Push Sam’s commits','to Sam’s own copy of the project'],['t','g','Open a pull request','into the bounty branch'],...TOLD,['r','d','Save the solution','`pull_requests`'],['c','d','Ask the sweep to check once more','`bounties`'],['c','t','Done','',1],['t','z','Submitted','',1]],
@@ -801,11 +822,29 @@ gone:['The issue is deleted, or the project goes private',['record','reader','to
  'The records of payments always stay.','git'],
 late:['Sam has connected nothing yet',['auto','accounts','pages','todo','db','stripe'],[
  ['~','After `accept`'],['u','l','Which payment is due?','`pay`'],['u','d','Can Sam receive money?','`stripe_accounts`'],['u','d','Save that Sam is not ready','`charges`'],['u','l','Take the payment off the list','`pay`'],['~','When Sam looks'],['z','p','Opens Your page'],['p','z','You’re owed. Add a way to get paid','',1],['z','s','Connects Stripe'],['s','a','“Sam can receive money”'],['a','d','Save it','`stripe_accounts`']],
- 'This bounty is no longer paid by itself. Mia pays with one click or by hand.','self']
+ 'This bounty is no longer paid by itself. Mia pays with one click or by hand.','self'],
+// After a solution is accepted. Sam is accepted, so a later solution comes from Lee.
+latetake:['Lee runs `take`',['solve','calls','access'],[
+ ['z','t','`take`'],['t','c','Is the bounty still open?'],['c','d','Read the bounty','`bounties` `acceptances`'],['c','t','#15 is already accepted','',1],['t','g','Is the issue still open?'],['g','t','Yes','',1],['t','g','Copy the code of the bounty branch'],['t','z','A folder with the code and the task','and one line: “#15 is already accepted.”',1],['z','z','Works and commits','our tool is not involved']],
+ 'Lee decides whether to go on. Taking a bounty saves nothing on GitHub or on the website.','read'],
+latesubmit:['Lee runs `submit`',['solve','access','record','calls','reader','db'],[
+ ['z','t','`submit`'],['t','g','Is the issue still open?'],['t','c','Is the bounty still open?'],['c','d','Read the bounty','`bounties` `acceptances`'],['c','t','#15 is already accepted','',1],
+ ['t','g','Push Lee’s commits','to Lee’s own copy of the project'],['t','g','Open a pull request','into the bounty branch'],...TOLD,['r','d','Save the solution','`pull_requests`'],['c','d','Ask the sweep to check once more','`bounties`'],['c','t','Done','',1],['t','z','Submitted','and one line: “#15 is already accepted.”',1]],
+ 'The solution is saved and listed, but it earns nothing. Who is owed does not change. This also works after the payment, because our tool tells the website itself.','cmd'],
+latepr:['Lee opens a pull request',['record','reader','db'],[['z','g','Opens a pull request','into the bounty branch'],...SWEEP('Save the solution','`pull_requests` `bounties`')],'It is saved and listed, but it earns nothing. The sweep asks only until the bounty is paid. After that, a pull request opened by hand is not noticed.','git'],
+lateprclosed:['Lee’s pull request is closed',['record','reader','db'],[['z','g','Closes the pull request','Mia can do it too'],...SWEEP('Save that it is closed','`pull_requests` `bounties`')],'Who is owed does not change.','git'],
+lateclose:['Mia runs `close` after accepting',['decide','record','calls','reader','todo','pic','db'],[
+ ['m','t','`close`'],['t','g','Is it Mia’s bounty?'],['t','c','Is a solution accepted?'],['c','d','Read the record','`acceptances`'],['c','t','Yes, #15','',1],['t','g','Close the issue'],['t','g','Remove the bounty branch','if nothing on it would be lost'],...TOLD,['r','d','Save that it is closed','`bounties`'],['r','l','A new picture is due','`picture`'],['r','c','Saved','',1],['c','i','Make the picture now'],['i','l','Take this bounty’s line','`picture`'],['i','i','Saves the new picture','with the same label as before'],['i','c','Done','',1],['c','t','Done','',1],['t','m','Closed','what Sam earned stays',1]],
+ 'Only the issue closes. The acceptance and the payment stay as they are. If the website is down at the start, nothing is closed.','cmd'],
+lateissue:['The issue is closed after accepting',['record','reader','todo','pic','db'],[['m','g','Closes the issue'],...SWEEP('Save that it is closed','`bounties`','with the same label as before')],'Who is owed does not change. From now on `take` and `submit` stop. The sweep asks only until the bounty is paid.','git'],
+latereopen:['The issue is opened again after accepting',['record','reader','todo','pic','db'],[['m','g','Reopens the issue'],...SWEEP('Save that it is open','`bounties`','with the same label as before')],'Who is owed does not change. `take` and `submit` work again.','git']
 };
+// In these diagrams the solver is Lee, with solution #18. ACC stands for the accepted solution, #15.
+const LEE=new Set(['latetake','latesubmit','latepr','lateprclosed']);
+const forLee=(id,d)=>{let s=JSON.stringify(d);if(LEE.has(id))s=s.replace(/\bSam\b/g,'Lee').replace(/\bsam\b/g,'lee').replace(/\b15\b/g,'18').replace(/\b8d21f0c/g,'b07c4e2');return JSON.parse(s.replace(/ACC/g,'15').replace(/ACA/g,'sam'))};
 const HOW={cmd:['t','A command. It tells our website at once, and does not wait for the sweep.'],read:['t','A command that only reads.'],git:['g','Done by hand on GitHub. Nobody tells our website, so the sweep has to find it.'],web:['w','A click on our website. We know at once.'],pay:['s','Stripe or PayPal tells our website.'],run:['s','Nobody tells our website, so the minute run has to look.'],self:['w','Our website starts this by itself.']};
 const F=Object.entries(Q).map(([id,q])=>[id,q[0].replace(/`/g,''),q[1]]);
-const FLOWS=[['Work',['post','edit','take','submit','accept','close']],['By hand on GitHub',['pr','prclosed','issue','reopen','gone']],['Paying',['auto','click','hand','pays']],['When something changes or goes wrong',['declined','left','late','undo','refund','another','dispute','keeps','wins']]];
+const FLOWS=[['Work',['post','edit','take','submit','accept','close']],['By hand on GitHub',['pr','prclosed','issue','reopen','gone']],['Paying',['auto','click','hand','pays']],['When something changes or goes wrong',['declined','left','late','undo','refund','another','dispute','keeps','wins']],['After a solution is accepted',['latetake','latesubmit','latepr','lateprclosed','lateclose','lateissue','latereopen']]];
 
 const SETTLED=[
 ['A full refund makes the reward owed again','Accepted work stays owed until it is paid for good. A person can pay again, and we never charge it by ourselves again. A dispute holds the bounty until it is settled.','After a refund the bounty stays owed, even if both sides are done with it.'],
@@ -835,12 +874,14 @@ const SETTLED=[
 const P={
 setup:[24,56,170,52,'setup, help'],post:[24,122,170,52,'post, edit'],review:[24,188,170,52,'status, look'],decide:[24,254,170,52,'accept, close'],solve:[24,320,170,52,'discover, take, submit'],
 access:[232,122,130,250,'the only way out'],record:[424,146,150,226,'issue, branch,'],
-calls:[650,56,140,56,'for tools and agents'],pages:[806,56,140,56,'for people'],accounts:[962,56,140,56,'sign-in, card, limits'],
+calls:[650,56,140,56,'incoming'],pages:[806,56,140,56,'for people'],accounts:[962,56,140,56,'sign-in, card, limits'],
 db:[650,150,172,50,'GitHub copy, payments'],todo:[838,150,140,50,'when to look again'],pic:[994,150,108,50,'for the issue'],
-reader:[650,240,200,56,'every minute'],owed:[902,240,200,56,'one solver, or nobody'],
+gh:[650,240,136,56,'outgoing'],reader:[806,240,124,56,'every minute'],owed:[950,240,152,56,'one solver, or nobody'],
 auto:[650,336,160,56,'Stripe'],click:[826,336,130,56,'Stripe or PayPal'],hand:[972,336,130,56,'solver confirms'],
 npm:[24,450,170,52,'where the tool is'],run:[424,450,150,52,'hosting, alarms'],stripe:[650,450,160,52,'moves the money'],paypal:[826,450,130,52,'moves the money']};
-const MAIN=[['post','access'],['review','access'],['decide','access'],['solve','access'],['access','record'],['record','reader'],['access','calls'],['calls','db'],['pages','db'],['accounts','db'],['db','reader'],['reader','owed'],['todo','auto'],['todo','pic'],['owed','todo'],['owed','auto'],['owed','click'],['owed','hand'],['auto','stripe'],['click','stripe'],['click','paypal']];
+const MAIN=[['post','access'],['review','access'],['decide','access'],['solve','access'],['access','record'],['record','gh'],['gh','reader'],['gh','owed'],['access','calls'],['calls','db'],['pages','db'],['accounts','db'],['db','reader'],['reader','owed'],['todo','auto'],['todo','pic'],['owed','todo'],['owed','auto'],['owed','click'],['owed','hand'],['auto','stripe'],['click','stripe'],['click','paypal']];
+// Shorter names on the map, where the second line says the rest.
+const PN={calls:'Public API',gh:'GitHub adapter'};
 const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
 const chip=id=>`<button class="chip" data-go="c-${id}">${esc(C[id].n)}</button>`;
 const pair=(a,b)=>[a,b].sort().join('|');
@@ -849,6 +890,8 @@ for(const id in S)for(const [o] of [...S[id].in,...S[id].out])others.set(pair(id
 const mains=new Set(MAIN.map(e=>pair(...e)));
 function path(a,b){
  if(pair(a,b)==='access|calls')return 'M297 122C297 84 320 84 360 84H650';
+ if(pair(a,b)==='gh|owed')return 'M740 296V304Q740 312 748 312H960Q968 312 968 304V296';
+ if(pair(a,b)==='calls|gh')return 'M650 98C643 98 643 104 643 112V236C643 246 643 252 650 252';
  const [ax,ay,aw,ah]=P[a],[bx,by,bw,bh]=P[b];const acx=ax+aw/2,bcx=bx+bw/2,acy=ay+ah/2,bcy=by+bh/2;
  const clampY=(y,t,h)=>Math.min(Math.max(y,t+14),t+h-14),clampX=(x,l,w)=>Math.min(Math.max(x,l+18),l+w-18);
  const stacked=ax>640&&bx>640&&(by>=ay+ah||ay>=by+bh);
@@ -868,9 +911,11 @@ function map(sel){
  const draw=(a,b,extra)=>{const hot=sel&&((a===sel&&near.has(b))||(b===sel&&near.has(a)));s+=`<path class="edge${extra?' extra':''}${hot?' hot':''}" d="${path(a,b)}"/>`};
  for(const [k,[a,b]] of others)if(!mains.has(k))draw(a,b,true);
  for(const [a,b] of MAIN)draw(a,b,false);
+ // Sign-in asks GitHub directly, not through the adapter.
+ s+=`<path class="edge${sel==='accounts'?' hot':''}" d="M1032 56V50H508Q500 50 500 58V104"/><text class="gt" x="508" y="68">sign-in</text>`;
  for(const id in P){const [x,y,w,h,t]=P[id];const tall=h>100;
   const lines=id==='access'?['the only way','in and out']:id==='record'?['issue, branch,','pull request,','comments']:[t];
-  const ty=tall?y+h/2-14:y+h/2-3;const nameParts=id==='access'?['GitHub and','website access']:[C[id].n];
+  const ty=tall?y+h/2-14:y+h/2-3;const nameParts=id==='access'?['GitHub and','website access']:[PN[id]||C[id].n];
   s+=`<g class="node${id===sel?' sel':near.has(id)?' near':''}" tabindex="0" role="button" data-go="c-${id}" aria-label="${esc(C[id].n)}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8"/>`;
   let yy=tall?y+h/2-10*(nameParts.length+lines.length-1):ty;
   for(const p of nameParts){s+=`<text class="t" x="${x+12}" y="${yy}">${esc(p)}</text>`;yy+=18}
@@ -880,7 +925,7 @@ function map(sel){
 const list=a=>`<ul>${a.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`;
 const dl=a=>`<dl>${a.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`;
 // ---- life of a bounty ----
-const LP={open:[24,150,'Open',''],owed:[320,150,'Owed','accepted, not paid'],paying:[640,150,'Being paid','by Stripe or PayPal'],paid:[950,150,'Paid',''],disputed:[640,262,'Disputed',''],closed:[24,290,'Closed','nothing owed']};
+const LP={open:[24,150,'Open',''],owed:[320,150,'Owed','accepted, not paid'],paying:[640,150,'Being paid','by Stripe or PayPal'],paid:[950,150,'Paid',''],disputed:[640,262,'Disputed',''],closed:[24,290,'Closed','nothing owed'],off:[24,446,'Off the board','']};
 // [from, to, path, label, x, y, {soon, a}]
 const LE=[
 ['open','owed','M174 178H318','accept',246,169],['owed','paying','M470 158H638','payment starts',554,150],['paying','owed','M640 180H472','declined',556,174],['paying','owed','M640 201H472','payment page left',556,218],
@@ -899,21 +944,28 @@ const CHIP={open:['Open','#8fd3a5'],owed:['Payment due','#9dbfec'],paying:['Paym
 const SEE={open:['Waiting for solutions','The task and the reward'],owed:['You owe sam','You’re owed'],paying:['Payment on its way','You’re owed'],paid:['Paid','Paid'],disputed:['Disputed','Disputed'],closed:['Closed. Nothing is owed','Closed. Nothing is owed'],off:['','']};
 let sim={st:'open',n:0,hand:false,back:false,noauto:false,was:''},playing=0;
 // [where, words, next state or '' to stay, arrow label, change of the sample]
-function acts(){const {st,n,hand,back,noauto,was}=sim,A=[];const a=(w,q,t,to='',l='',ch)=>A.push([w,t,to,l,ch,q]);
- if(st==='open'){a('t','submit','Sam runs `submit`','','',{n:n+1});a('g','pr','Sam opens a pull request','','',{n:n+1});if(n)a('g','prclosed','A pull request is closed','','',{n:n-1});
+function acts(){const {st,n,hand,back,noauto,was,shut}=sim,A=[];const a=(w,q,t,to='',l='',ch)=>A.push([w,t,to,l,ch,q]);
+ if(st==='open'){a('t','take','Sam runs `take`');a('t','edit','Mia runs `edit`');a('t','submit','Sam runs `submit`','','',{n:n+1});a('g','pr','Sam opens a pull request','','',{n:n+1});if(n)a('g','prclosed','A pull request is closed','','',{n:n-1});
   if(n)a('t','accept','Mia runs `accept`','owed','accept');a('t','close','Mia runs `close`','closed','close');a('g','issue','The issue is closed','closed','close')}
  if(st==='owed'){if(!noauto)a('w','auto','Automatic payment starts','paying','payment starts');a('w','click','Mia clicks Pay','paying','payment starts');a('w','hand','Mia paid by hand, Sam clicks “I got paid”','paid','paid by hand',{hand:true});if(back&&n>1)a('t','another','Mia accepts another solution')}
  if(st==='paying'){a('s','pays','The payment goes through','paid','confirmed',{hand:false});a('s','declined','The card is declined','owed','declined',{noauto:true});a('s','left','Mia leaves the payment page','owed','payment page left',{noauto:true})}
  if(st==='paid'){if(hand)a('w','undo','Sam takes back “I got paid”','owed','payment undone',{hand:false});else{a('s','refund','The money is returned in full','owed','payment undone',{back:true,noauto:true});a('s','dispute','Mia disputes the payment','disputed','dispute opened')}}
  if(st==='disputed'){a('s','keeps','Sam keeps the money','paid','solver wins');a('s','wins','Mia gets it back','owed','poster wins',{back:true,noauto:true})}
- if(st==='closed'){a('g','reopen','Mia reopens the issue, within 30 days','open','opened again');if(n)a('t','accept','Mia runs `accept` after all','owed','accepted after all')}
- if(st==='off')a('t','post',was==='owed'||was==='paid'?'Mia posts a new bounty':'Mia posts it again','open','',{n:0,hand:false,back:false,noauto:false});
+ if(st==='closed'){a('g','reopen','Mia reopens the issue, within 30 days','open','opened again');if(n)a('t','accept','Mia runs `accept` after all','owed','accepted after all',{shut:true})}
+ // An accepted bounty still follows its issue on GitHub. Once it is paid the sweep no longer asks, so then only our commands reach the website.
+ if(['owed','paying','paid','disputed'].includes(st)){const asks=st==='owed'||st==='paying';
+  if(!shut){a('t','latetake','Lee, another solver, runs `take`');a('t','latesubmit','Lee runs `submit`','','',{n:n+1});if(asks)a('g','latepr','Lee opens a pull request','','',{n:n+1})}
+  if(asks&&n>1)a('g','lateprclosed','Lee’s pull request is closed','','',{n:n-1});
+  a('t','edit','Mia runs `edit`');
+  if(!shut){a('t','lateclose','Mia runs `close`','','',{shut:true});if(asks)a('g','lateissue','The issue is closed','','',{shut:true})}
+  else if(asks)a('g','latereopen','Mia reopens the issue','','',{shut:false})}
+ if(st==='off')a('t','post',was==='owed'||was==='paid'?'Mia posts a new bounty':'Mia posts it again','open','',{n:0,hand:false,back:false,noauto:false,shut:false});
  else a('g','gone',st==='paid'?'The project goes private':'The issue is deleted, or the project goes private','off','',{was:st==='paying'||st==='disputed'?'owed':st});
  return A}
 // The diagram behind an action: one bar for each part, time runs downwards.
-const LN={m:'Mia',z:'Sam',t:'Our tool',g:'GitHub',s:'Stripe or PayPal',c:'Public calls',p:'Pages',a:'Accounts',r:'GitHub reader',o:'Who is owed',u:'Automatic payment',k:'One click',q:'Automatic, one click',h:'By hand',d:'Database',l:'To-do list',i:'Pictures'};
+const LN={m:'Mia',z:'Sam',t:'Our tool',g:'GitHub',s:'Stripe or PayPal',x:'GitHub adapter',c:'Public API',p:'Pages',a:'Accounts',r:'GitHub reader',o:'Who is owed',u:'Automatic payment',k:'One click',q:'Automatic, one click',h:'By hand',d:'Database',l:'To-do list',i:'Pictures'};
 // The parts of our website, in this order, and their place under Components.
-const OURS='cparoukqhdli',LC={c:'calls',p:'pages',a:'accounts',r:'reader',o:'owed',u:'auto',k:'click',q:'click',h:'hand',d:'db',l:'todo',i:'pic'};
+const OURS='xcparoukqhdli',LC={x:'gh',c:'calls',p:'pages',a:'accounts',r:'reader',o:'owed',u:'auto',k:'click',q:'click',h:'hand',d:'db',l:'todo',i:'pic'};
 ICO.d='<g fill="none" stroke="currentColor" stroke-width="1.5"><ellipse cx="8" cy="3.8" rx="5.5" ry="2.2"/><path d="M2.5 3.8v8.4c0 1.2 2.5 2.2 5.5 2.2s5.5-1 5.5-2.2V3.8M2.5 8c0 1.2 2.5 2.2 5.5 2.2s5.5-1 5.5-2.2"/></g>';
 // The exact calls behind a step, one after another. t: what this call is for (only when there are several), k: who is called,
 // c: the call, s: what we send, b: what comes back, u: [part of it, what it means for us], n: a plain sentence.
@@ -923,6 +975,7 @@ const ASK={tool:'“Our tool” is the `omakase-box` program on NAME’s compute
 mia:'Mia is already signed in on the website.',sam:'Sam is already signed in on the website. Only the accepted solver may do this.',pay:'Sent by our website with its own Stripe key.',hook:'Stripe signs every message. Our website checks the signature first and ignores anything else.'};
 const PIC={k:'File storage, Cloudflare R2',c:`PUT ${BT}.svg`,u:[['the file','A small drawing with “$5” and the label'],[`pictures.omakasebox.dev/${BT}.svg`,'Where the GitHub issue shows it from. The address never changes, only the file']],n:'Afterwards the `picture` line is removed from the to-do list. If saving fails, the line stays and the next minute tries again.'};
 const READ=(u)=>({k:OUR,c:`GET /bounties/${BT}.json`,b:`{"bounty": {"id": "${BT}", "state": "open", "reward": {"amount": 5},\n  "accepted": null, "payment": {…}, …}}`,u,w:'open'});
+const LATEREAD={k:OUR,c:`GET /bounties/${BT}.json`,b:`{"bounty": {"id": "${BT}", "state": "accepted", "reward": {"amount": 5},\n  "accepted": {"pull_request": ACC, "author": "ACA", …}, …}}`,u:[['accepted: #ACC','A solution is accepted. That stops nobody while the issue is open. The command says it and goes on with @next']],w:'open'};
 const PULLS={t:'Which solutions are there?',k:GH,c:`GET ${RP}/pulls?state=all&base=box-bounty/${BT}`,b:'[{"number": 15, "state": "open", "user": {"login": "sam"}, "head": {"sha": "8d21f0c…"}}]',u:[[`base=box-bounty/${BT}`,'Only pull requests into the bounty branch, so nothing else counts as a solution'],['number, user','Solution #15, by Sam'],['head.sha','The newest commit of the solution']],w:'web'};
 const ISSUE=(u)=>({t:'How is the issue now?',k:GH,c:`GET ${RP}/issues/12`,b:'{"number": 12, "state": "open", "title": "…", "body": "…", "user": {"login": "mia"}}',u,w:'web'});
 const HOOK=(c,b,u,pp)=>({k:'Message to our API',c:'POST /api/stripe/webhook',s:b,u,n:`If our website cannot finish, Stripe sends the message again.${pp?' PayPal’s message is `'+pp+'`, sent to `/api/paypal/webhook`.':''}`,w:'hook',h:c});
@@ -972,7 +1025,7 @@ const X={
 'tw:“I posted this issue”':{k:OUR,c:`PUT /api/bounties/${BT}`,s:'{"repository": "mia/shop", "issue_number": 12}',b:`{"bounty": {"id": "${BT}", "state": "open", …}}`,u:[['201, with the bounty','It is on the board'],['409','It was not saved: the same task is already open, or the reward is above Mia’s maximum'],['503','Our website could not read GitHub right now. Our tool tries again for up to a minute, then closes the issue and removes the branch']],w:'told'},
 'tw:“This bounty changed”':{k:OUR,c:`POST /api/bounties/${BT}/refresh`,u:[['204','Our website has read GitHub and saved the change'],['202','It could not finish. The sweep will do it']],n:'Nothing is sent along. The address already says which bounty it is.',w:'told'},
 'tw:Which bounties are open?':{k:OUR,c:'GET /bounties.json',b:`{"count": 1, "next_cursor": null,\n "bounties": [{"id": "${BT}", "title": "…", "reward": {"amount": 5}, …}]}`,u:[['next_cursor','Where the next page starts, when the list is long']],w:'open'},
-'tw:Is the bounty still open?':READ([['state: open','Go on with @next'],['anything else','The command stops']]),
+'tw:Is the bounty still open?':READ([['state: open','Go on with @next'],['state: accepted','Go on as well if the issue is open. The command also says which solution is accepted'],['anything else','The command stops']]),
 'tw:Is a solution accepted already?':READ([['accepted: null','Nobody yet. Go on with @next'],['accepted: #15','Already accepted. A different solution is refused']]),
 'tw:Is a solution accepted?':READ([['accepted: null','Nobody. `close` ends the bounty with nothing owed'],['accepted: #15','Sam has earned the reward. Closing does not change that']]),
 'tw:“Mia accepted. This is the comment”':{k:OUR,c:`PUT /api/bounties/${BT}/acceptance`,s:'{"comment_id": 2291740633}',b:'{"bounty": {"accepted": {"pull_request": 15, "author": "sam", …}, …}}',u:[['comment_id','The number of Mia’s comment, which GitHub gave us in @[Write the accept comment]'],['accepted: #15','Recorded. Only now does our tool say “Accepted”'],['accepted: null','Not recorded. Our tool says: “Not accepted, try again”']],w:'told'},
@@ -1013,6 +1066,14 @@ const X={
 'wd:Read the record':{k:SQ,c:`SELECT pull_number, commit_sha, accepted_at\nFROM acceptances WHERE bounty_id = '${BT}'`,b:'no row',u:[['no row','Nobody is accepted yet']]},
 'wd:Save the solution':{k:SQ,c:`INSERT INTO pull_requests (bounty_id, number, author, state, head_sha, …)\nVALUES ('${BT}', 15, 'sam', 'open', '8d21f0c…', …)\nON CONFLICT (bounty_id, number) DO UPDATE …`,n:'If #15 is already there, its row is updated.'},
 'wd:Ask the sweep to check once more':{k:SQ,c:`UPDATE bounties SET mark = '' WHERE id = '${BT}'`,n:'An empty mark never equals GitHub’s answer, so the sweep is sure to read this bounty once more. A safety net, in case GitHub showed us an old state.'},
+'latetake/Is the bounty still open?':LATEREAD,'latesubmit/Is the bounty still open?':LATEREAD,
+'lateclose/Is a solution accepted?':{...LATEREAD,u:[['accepted: #ACC','Sam has earned the reward. Closing does not change that']]},
+'latetake/Is the issue still open?':{k:GH,c:`GET ${RP}/issues/12`,b:'{"state": "open"}',u:[['open','Go on with @next'],['closed','`take` stops. Nothing is copied']],n:'Asked because our website no longer follows the issue of a paid bounty.',w:'tool'},
+'lateclose/Read the record':{k:SQ,c:`SELECT pull_number, commit_sha, accepted_at\nFROM acceptances WHERE bounty_id = '${BT}'`,b:'#15, 8d21f0c…',u:[['a row','A solution is accepted']]},
+'tg:Push Lee’s commits':[{t:'May Lee push to the project?',k:GH,c:`GET ${RP}`,b:'{"permissions": {"push": false}}',u:[['push: false','The usual case. Lee’s code goes to Lee’s own copy of the project, a fork']],w:'tool'},
+ {t:'Only if Lee has no copy yet: make one',k:GH,c:`POST ${RP}/forks`,b:'{"full_name": "lee/shop"}',w:'tool'},
+ {t:'Send the code',k:'Git',c:`git push https://github.com/lee/shop.git HEAD:refs/heads/box-solve/${BT}`,w:'tool'}],
+'lateprclosed/Save that it is closed':{k:SQ,c:`UPDATE pull_requests SET state = 'closed' WHERE bounty_id = '${BT}' AND number = 18`,n:'The new mark is saved in `bounties`.'},
 'prclosed/Save that it is closed':{k:SQ,c:`UPDATE pull_requests SET state = 'closed' WHERE bounty_id = '${BT}' AND number = 15`,n:'The new mark is saved in `bounties`.'},
 'wd:Save that it is closed':{k:SQ,c:`UPDATE bounties SET issue_state = 'closed', closed_at = … WHERE id = '${BT}'`},
 'wd:Save that it is open':{k:SQ,c:`UPDATE bounties SET issue_state = 'open', closed_at = NULL WHERE id = '${BT}'`},
@@ -1065,22 +1126,26 @@ const ANS=k=>k===GH||k.startsWith('GitHub')?'GitHub answers':k===ST?'Stripe answ
 const stepNo=(id,i)=>Q[id][2].slice(0,i+1).filter(x=>x[0]!=='~').length;
 const refs=(id,i,k,n)=>t=>{const go=j=>`<button class="chip" data-jump="${id}/${j}">step ${stepNo(id,j)}</button>, “${tick(Q[id][2][j][2]).replace(/[“”]/g,'')}”`;
  return tick(t).replace(/@\[([^\]]+)\]/g,(_,w)=>{const j=Q[id][2].findIndex(x=>x[2]===w);return j<0?`“${w.replace(/[“”]/g,'')}”`:go(j)}).replace(/@next/g,()=>{if(k<n-1)return 'call '+(k+2);const q=Q[id][2],me=q[i],an=me[4]?i:q.findIndex((x,m)=>m>i&&x[4]&&x[0]===me[1]&&x[1]===me[0]),from=an<0?i:an;const j=q.findIndex((x,m)=>m>from&&x[0]!=='~'&&!x[4]);return j<0?'nothing more: this was the last step':go(j)})};
-const detail=(d,id,at)=>{const cs=[].concat(d),who=[...new Set(cs.map(c=>c.w).filter(Boolean))];
- return `<div class="dt">${cs.map((c,i)=>{const R=refs(id,at,i,cs.length);return `<section>${cs.length>1?`<h4>${i+1}. ${tick(c.t)}</h4>`:''}<p class="dk">${c.k}</p><pre>${esc(c.c)}</pre>${c.s?`<p class="dk">${c.k.startsWith('Message')?'It says':'We send'}</p><pre>${esc(c.s)}</pre>`:''}${Array.isArray(c.b)?`<p class="dk">${ANS(c.k)} with one of these, shortened</p>${c.b.map(([l,t])=>`<p class="da">${l}</p><pre>${esc(t)}</pre>`).join('')}`:c.b?`<p class="dk">${ANS(c.k)}, shortened</p><pre>${esc(c.b)}</pre>`:''}${c.u?`<dl><p class="dk">What it means</p>${c.u.map(([k,v])=>`<div><dt><code>${esc(k)}</code></dt><dd>${R(v)}</dd></div>`).join('')}</dl>`:''}${c.n?`<p class="dn">${R(c.n)}</p>`:''}</section>`}).join('')}${who.length?`<p class="dw">${who.map(w=>tick(ASK[w].replace(/NAME/g,Q[id][2][0][0]==='z'?'Sam':'Mia'))).join(' ')}</p>`:''}</div>`};
+const detail=(d,id,at)=>{const cs=[].concat(forLee(id,d)),who=[...new Set(cs.map(c=>c.w).filter(Boolean))];
+ return `<div class="dt">${cs.map((c,i)=>{const R=refs(id,at,i,cs.length);return `<section>${cs.length>1?`<h4>${i+1}. ${tick(c.t)}</h4>`:''}<p class="dk">${c.k}</p><pre>${esc(c.c)}</pre>${c.s?`<p class="dk">${c.k.startsWith('Message')?'It says':'We send'}</p><pre>${esc(c.s)}</pre>`:''}${Array.isArray(c.b)?`<p class="dk">${ANS(c.k)} with one of these, shortened</p>${c.b.map(([l,t])=>`<p class="da">${l}</p><pre>${esc(t)}</pre>`).join('')}`:c.b?`<p class="dk">${ANS(c.k)}, shortened</p><pre>${esc(c.b)}</pre>`:''}${c.u?`<dl><p class="dk">What it means</p>${c.u.map(([k,v])=>`<div><dt><code>${esc(k)}</code></dt><dd>${R(v)}</dd></div>`).join('')}</dl>`:''}${c.n?`<p class="dn">${R(c.n)}</p>`:''}</section>`}).join('')}${who.length?`<p class="dw">${who.map(w=>tick(forLee(id,ASK[w]).replace(/NAME/g,Q[id][2][0][0]!=='z'?'Mia':LEE.has(id)?'Lee':'Sam'))).join(' ')}</p>`:''}</div>`};
+// Between our website and GitHub every step passes through the GitHub adapter.
+const viaGh=x=>x[0]==='g'&&OURS.includes(x[1])||x[1]==='g'&&OURS.includes(x[0]);
+for(const q of Object.values(Q))if(q[2].some(viaGh))q[1].push('gh');
 function seq(id){
- const st=Q[id][2],L=[...'mztg'+OURS+'s'].filter(l=>st.some(x=>x[0]===l||x[0]!=='~'&&x[1]===l)),n=L.length,at=l=>(L.indexOf(l)+.5)/n*100;
+ const who=l=>l==='z'&&LEE.has(id)?'Lee':LN[l];
+ const st=Q[id][2],L=[...'mztg'+OURS+'s'].filter(l=>st.some(x=>x[0]===l||x[0]!=='~'&&x[1]===l||l==='x'&&viaGh(x))),n=L.length,at=l=>(L.indexOf(l)+.5)/n*100;
  // Our tool and our website stay busy from their first step to their last; every other part only while it is asked.
  const busy={};let ph=0;st.forEach((x,i)=>{if(x[0]==='~'){ph++;return}for(const l of 'tcparoukqh')if(x[0]===l||x[1]===l){const k=l+ph;(busy[k]??=[l,i,i])[2]=i}});
- const on=(l,i)=>{const x=st[i];return x[0]===l||x[1]===l||Object.values(busy).some(([k,a,b])=>k===l&&i>=a&&i<=b)};
+ const on=(l,i)=>{const x=st[i];return x[0]===l||x[1]===l||l==='x'&&viaGh(x)||Object.values(busy).some(([k,a,b])=>k===l&&i>=a&&i<=b)};
  let c=0;
  const rows=st.map((x,i)=>{const dl=` style="--i:${i}"`;if(x[0]==='~')return `<li class="ph"${dl}><span>${tick(x[1])}</span></li>`;
   const [a,b,t,u,r,only]=x,op=only?' op'+(st[i-1][5]===only?'':' o1')+(st[i+1]?.[5]===only?'':' o2'):'',ol=op.includes('o1')?`<span class="ol">${only}</span>`:'',p=at(a),q=at(b),self=a===b,lo=Math.min(p,q),w=Math.abs(p-q),bars=L.map(l=>on(l,i)?`<i class="bz${'tcparoukqh'.includes(l)?'':' sh1'}" style="left:${at(l)}%"></i>`:'').join('');
   const has=detailOf(id,i);c++;const tx=`<${has?`button class="tx" data-step="${id}/${i}" aria-expanded="false"`:'span class="tx"'}><b>${c}</b><span>${tick(t)}${u?`<small>${tick(u)}</small>`:''}</span></${has?'button':'span'}>`;
   return self?`<li class="sf${p>70?' rt':''}${op}"${dl}>${ol}${bars}<div class="sp" style="${p>70?`right:${100-p}%`:`left:${p}%`}"><i class="lp"></i>${tx}</div></li>`
-   :`<li class="${r?'re':''}${q<p?' lf':''}${op}"${dl}>${ol}${bars}<div class="sp${w<1.5/n*100?' nx':''}" style="margin-left:min(${lo}%,calc(100% - 200px));width:${w}%">${tx}</div><i class="ln" style="margin-left:calc(${lo}% + 7px);width:calc(${w}% - 14px)"></i></li>`}).join('');
+   :`<li class="${r?'re':''}${q<p?' lf':''}${op}"${dl}>${ol}${bars}<div class="sp${w<1.5/n*100?' nx':''}" style="margin-left:min(${lo}%,calc(100% - 200px));width:${w}%">${tx}</div>${(viaGh(x)?[[lo,at('x')],[at('x'),lo+w]]:[[lo,lo+w]]).map(([s,e],k)=>`<i class="ln" style="margin-left:calc(${s}% + 7px);width:calc(${e-s}% - 14px)${k?';margin-top:-2px':''}"></i>`).join('')}</li>`}).join('');
  const mine=L.filter(l=>OURS.includes(l)),a0=L.indexOf(mine[0]);
  const band=mine.length?`<i class="ob" style="left:${a0/n*100}%;width:${mine.length/n*100}%"></i>`:'';
- return `<div class="sq" style="--n:${n}"><div class="sh">${band}${mine.length?`<p class="ow" style="grid-column:${a0+1}/span ${mine.length}">${ico('w')}<span>Our website</span></p>`:''}${L.map((l,i)=>OURS.includes(l)?`<button class="lc" style="grid-column:${i+1}" data-go="c-${LC[l]}">${LN[l]}</button>`:`<div style="grid-column:${i+1}">${l==='m'||l==='z'?`<i class="av${l==='z'?' z':''}">${LN[l][0]}</i>`:ico(l)}<span>${LN[l]}</span></div>`).join('')}</div>
+ return `<div class="sq" style="--n:${n}"><div class="sh">${band}${mine.length?`<p class="ow" style="grid-column:${a0+1}/span ${mine.length}">${ico('w')}<span>Our website</span></p>`:''}${L.map((l,i)=>OURS.includes(l)?`<button class="lc" style="grid-column:${i+1}" data-go="c-${LC[l]}">${LN[l]}</button>`:`<div style="grid-column:${i+1}">${l==='m'||l==='z'?`<i class="av${l==='z'?' z':''}">${who(l)[0]}</i>`:ico(l)}<span>${who(l)}</span></div>`).join('')}</div>
  <div class="sb">${band}${L.map(l=>`<i class="ll" style="left:${at(l)}%"></i>`).join('')}<ol>${rows}</ol></div></div>${Q[id][3]?`<p class="sn">${tick(Q[id][3])}</p>`:''}`}
 document.addEventListener('click',e=>{const j=e.target.closest('[data-jump]');if(!j)return;const b=document.querySelector(`[data-step="${j.dataset.jump}"]`);if(b.getAttribute('aria-expanded')!=='true')b.click();b.focus({preventScroll:true});const y=b.getBoundingClientRect().top-document.querySelector('.sh').getBoundingClientRect().height-document.querySelector('.tabs').offsetHeight-16;scrollBy({top:y,behavior:still()?'auto':'smooth'})});
 const closeSteps=()=>{document.querySelectorAll('.sq .dt').forEach(x=>x.remove());document.querySelectorAll('[data-step][aria-expanded=true]').forEach(x=>x.setAttribute('aria-expanded','false'))};
@@ -1092,25 +1157,37 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-step]');if
 let behind=['post','Mia runs `post`'];
 const behindOf=(id,words,t='')=>{const [w,how]=HOW[Q[id][4]];return `<h2${t}>${tick(words)}</h2><p class="how">${ico(w)}<span>${how}</span></p><p class="mut">Click a step to see the exact call, or a part of our website to read how it works.</p>${seq(id)}`};
 const drawSeq=()=>{const b=document.getElementById('behind');if(b)b.innerHTML=behindOf(...behind)};
+// What happens to solutions once the bounty is no longer open.
+const LATE='`take` and `submit` still work while the issue is open. They say which solution is already accepted.';
+const DEBT='More commits, a merge or closing the issue do not change who is paid.';
+const SOL={
+owed:[LATE,DEBT,'Mia can accept another solution only after Sam returned the whole payment. That is why we still save new ones.'],
+paying:[LATE,DEBT],
+paid:[LATE,'The sweep no longer asks about a paid bounty, so what is done by hand on GitHub is not noticed: a new pull request, or closing the issue. Our commands tell the website themselves.',DEBT],
+closed:['`take` and `submit` stop, because Mia is finished.','Mia can still accept a solution that is already there.','The sweep keeps asking for 30 days, in case the issue is opened again.']};
+SOL.disputed=SOL.paid;
 const spot=k=>{const [x,y]=LP[k];return [x+20,y]};
 function play(){
- const sel=sim.st,off=sel==='off',[tx,ty]=off?[0,0]:spot(sel);
+ const sel=sim.st,off=sel==='off',[tx,ty]=spot(sel);
  const heads='<defs>'+['ah','ahs'].map(m=>`<marker id="${m}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path class="${m}" d="M0 0L8 4L0 8z"/></marker>`).join('')+'</defs>';
- const pic=`<svg viewBox="0 56 1126 340" class="life" role="group" aria-label="The states of a bounty. Choose one to go there.">${heads}
+ const pic=`<svg viewBox="0 56 1126 454" class="life" role="group" aria-label="The states of a bounty. Choose one to go there.">${heads}
  ${LE.map(([a,,d,t,x,y,o={}],i)=>{const hot=a===sel;return `<path class="arr${hot?' hot':''}" data-e="${i}" d="${d}" marker-end="url(#${hot?'ahs':'ah'})"/><text class="al${hot?' hot':''}" x="${x}" y="${y}" text-anchor="${o.a||'middle'}">${esc(t)}</text>`}).join('')}
+ <path class="arr soon" d="M24 412H1100"/><path class="arr${off?'':' hot'}" d="M99 412V444" marker-end="url(#${off?'ah':'ahs'})"/><text class="al${off?'':' hot'}" x="112" y="433">from any state: the project goes private, or the issue is deleted</text>
  ${Object.entries(LP).map(([k,[x,y,t,u]])=>`<g class="node${k===sel?' sel':''}" tabindex="0" role="button" data-go="l-${k}" aria-label="${t}"${k===sel?' aria-current="true"':''}><rect x="${x}" y="${y}" width="150" height="56" rx="8"/><text class="t" x="${x+75}" y="${y+(u?25:33)}" text-anchor="middle">${t}</text>${u?`<text class="s" x="${x+75}" y="${y+44}" text-anchor="middle">${u}</text>`:''}</g>`).join('')}
- ${off?'':`<g class="tok" transform="translate(${tx} ${ty})" aria-hidden="true"><rect x="-17" y="-11" width="34" height="22" rx="11"/><text y="4.5" text-anchor="middle">$5</text></g>`}</svg>`;
- const [chip,col]=CHIP[sel],[m,z]=SEE[sel],n=sim.n;
+ ${`<g class="tok" transform="translate(${tx} ${ty})" aria-hidden="true"><rect x="-17" y="-11" width="34" height="22" rx="11"/><text y="4.5" text-anchor="middle">$5</text></g>`}</svg>`;
+ const [chip,col]=CHIP[sel],[m,z]=SEE[sel],n=sim.n,all=acts().map((x,i)=>[x,i]);
+ const btns=l=>l.map(([[w,t,to],i])=>`<button data-act="${i}">${ico(w)}<span>${tick(t)}</span>${to?`<em>${to==='off'?'Off the board':L[to].n}</em>`:''}</button>`).join(''),stay=all.filter(([x])=>!x[2]);
  const note=off?(sim.was==='owed'?'Sam is still owed the reward.':sim.was==='paid'?'Sam keeps the money.':'Nothing is owed.'):'';
  return `<div class="scroll">${pic}</div>
  <div class="pbar"><button class="pb" data-start="1">${tick('↺ From the start: Mia runs `post`')}</button><button class="pb" data-play="1">${playing?'Stop':'▶ Play the normal way'}</button></div>
  <div class="pg"><section class="bc${off?' off':''}" aria-label="The bounty">
  <div class="bm"><strong>Fix the login redirect</strong><b>$5</b></div>
- <div class="bs"><span class="bl" style="background:${col}">${chip}</span>${Array.from({length:Math.min(n,8)},()=>'<i></i>').join('')}<span>${n===0?'No solutions yet':n===1?'1 solution':n+' solutions'}</span></div>
+ <div class="bs"><span class="bl" style="background:${col}">${chip}</span>${Array.from({length:Math.min(n,8)},()=>'<i></i>').join('')}<span>${n===0?'No solutions yet':n===1?'1 solution':n+' solutions'}</span>${sim.shut&&!off?'<span>Issue closed</span>':''}</div>
  ${off?`<p>${note}</p>`:`<dl><div><dt><i class="av">M</i>Mia sees</dt><dd>${m}</dd></div><div><dt><i class="av z">S</i>Sam sees</dt><dd>${z}</dd></div></dl>`}</section>
- <section class="ac"><h2 id="ptitle" tabindex="-1">${off?'Off the board':L[sel].n}</h2><p class="mut">What can happen now</p>${acts().map(([w,t,to],i)=>`<button data-act="${i}">${ico(w)}<span>${tick(t)}</span>${to?`<em>${to==='off'?'Off the board':L[to].n}</em>`:''}</button>`).join('')}</section></div>`}
+ <section class="ac"><h2 id="ptitle" tabindex="-1">${off?'Off the board':L[sel].n}</h2><p class="mut">What moves the bounty</p>${btns(all.filter(([x])=>x[2]))}${stay.length?`<p class="mut st">What can also happen. The bounty stays ${L[sel].n}</p>${btns(stay)}`:''}${SOL[sel]?`<h3 class="sol">Solutions in this state</h3><ul>${SOL[sel].map(x=>`<li>${tick(x)}</li>`).join('')}</ul>`:''}</section></div>`}
 function life(id){
- if(L[id]&&id!==sim.st)sim={st:id,n:Math.max(sim.n,1),hand:false,back:false,noauto:false,was:''};
+ if(id==='off'&&sim.st!=='off'){sim={...sim,st:'off',was:sim.st==='paying'||sim.st==='disputed'?'owed':sim.st};behind=['gone',Q.gone[0]]}
+ if(L[id]&&id!==sim.st){sim={st:id,n:Math.max(sim.n,1),hand:false,back:false,noauto:false,was:''};const k={open:'post',owed:'accept',paying:'click',paid:'pays',disputed:'dispute',closed:'close'}[id];behind=[k,Q[k][0]]}
  return `<p class="lead">Follow one bounty. Mia posts it, Sam solves it. Click what happens: you see where the bounty goes and, below, what our parts do.</p>
  <div id="play">${play()}</div>
  <section id="behind" aria-live="off">${behindOf(...behind)}</section>
@@ -1128,7 +1205,7 @@ async function act(i){
     if(e<.12)q=seg([sx,sy],[p0.x,p0.y],e/.12);else if(e>.88)q=seg([p1.x,p1.y],[ex,ey],(e-.88)/.12);else{const a=path.getPointAtLength(len*(e-.12)/.76);q=[a.x,a.y]}
     tok.setAttribute('transform',`translate(${q[0]} ${q[1]})`);u<1?requestAnimationFrame(f):done()};requestAnimationFrame(f)})}
   moving=false;if(!document.getElementById('play')||!tok.isConnected)return}
- sim={...sim,...(ch||{}),st:to||sim.st};if(L[sim.st])history.replaceState(null,'','#l-'+sim.st);behind=[x[5],x[1]];drawPlay();drawSeq();
+ sim={...sim,...(ch||{}),st:to||sim.st};if(LP[sim.st])history.replaceState(null,'','#l-'+sim.st);behind=[x[5],x[1]];drawPlay();drawSeq();
  if(!playing)showSeq()}
 function showSeq(){const r=document.getElementById('behind').getBoundingClientRect(),need=r.top+Math.min(r.height,innerHeight*.6)-innerHeight;if(need>0)scrollBy({top:need,behavior:still()?'auto':'smooth'})}
 async function playAll(){
