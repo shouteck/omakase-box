@@ -148,8 +148,8 @@ export type LookKind = 'solution' | 'task';
 /** `look <id>`: the task as the website states it, whole (look@5). */
 export function lookTaskDocument(bounty: BountyTask): JsonObject {
   const kind: LookKind = 'task';
-  const { id, reward, paysOnMerge, repository, title, task, issue, page, owner, open } = bounty;
-  return { schema: 'box-bounty/look@5', kind, id, reward, paysOnMerge, repository, title, task, issue, page, owner, open, foreignFields: TASK_FOREIGN_FIELDS };
+  const { id, reward, paysOnMerge, repository, title, task, issue, page, owner, open, accepted } = bounty;
+  return { schema: 'box-bounty/look@5', kind, id, reward, paysOnMerge, repository, title, task, issue, page, owner, open, accepted, foreignFields: TASK_FOREIGN_FIELDS };
 }
 
 // From the LookResult `lookBounty` returned — the same record, attempt and
@@ -241,20 +241,20 @@ export function acceptDocument(facts: JsonObject, lines: readonly string[], noti
 
 /** `take`: the folder is ready; nothing was written to GitHub (BT115). */
 export function takeDocument(
-  result: { readonly kind: string; readonly lines: readonly string[]; readonly repository: string; readonly branch: string; readonly bountyBranch: string; readonly baseCommit: string; readonly workspace: string; readonly reward: number },
+  result: { readonly kind: string; readonly lines: readonly string[]; readonly repository: string; readonly branch: string; readonly bountyBranch: string; readonly baseCommit: string; readonly workspace: string; readonly reward: number; readonly accepted: number | null },
   id: string, notices: readonly string[]
 ): JsonObject {
-  const { kind, lines, repository, branch, bountyBranch, baseCommit, workspace, reward } = result;
-  return commandDocument('take', { id, outcome: kind, repository, branch, bountyBranch, baseCommit, workspace, reward }, lines, notices, TAKE_FOREIGN_FIELDS);
+  const { kind, lines, repository, branch, bountyBranch, baseCommit, workspace, reward, accepted } = result;
+  return commandDocument('take', { id, outcome: kind, repository, branch, bountyBranch, baseCommit, workspace, reward, accepted }, lines, notices, TAKE_FOREIGN_FIELDS);
 }
 
 /** `submit`: the pull request is ready for the poster's review (BT115: submitted, updated or already submitted). */
 export function submitDocument(
-  result: { readonly id: string; readonly outcome: string; readonly pullRequest: number; readonly url: string; readonly changedFiles: number; readonly target: string | null; readonly branch: string | null; readonly text: string },
+  result: { readonly id: string; readonly outcome: string; readonly pullRequest: number; readonly url: string; readonly changedFiles: number; readonly target: string | null; readonly branch: string | null; readonly accepted: number | null; readonly text: string },
   notices: readonly string[]
 ): JsonObject {
   return commandDocument('submit', {
-    id: result.id, outcome: result.outcome, pullRequest: { number: result.pullRequest, url: result.url }, changedFiles: result.changedFiles, target: result.target, branch: result.branch
+    id: result.id, outcome: result.outcome, pullRequest: { number: result.pullRequest, url: result.url }, changedFiles: result.changedFiles, target: result.target, branch: result.branch, accepted: result.accepted
   }, result.text.split('\n'), notices, TAKE_FOREIGN_FIELDS);
 }
 

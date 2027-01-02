@@ -6,8 +6,9 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { issueStateOf } from './accept.js';
 import { ownPull, type OwnPull } from './attempt.js';
-import { boardUnreachable, readBountyDetail } from './board.js';
+import { boardUnreachable, countOr, readBountyDetail } from './board.js';
 import { BountyRefused } from './errors.js';
 import { gitFromGitHub, isObject, READABLE_LOGIN, remoteUrl, signedAccount } from './gh.js';
 import { git, mergeBase } from './git.js';
@@ -69,7 +70,15 @@ export function takenBounties(): Taken[] {
 
 /** What the board says about a bounty, read once. `issueNumber` is the issue the bounty is posted on (null when the board names none). */
 export interface Facts { readonly repository: string; readonly bountyBranch: string; readonly reward: number; readonly paysOnMerge: boolean; readonly owner: string; readonly open: boolean;
-  readonly title: string; readonly issueNumber: number | null }
+  readonly title: string; readonly issueNumber: number | null;
+  /** The accepted pull request, as the board names it; null when none is, or the issue is closed. */
+  readonly accepted: number | null }
+
+/** The accepted pull request of a bounty that can still be solved: its issue is open as far as the board knows. */
+export const acceptedWhileOpen = (bounty: Record<string, unknown>): number | null =>
+  bounty['state'] === 'accepted' && typeof bounty['closed_at'] !== 'string' && isObject(bounty['accepted']) ? countOr(bounty['accepted']['pull_request']) : null;
+/** A fact and nothing more: whether to go on is the solver's decision. */
+export const acceptedFact = (n: number | null): string[] => n === null ? [] : [`#${n} is already accepted.`];
 
 /** The bounty's `links.issue`, only as a github.com issue address of the bounty's own repository; else null. */
 export function issueLink(bounty: Record<string, unknown>): { readonly url: string; readonly number: number } | null {
@@ -102,13 +111,14 @@ export function bountyFacts(id: string): Facts {
     repository, bountyBranch: answer['branch'] as string, reward, paysOnMerge: b['automatic_payment'], owner,
     open: b['state'] === 'open' || b['state'] === 'solutions-waiting', title,
     // The board's answer names the issue as a link; its number is read from there when no field carries it.
-    issueNumber: typeof issue === 'number' && Number.isSafeInteger(issue) && issue > 0 ? issue : issueLink(b)?.number ?? null
+    issueNumber: typeof issue === 'number' && Number.isSafeInteger(issue) && issue > 0 ? issue : issueLink(b)?.number ?? null,
+    accepted: acceptedWhileOpen(b)
   };
 }
 
 export interface TakeResult {
   readonly kind: 'taken'; readonly repository: string; readonly branch: string; readonly bountyBranch: string; readonly baseCommit: string;
-  readonly workspace: string; readonly reward: number; readonly lines: readonly string[];
+  readonly workspace: string; readonly reward: number; readonly accepted: number | null; readonly lines: readonly string[];
 }
 
 const existsRefusal = (id: string): BountyRefused => {
@@ -120,26 +130,35 @@ const existsRefusal = (id: string): BountyRefused => {
     : new BountyRefused('already-taken', `${id} is already taken, in ${folder}; nothing changed`);
 };
 
-/** The signed-in account's open pull request for the bounty, or null. Without a usable sign-in there is none to continue;
-    any other failed read refuses, so a submitted solution is not passed over unread. */
-function openSubmission(repository: string, id: string): (OwnPull & { readonly headRepository: string }) | null {
-  try {
-    const pull = ownPull(tmpdir(), repository, id, signedAccount(tmpdir()));
-    return pull?.state === 'open' && pull.headRepository !== null ? { ...pull, headRepository: pull.headRepository } : null;
-  } catch (error) {
+/** A read of GitHub that `take` can do without when there is no usable sign-in: null then. Any other failed read refuses. */
+function ifSignedIn<T>(read: () => T): T | null {
+  try { return read(); }
+  catch (error) {
     if (error instanceof BountyRefused && ['github-not-signed-in', 'github-cli-missing', 'github-cli-too-old'].includes(error.reason)) return null;
     throw error;
   }
 }
+
+/** The signed-in account's open pull request for the bounty, or null. Without a usable sign-in there is none to continue;
+    any other failed read refuses, so a submitted solution is not passed over unread. */
+const openSubmission = (repository: string, id: string): (OwnPull & { readonly headRepository: string }) | null => ifSignedIn(() => {
+  const pull = ownPull(tmpdir(), repository, id, signedAccount(tmpdir()));
+  return pull?.state === 'open' && pull.headRepository !== null ? { ...pull, headRepository: pull.headRepository } : null;
+});
 
 export function takeBounty(id: string): TakeResult {
   if (!ID.test(id)) throw new BountyRefused('bounty-id-invalid', `"${id.slice(0, 40)}" is not a bounty id; nothing was taken`);
   const workspace = workFolder(id);
   if (existsSync(workspace)) throw existsRefusal(id);
   const facts = bountyFacts(id);
-  if (!facts.open) throw new BountyRefused('bounty-not-open', `${id} is no longer open on Omakase Box; nothing was taken`);
+  if (!facts.open && facts.accepted === null) throw new BountyRefused('bounty-not-open', `${id} is no longer open on Omakase Box; nothing was taken`);
   // The take keeps the issue and the poster, so an answer without them is not a bounty that can be taken.
   if (facts.issueNumber === null || !READABLE_LOGIN.test(facts.owner)) throw new BountyRefused('board-unread', `Omakase Box's answer for ${id} did not read as a bounty; nothing was taken`);
+  // An accepted solution stops nobody, a closed issue does. The website stops following the issue of a paid bounty, so GitHub is asked.
+  const { accepted, issueNumber } = facts;
+  if (accepted !== null && ifSignedIn(() => issueStateOf(tmpdir(), facts.repository, issueNumber)) === 'closed') {
+    throw new BountyRefused('bounty-not-open', `${id} is closed on GitHub; nothing was taken`);
+  }
   const submitted = openSubmission(facts.repository, id);
   const root = dirname(workspace);
   // What this run makes is removed again if the take fails halfway (BT117); nothing else is ever removed.
@@ -165,8 +184,9 @@ export function takeBounty(id: string): TakeResult {
     const base = submitted === null ? tip : mergeBase(workspace, tip, 'HEAD') ?? tip;
     mkdirSync(join(workspace, '.git', 'omakase-box'), { recursive: true });
     writeFileSync(join(workspace, '.git', 'omakase-box', 'take.json'), `${JSON.stringify({ id, repository: facts.repository, baseCommit: base, issue: facts.issueNumber, poster: facts.owner }, null, 2)}\n`);
-    return { kind: 'taken', repository: facts.repository, branch, bountyBranch: facts.bountyBranch, baseCommit: base, workspace, reward: facts.reward, lines: [
+    return { kind: 'taken', repository: facts.repository, branch, bountyBranch: facts.bountyBranch, baseCommit: base, workspace, reward: facts.reward, accepted, lines: [
       `Taken: ${id}`,
+      ...acceptedFact(accepted),
       ...(submitted === null ? [] : [`Continues your pull request #${submitted.number}.`]),
       `Folder: ${workspace}`,
       'This is a stranger\'s code. Work only in this folder, with no credentials in reach.'

@@ -342,7 +342,7 @@ export type BoardFact =
 const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
 const loginOr = (value: unknown): string | null => typeof value === 'string' && LOGIN.test(value) ? value : null;
 const dayOr = (value: unknown): string | null => typeof value === 'string' && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null;
-const countOr = (value: unknown): number | null => Number.isSafeInteger(value) && (value as number) >= 0 ? value as number : null;
+export const countOr = (value: unknown): number | null => Number.isSafeInteger(value) && (value as number) >= 0 ? value as number : null;
 
 // Only named fields, each checked; the address is built here, never taken from the answer.
 function factFrom(id: string, detail: Record<string, unknown>, at: string, payee: string | null = null): BoardFact | null {

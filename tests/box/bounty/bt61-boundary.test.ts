@@ -17,7 +17,7 @@ function hostilePaths(node: unknown, path = ''): string[] {
 
 const documents: Record<string, Record<string, unknown>> = {
   close: closeDocument({ id: 'bt-111111111111', outcome: 'accepted', accepted: { n: 1, commit: 'e'.repeat(40), solver: HOSTILE }, recorded: false, branchKept: null, lines: [HOSTILE] }, [HOSTILE], []),
-  take: takeDocument({ kind: 'taken', lines: [HOSTILE], repository: 'owner/project', branch: 'box-solve/bt-111111111111', bountyBranch: 'box-bounty/bt-111111111111', baseCommit: 'a'.repeat(40), workspace: '/tmp/work', reward: 1 }, 'bt-111111111111', [])
+  take: takeDocument({ kind: 'taken', lines: [HOSTILE], repository: 'owner/project', branch: 'box-solve/bt-111111111111', bountyBranch: 'box-bounty/bt-111111111111', baseCommit: 'a'.repeat(40), workspace: '/tmp/work', reward: 1, accepted: null }, 'bt-111111111111', [])
 };
 
 describe('BT61: a stranger\'s text keeps its boundary in every new document', () => {
