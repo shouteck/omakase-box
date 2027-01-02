@@ -486,7 +486,7 @@ describe('TD1 rule 8: the paces of a read', () => {
     await read(); await read();
     expect(await one('SELECT 1 AS yes FROM bounties WHERE id = ?', idOf(1))).not.toBeNull();
     expect(await changed(1)).toBe(204);
-    expect((await one('SELECT gone_at FROM bounties WHERE id = ?', idOf(1)))!['gone_at'] !== null).toBe(gone);
+    expect(await one('SELECT 1 AS yes FROM bounties WHERE id = ? AND gone_at IS NOT NULL', idOf(1)) !== null).toBe(gone);
     expect(await stateOf(1)).toBe('paid');
   });
 });

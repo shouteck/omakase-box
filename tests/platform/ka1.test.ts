@@ -45,7 +45,7 @@ const STATES: Record<string, () => Promise<void>> = {
     await r.env.DB.prepare(`INSERT INTO charges (bounty_id, state, pull_number, solver, account_id, amount, payment_method, payment_intent, at) VALUES (?, 'disputed', 7, ?, 'acct_x', 45, NULL, 'pi_x', ?)`).bind(ID, SOLVER, r.clock.at).run();
   }
 };
-const PAYMENT: Record<string, string> = { Owed: 'owed', 'Being paid': 'owed', Paid: 'confirmed', Disputed: 'disputed' };
+const PAYMENT: Record<string, string> = { Owed: 'owed', 'Being paid': 'owed', Paid: 'recorded', Disputed: 'disputed' };
 const GONE: Record<string, () => Promise<void>> = {
   // A paid one is no longer asked about: the tool tells of the change.
   'the issue deleted': async () => { r.standin.issues = []; await next(); await handle(new Request(`https://board.test/api/bounties/${ID}/refresh`, { method: 'POST' }), r.env); await next(); },

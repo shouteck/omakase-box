@@ -91,11 +91,15 @@ describe('a solver\'s status', { timeout: 120000 }, () => {
     expect(attemptStatus(id)).toBe(`${id} not accepted, #1 was. ${PROJECT}`);
   }));
 
-  it('without the work folder: the payment too, for the solver who is paid and nobody else', () => world(context => {
+  it('without the work folder: the payment too', () => world(context => {
     context.update({ account: 'solver' });
     keptOnTheSite();
     expect(submittedStatus(id)).toBe(`${id} accepted, you earned $45 from @owner. Its project is private, or its issue was deleted`);
+  }));
+
+  it('without the work folder, to another account: nothing', () => world(context => {
     context.update({ account: 'other' });
+    keptOnTheSite();
     expect(submittedStatus(id)).toBeNull();
   }));
 });
