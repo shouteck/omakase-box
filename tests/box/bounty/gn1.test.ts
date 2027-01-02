@@ -55,12 +55,14 @@ const solverBranches = ({ bare }: Context): string => git(bare, ['for-each-ref',
 const pulls = (state: () => GhState): number => state().prs.length;
 
 const noBranch = (): string => `${id} is no longer available: its branch was deleted on GitHub`;
-const notThere = (): string => `${id} is no longer available: GitHub does not show its issue or its project`;
+const noIssue = (): string => `${id} is no longer available: its issue was deleted`;
+const noProject = (): string => `${id} is no longer available: its project is private or was deleted`;
+const earned = (says: () => string) => (): string => `${says()}. Anything you earned is still on omakasebox.dev/me`;
 
 describe('take', { timeout: 120000 }, () => {
   it.each([
     ['its branch deleted', deleteBranch, noBranch],
-    ['its project private', goPrivate, notThere]
+    ['its project private', goPrivate, noProject]
   ])('%s, the website not yet knowing: refused, and nothing is made', (_name, change, says) => world(context => {
     context.update({ account: 'solver' });
     change(context);
@@ -79,8 +81,8 @@ describe('take', { timeout: 120000 }, () => {
 describe('submit', { timeout: 120000 }, () => {
   it.each([
     ['its branch deleted', deleteBranch, noBranch],
-    ['its issue deleted', deleteIssue, notThere],
-    ['its project private', goPrivate, notThere]
+    ['its issue deleted', deleteIssue, noIssue],
+    ['its project private', goPrivate, noProject]
   ])('%s: refused before anything is pushed, whether or not the website knows', (_name, change, says) => world(context => {
     takeAndCommit(context);
     const before = pulls(context.state);
@@ -95,14 +97,13 @@ describe('submit', { timeout: 120000 }, () => {
 });
 
 describe('a solver\'s status', { timeout: 120000 }, () => {
-  const earned = (): string => `${notThere()}. Anything you earned is still on omakasebox.dev/me`;
   it.each([
     ['its branch deleted, nothing submitted', deleteBranch, false, noBranch],
     ['its branch deleted, a solution submitted', deleteBranch, true, noBranch],
-    ['its issue deleted, nothing submitted', deleteIssue, false, earned],
-    ['its issue deleted, a solution submitted', deleteIssue, true, earned],
-    ['its project private, nothing submitted', goPrivate, false, earned],
-    ['its project private, a solution submitted', goPrivate, true, earned]
+    ['its issue deleted, nothing submitted', deleteIssue, false, earned(noIssue)],
+    ['its issue deleted, a solution submitted', deleteIssue, true, earned(noIssue)],
+    ['its project private, nothing submitted', goPrivate, false, earned(noProject)],
+    ['its project private, a solution submitted', goPrivate, true, earned(noProject)]
   ])('%s: no longer available, and why', (_name, change, submit, says) => {
     world(context => {
       takeAndCommit(context);
@@ -136,6 +137,13 @@ describe('the poster', { timeout: 120000 }, () => {
     const { outcome, lines } = closeBounty(repo, id);
     expect({ outcome, lines }).toEqual({ outcome: 'closed', lines: [`Closed: ${id}. Omakase Box does not list it; anything owed is on omakasebox.dev/me.`] });
     expect(context.state().issues[0]!.state).toBe('closed');
+  }));
+
+  it('with the project private, status says so; the poster still reads it on GitHub', () => world(({ repo, update }) => {
+    offTheSite();
+    update({ private: true, visibility: 'private' });
+    expect(renderStatus(repo, { id })).toContain('Omakase Box: not listed, because the project is private. Anything owed is still on omakasebox.dev/me.');
+    expect(statusDocument(repo, { id }, () => {})).toMatchObject({ bounties: [{ board: { kind: 'not-listed', projectPrivate: true } }] });
   }));
 
   it('with the issue deleted, status says GitHub has none', () => world(({ repo, update }) => {

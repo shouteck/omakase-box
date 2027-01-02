@@ -480,7 +480,8 @@ The tool needs no account or credential for any of this:
   posted bounty it names, all in one batch under one deadline, and for the five most
   recent closed ones, and prints one line each: `Omakase Box: listed (…) · <page>`,
   `Omakase Box: not listed yet; …`, `Omakase Box: not listed, its branch was deleted on GitHub.
-  Close it, then post it again.` (`board.branchDeleted` in `--json`), `Not listed: above your maximum per bounty. …` (the
+  Close it, then post it again.` (`board.branchDeleted` in `--json`), `Omakase Box: not listed, because the
+  project is private. Anything owed is still on omakasebox.dev/me.` (`board.projectPrivate`), `Not listed: above your maximum per bounty. …` (the
   website names this bounty's issue as over the owner's maximum; the compact status then leaves out its `none open` line);
   for an accepted one, the payment line. `status --json` carries the board's facts
   under each bounty's `board` and who pays as `owed_now.way` (`automatic`, `owner`,
@@ -536,8 +537,8 @@ An accepted solution stops nobody: while the issue is open, `take` and `submit` 
 `#<n> is already accepted.` (`accepted` in `--json`, `null` otherwise). A closed issue refuses `bounty-not-open`; `take`
 asks GitHub for it only on an accepted bounty, and without a usable sign-in goes by the website.
 Both refuse `bounty-not-open` before anything is made or sent when the bounty is gone from GitHub: `<id> is no longer
-available: its branch was deleted on GitHub`, or `…: GitHub does not show its issue or its project` (the issue deleted, or
-the project private or deleted). One that is only missing from the website refuses `board-unread`: `<id> is not on Omakase
+available: its branch was deleted on GitHub`, `…: its issue was deleted` or `…: its project is private or was
+deleted` (GitHub answers the same for both). One that is only missing from the website refuses `board-unread`: `<id> is not on Omakase
 Box: it was taken down or is not listed yet; nothing changed`.
 Deleting the folder is the only way to give up, and the bounty can then be
 taken again. A take file that does not read as one (or a `.git` that is not a

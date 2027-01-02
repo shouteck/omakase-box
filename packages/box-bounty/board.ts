@@ -5,7 +5,7 @@
 
 import type { Recorded } from './decisions.js';
 import { BountyRefused } from './errors.js';
-import { remoteBranchSha } from './gh.js';
+import { apiOnce, remoteBranchSha } from './gh.js';
 import { readOnce } from './git.js';
 import { spawnSync } from 'node:child_process';
 import { CHARGE_WORDS } from '../box-platform/src/charge-words.js';
@@ -207,6 +207,7 @@ const TELL_DEADLINE_MS = 10_000;
 
 export const ABOVE_MAXIMUM_LINE = 'Not listed: above your maximum per bounty. Change it: omakasebox.dev/me';
 export const NOT_LISTED_YET_LINE = 'Omakase Box: not listed yet';
+export const PROJECT_PRIVATE_LINE = 'Omakase Box: not listed, because the project is private. Anything owed is still on omakasebox.dev/me.';
 export const BRANCH_DELETED_LINE = 'Omakase Box: not listed, its branch was deleted on GitHub. Close it, then post it again.';
 /** Said once by a command that got no usable answer: it then states nothing of the reward, the accepted solution or payment. */
 export const UNREACHABLE_LINE = 'Omakase Box could not be reached.';
@@ -336,8 +337,8 @@ type PaymentState = typeof PAYMENT_STATES[number];
 
 export type BoardFact =
   | { readonly kind: 'unreachable'; readonly at: string; readonly reason: string }
-  /** `branchDeleted`: it is open and its branch is gone from GitHub, so the website took it off. `aboveMaximum`: this bounty's own issue is one the website does not list because of the owner's maximum. */
-  | { readonly kind: 'not-listed'; readonly at: string; readonly aboveMaximum?: true; readonly branchDeleted?: true }
+  /** `projectPrivate`: its project is private, and the website never shows one. `branchDeleted`: it is open and its branch is gone from GitHub, so the website took it off. `aboveMaximum`: this bounty's own issue is one the website does not list because of the owner's maximum. */
+  | { readonly kind: 'not-listed'; readonly at: string; readonly aboveMaximum?: true; readonly projectPrivate?: true; readonly branchDeleted?: true }
   | {
     readonly kind: 'listed'; readonly at: string; readonly page: string; readonly solutions: number; readonly payment: PaymentState;
     readonly amount: number | null; readonly to: string | null; readonly since: string | null; readonly pullRequest: number | null;
@@ -459,6 +460,14 @@ export function closedPayLines(ids: readonly string[], andPaid = false): { reado
   return { lines, down };
 }
 
+/** Whether GitHub says the project is private. A read that fails is no. */
+function projectPrivate(root: string, github: BountyRecord['github']): boolean {
+  try {
+    const project = apiOnce(root, `repos/${github.repository}`);
+    return isObject(project) && project['private'] === true;
+  } catch (error) { if (error instanceof BountyRefused) return false; throw error; }
+}
+
 /** Whether GitHub says the branch is gone. A read that fails is no. */
 function branchDeleted(root: string, github: BountyRecord['github']): boolean {
   try { return remoteBranchSha(root, github.repository, github.branch) === null; }
@@ -488,14 +497,18 @@ export function readBoardFacts(root: string, onlyId?: string, amountsFor: readon
     const at = new Date(now).toISOString();
     const answers = readDetails(ids);
     const asked = boardScope(root).filter(record => ids.includes(record.id) && !fresh(storedFact(root, record.id)));
-    const deleted = new Set(asked.filter(({ id, github }) => {
+    // Why one is not listed, read from GitHub once and not again when the facts are kept a second time.
+    const why = new Map(asked.flatMap(({ id, github }) => {
       const reply = answers[ids.indexOf(id)]!;
-      return !('failed' in reply) && reply.status === 404 && github.issueState === 'open' && !aboveMaximumOf(reply.text, github.repository, github.issue?.number) && branchDeleted(root, github);
-    }).map(({ id }) => id));
-    const factsFor = (payee: (id: string) => string | null) => asked.map(({ id, github }): { id: string; fact: BoardFact } => {
+      if ('failed' in reply || reply.status !== 404) return [];
+      return [[id, aboveMaximumOf(reply.text, github.repository, github.issue?.number) ? { aboveMaximum: true as const }
+        : projectPrivate(root, github) ? { projectPrivate: true as const }
+          : github.issueState === 'open' && branchDeleted(root, github) ? { branchDeleted: true as const } : {}] as const];
+    }));
+    const factsFor = (payee: (id: string) => string | null) => asked.map(({ id }): { id: string; fact: BoardFact } => {
       const reply = answers[ids.indexOf(id)]!;
       if ('failed' in reply) return { id, fact: { kind: 'unreachable', at, reason: reply.failed } };
-      if (reply.status === 404) return { id, fact: { kind: 'not-listed', at, ...(aboveMaximumOf(reply.text, github.repository, github.issue?.number) ? { aboveMaximum: true as const } : {}), ...(deleted.has(id) ? { branchDeleted: true as const } : {}) } };
+      if (reply.status === 404) return { id, fact: { kind: 'not-listed', at, ...why.get(id) } };
       const detail = jsonOf(reply);
       const fact = detail === null ? null : factFrom(id, detail, at, payee(id));
       return { id, fact: fact ?? { kind: 'unreachable', at, reason: reply.status === 200 ? 'its answer could not be read' : `it answered ${reply.status}` } };
@@ -538,7 +551,7 @@ export function boardLine(root: string, record: BountyRecord): string | null {
   // That the website could not be reached is said once for the whole view, not once a bounty.
   if (fact === null) return null;
   if (fact.kind === 'unreachable') return websiteDown(record.id) ? null : 'Omakase Box: its answer could not be read';
-  if (fact.kind === 'not-listed') return fact.aboveMaximum === true ? ABOVE_MAXIMUM_LINE : fact.branchDeleted === true ? BRANCH_DELETED_LINE : NOT_LISTED_YET_LINE;
+  if (fact.kind === 'not-listed') return fact.aboveMaximum === true ? ABOVE_MAXIMUM_LINE : fact.projectPrivate === true ? PROJECT_PRIVATE_LINE : fact.branchDeleted === true ? BRANCH_DELETED_LINE : NOT_LISTED_YET_LINE;
   return `Omakase Box: listed (${record.github.repository}) · ${fact.page}`;
 }
 
