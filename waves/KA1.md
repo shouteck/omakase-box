@@ -32,3 +32,16 @@ Base: `70204b2e` (`shouteck/gone-bounties`, GN1) · Branch: `shouteck/kept-after
 - The Completed list leaves such a bounty out: a row there is a title and a project.
 
 ## Changed expectations
+- account.test.ts::a private repository: the payment answer is gone, and the payee's answer is kept but not shown — the payment answer stays once a solution is accepted; the test now checks that it names no method and nothing of the repository
+- payments.test.ts::a private repository: nothing of it is shown, and the record is kept for its return — the page of a paid bounty stays; the test now checks that it shows the payment and nothing of the repository
+- pc1.test.ts::a paid bounty that returns reads Paid once its pull request is read again — its row and pull request are kept, so its picture reads Paid at once
+- pf63.test.ts::a paid bounty taken off the board and put back is still paid — a paid bounty keeps its row, without its texts, instead of leaving
+- pf63.test.ts::a repository gone private leaves nothing of its rewards, keeps its payment record and shows neither: %s — a paid bounty keeps its page with the reward and the payment; the test now checks that nothing of the repository is in it
+- pf74.test.ts::%s: kept without any text, and on the two people's pages only — its own page is public too now; what the test checks is unchanged
+- pf74.test.ts::no public address shows its id or its people — its own page shows the people and the payment; every list and every word of the project stay out
+- pf74.test.ts::never charged automatically while gone, and the owner pays it from their page — automatic payment goes on (owner, 2 January 2027); the test checks one charge
+- pf74.test.ts::a claim the owner asked for is not sent again for a bounty that is gone — the owner's payment is finished, once
+- pf74.test.ts::the solver says they were paid: what is left of the row goes — a paid bounty stays, as paid
+- pf74.test.ts::the Stripe page returns to Your page — the bounty has a page again, so it returns there
+- pf74.test.ts::once the gone one is paid it is not in the list; the other one still is, once — it is in the list as paid
+- td1.test.ts::a paid bounty is not asked about; after the changed call, because %s, it ends as before — with its issue deleted it stays, as paid

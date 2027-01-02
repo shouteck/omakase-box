@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { attemptStatus, submittedStatus, submitTakenResult } from '../../../packages/box-bounty/attempt.js';
+import { asOneCommand } from '../../../packages/box-bounty/git.js';
 import { statusDocument } from '../../../packages/box-bounty/json.js';
 import { renderStatus } from '../../../packages/box-bounty/render.js';
 import { loadTaken, takeBounty, workFolder } from '../../../packages/box-bounty/take.js';
@@ -100,7 +101,8 @@ describe('a solver\'s status', { timeout: 120000 }, () => {
   it('without the work folder, to another account: nothing', () => world(context => {
     context.update({ account: 'other' });
     keptOnTheSite();
-    expect(submittedStatus(id)).toBeNull();
+    // Each run is a command of its own: the signed-in account is read again.
+    expect(asOneCommand(() => submittedStatus(id))).toBeNull();
   }));
 });
 
