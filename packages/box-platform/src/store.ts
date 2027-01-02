@@ -62,12 +62,12 @@ export const SHOWN_STATE = `CASE p.state WHEN 'closed' THEN 'closed' ELSE 'open'
  */
 export const isGone = async (db: Db, id: string): Promise<boolean> =>
   await db.prepare('SELECT 1 AS yes FROM bounties WHERE id = ? AND gone_at IS NOT NULL').bind(id).first() !== null;
-/** The title such a bounty has on the two people's own pages: nothing copied from GitHub is left to show. */
+/** The title such a bounty has: nothing copied from GitHub is left to show. */
 export const GONE_TITLE = 'Bounty no longer on GitHub';
 
 /**
  * PF74: owed, or being paid. A payment is on its way, or a solution is accepted and no payment is recorded.
- * `b` is a row of bounties. While this is true nothing read from GitHub removes the bounty.
+ * `b` is a row of bounties.
  */
 export const OWED = `(EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = b.id AND c.state IN ('charging', 'owner-paying', 'owner-must-authenticate', 'disputed'))
   OR (b.amount > 0
@@ -75,6 +75,15 @@ export const OWED = `(EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = b.id A
     AND NOT EXISTS (SELECT 1 FROM paid_clicks k WHERE k.bounty_id = b.id AND ${SOLVER_SAID('k')})
     AND NOT EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = b.id AND c.state = 'paid')))`;
 
+/**
+ * KA1: what stays on the website whatever happens on GitHub: a solution was accepted, or a payment was made or is being
+ * made. `b` is a row of bounties.
+ */
+export const KEPT = `(EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id)
+  OR EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = b.id AND c.state IN ('charging', 'owner-paying', 'owner-must-authenticate', 'paid', 'disputed'))
+  OR EXISTS (SELECT 1 FROM paid_clicks k WHERE k.bounty_id = b.id AND ${SOLVER_SAID('k')}))`;
+
+export const isKept = async (db: Db, id: string): Promise<boolean> => await db.prepare(`SELECT 1 AS yes FROM bounties b WHERE b.id = ? AND ${KEPT}`).bind(id).first() !== null;
 export const isOwed = async (db: Db, id: string): Promise<boolean> => await db.prepare(`SELECT 1 AS yes FROM bounties b WHERE b.id = ? AND ${OWED}`).bind(id).first() !== null;
 export const isAccepted = async (db: Db, id: string): Promise<boolean> => await db.prepare('SELECT 1 AS yes FROM acceptances WHERE bounty_id = ?').bind(id).first() !== null;
 
@@ -83,16 +92,15 @@ const heldPages = (db: Db, where: string, value: string): Statement =>
   db.prepare(`DELETE FROM meta WHERE key IN (SELECT 'pulls_pages/' || id FROM bounties WHERE ${where})`).bind(value);
 
 /**
- * PF74: the owed ones among `where` stay, with every text copied from GitHub emptied in the same statement that marks
+ * PF74, KA1: the kept ones among `where` stay, with every text copied from GitHub emptied in the same statement that marks
  * them: what paying needs is left (the id, the poster's and solvers' accounts, the reward, the pull request numbers, the
  * acceptance and the payment rows). `where` is SQL over `b`.
  */
 const hidden = (db: Db, where: string, value: string, now: number): Statement[] => [
-  heldPages(db, `id IN (SELECT b.id FROM bounties b WHERE ${where} AND ${OWED})`, value),
-  pictureLine(db, now, `${where} AND ${OWED}`, [value]),
-  // A bounty kept hidden is neither read nor paid by the run. A refund of what was paid is still looked for.
-  db.prepare(`DELETE FROM to_do WHERE what NOT IN ('picture', 'refund') AND bounty_id IN (SELECT b.id FROM bounties b WHERE ${where} AND ${OWED})`).bind(value),
-  db.prepare(`UPDATE bounties AS b SET gone_at = ?, title = '', task = '', task_key = NULL, repository = '', issue_number = 0, work_commit = '', issue_state = 'closed', closed_at = NULL WHERE ${where} AND b.gone_at IS NULL AND ${OWED}`).bind(new Date(now).toISOString(), value),
+  heldPages(db, `id IN (SELECT b.id FROM bounties b WHERE ${where} AND ${KEPT})`, value),
+  // Its other lines stay: it is no longer read, and is still paid automatically.
+  pictureLine(db, now, `${where} AND ${KEPT}`, [value]),
+  db.prepare(`UPDATE bounties AS b SET gone_at = ?, title = '', task = '', task_key = NULL, repository = '', issue_number = 0, work_commit = '', issue_state = 'closed', closed_at = NULL WHERE ${where} AND b.gone_at IS NULL AND ${KEPT}`).bind(new Date(now).toISOString(), value),
   // Of its pull requests, what paying needs: the accepted one and any a payment record points to.
   db.prepare(`DELETE FROM pull_requests WHERE bounty_id IN (SELECT id FROM bounties WHERE gone_at IS NOT NULL)
     AND NOT EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = pull_requests.bounty_id AND a.pull_number = pull_requests.number)
@@ -146,7 +154,7 @@ export async function claimedBefore(db: Db, claims: readonly string[]): Promise<
 }
 
 /**
- * A repository that is no longer public: all of it but the records of money and what is still owed. Nothing of its unowed
+ * A repository that is no longer public: all of it but the records of money and its kept bounties (KEPT). Nothing of its other
  * bounties' rewards is kept, so if it turns public again each is a new listing.
  */
 export async function purgeRepository(db: Db, name: string, now = Date.now()): Promise<void> {
@@ -163,9 +171,9 @@ export async function purgeRepository(db: Db, name: string, now = Date.now()): P
 }
 
 /**
- * PF74, the one rule for taking a bounty off the board; every removal goes through it. What is owed stays. `seen` says
- * what GitHub showed: an issue still 'readable' leaves an owed bounty as it was, with its locked reward; a 'gone' one is
- * kept hidden. Answers true when the bounty was removed.
+ * PF74, the one rule for taking a bounty off the board; every removal goes through it. A kept one (KEPT) stays. `seen` says
+ * what GitHub showed: an issue still 'readable' leaves a kept bounty as it was, with its locked reward; a 'gone' one
+ * keeps its page without any text. Answers true when the bounty was removed.
  *
  * A bounty that leaves the board can come back from the same issue, so these facts outlive it: its reward (the amount the board first
  * read, which `bounties.amount` holds for life), any payment made, and which issue it was. With them a returning bounty
@@ -173,7 +181,7 @@ export async function purgeRepository(db: Db, name: string, now = Date.now()): P
  * one exception for the amount (purgeRepository).
  */
 export async function removeBounty(db: Db, id: string, seen: 'readable' | 'gone' = 'readable', now = Date.now()): Promise<boolean> {
-  if (await isOwed(db, id)) {
+  if (await isKept(db, id)) {
     if (seen === 'gone') await db.batch([...await claimStatements(db, 'id = ?', id), ...hidden(db, 'b.id = ?', id, now)]);
     return false;
   }

@@ -6,7 +6,7 @@ import { samePerson } from '../../box-bounty/decisions.js';
 import { markedTask, taskKeyText, titleId, titleIn, visibleText } from '../../box-bounty/task-text.js';
 import { BudgetSpent, type Env, GitHub, GitHubUnavailable, isPublicRepository } from './github.js';
 import { defaultMaximum } from './automatic.js';
-import { aboveMaximumKey, claimedBefore, claimText, type Db, digestOf, getMeta, getMetas, log, metaStatement, promiseKey, purgeRepository, removeBounty, runAll, setMeta, type Statement, isGone, isAccepted, isOwed, OWED } from './store.js';
+import { aboveMaximumKey, claimedBefore, claimText, type Db, digestOf, getMeta, getMetas, log, metaStatement, promiseKey, purgeRepository, removeBounty, runAll, setMeta, type Statement, isGone, isAccepted, isKept, isOwed, KEPT } from './store.js';
 import { REWARD_REMOVED } from './charge.js';
 import { DAY_MS, fillToDo, PASS_KEY, payLine, pictureLine, pictureLineForPulls, pictureLineOnChange } from './to-do.js';
 import { circle } from './circle.js';
@@ -378,7 +378,7 @@ export async function readIssueAgain(env: Env, github: GitHub, id: string, repos
     if (!mayRemove) return 'removed';
     const removed = await removeBounty(env.DB, id, 'readable', now);
     await log(env.DB, now, 'refused' in listed ? listed.refused : 'id-changed', 'refused' in listed ? listed.url : null);
-    if (!removed) await rewardRemoved(env.DB, id).run();
+    if (!removed && await isOwed(env.DB, id)) await rewardRemoved(env.DB, id).run();
     return removed ? 'removed' : 'read';
   }
   // A held bounty is never refused as a second one of its task.
@@ -400,11 +400,11 @@ export async function removeBranchless(env: Env, github: GitHub, id: string, rep
 
 /**
  * One held bounty named to the website (changed-call.ts): its issue, then its pull requests, saved as the circle saves
- * them. No comment is read, so no deal changes. The call removes a closed bounty only when something is owed on it (the
+ * them. No comment is read, so no deal changes. The call changes a closed bounty whose issue is gone only when it is a kept one (the
  * circle removes any bounty of its own whose issue is gone). False when GitHub did not answer the list of pull requests.
  */
 export async function readChanged(env: Env, github: GitHub, id: string, held: { readonly repository: string; readonly issue_number: number; readonly issue_state: string }, now: number): Promise<boolean> {
-  const mayRemove = held.issue_state === 'open' || await isOwed(env.DB, id);
+  const mayRemove = held.issue_state === 'open' || await isKept(env.DB, id);
   if (await readIssueAgain(env, github, id, held.repository, held.issue_number, now, mayRemove) === 'removed') return true;
   return readPullRequests(env, github, id, held.repository);
 }
@@ -439,10 +439,10 @@ export async function refresh(env: Env): Promise<RefreshResult> {
   const db = env.DB;
   const now = env.now?.() ?? Date.now();
   const initial = await db.prepare(`SELECT 'meta' AS kind, value AS key FROM meta WHERE key = '${PASS_KEY}'
-    UNION ALL SELECT 'settled', b.id FROM bounties b WHERE b.gone_at IS NOT NULL AND NOT ${OWED}`)
+    UNION ALL SELECT 'settled', b.id FROM bounties b WHERE b.gone_at IS NOT NULL AND NOT ${KEPT}`)
     .all<{ kind: 'meta' | 'settled'; key: string }>();
   const passed = initial.results.find(row => row.kind === 'meta')?.key;
-  // A hidden bounty that owes nothing any more leaves as a removed one does.
+  // One kept only for the solver's word that they were paid, which they took back, leaves as a removed one does.
   for (const row of initial.results.filter(row => row.kind === 'settled')) await removeBounty(db, row.key, 'gone', now);
   if (passed === undefined || now - Number(passed) >= DAY_MS) await fillToDo(db, now);
   // PF9b: a repository the setting names is removed at the next run, not at its next scheduled read: one batched delete

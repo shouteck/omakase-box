@@ -11,7 +11,7 @@ import { git, gitOutcome, mergeBase } from './git.js';
 import type { Acceptance } from './record.js';
 import { repositoryAddress } from './repository.js';
 import { BOUNTY_LINK_TEXT, publicText } from './format.js';
-import { acceptedFact, bountyFacts, BRANCH_GONE, branchOrRefuse, ID, loadTaken, noLonger, onGitHub, takenBounties, whatIsGone, type Facts, type Taken } from './take.js';
+import { acceptedFact, bountyFacts, BRANCH_GONE, branchOrRefuse, ID, loadTaken, noLonger, NOT_ON_GITHUB, onGitHub, takenBounties, whatIsGone, type Facts, type Taken } from './take.js';
 import { solverPayee } from './untrusted.js';
 
 type BountyView = NonNullable<ReturnType<typeof readBountyView>>;
@@ -33,8 +33,22 @@ function issueNow({ root, place }: Source): 'open' | 'closed' | 'gone' | null {
   catch (error) { if (error instanceof BountyRefused) return notThere(error) ? 'gone' : null; throw error; }
 }
 
-/** What a solver reads of a bounty whose issue or project GitHub does not show. What was earned is kept (store.ts, removeBounty). */
-const goneLine = (root: string, id: string, repository: string): string => `${noLonger(id, whatIsGone(root, repository))}. Anything you earned is still on omakasebox.dev/me`;
+/** What a solver reads of a bounty whose issue or project GitHub does not show: its payment once a solution is accepted, which
+    the website keeps, and why no more can be done with it. */
+function goneLine(root: string, id: string, repository: string, view: BountyView | null, login: string | null): string {
+  const why = whatIsGone(root, repository);
+  return acceptedNote(id, view, login, why) ?? `${noLonger(id, why)}. Anything you earned is still on omakasebox.dev/me`;
+}
+
+/** The line of an accepted bounty that can no longer be read on GitHub, where the website alone says who is paid. Null: it
+    names no accepted solution. */
+function acceptedNote(id: string, view: BountyView | null, login: string | null, why: string): string | null {
+  if (view === null || view.accepted === null) return null;
+  const to = view.fact.kind === 'listed' ? view.fact.to : null;
+  const mine = login !== null && to !== null && to.toLowerCase() === login.toLowerCase();
+  const stands = mine ? acceptedLine(id, view, view.poster, login) : to !== null && login !== null ? `${id} not accepted, #${view.accepted} was` : `${id}: #${view.accepted} was accepted`;
+  return `${stands}. ${why[0]!.toUpperCase()}${why.slice(1)}`;
+}
 
 /** Whether the bounty branch is gone from GitHub. A read that fails is no. */
 function branchGone({ root, place }: Source): boolean {
@@ -357,13 +371,14 @@ function listedSource(id: string, view: BountyView): Source | null {
 
 /** A taken bounty with no pull request (BT117): the website's answer first, then GitHub. Nothing is written. The acceptance is
     read from the work folder whether the issue is open or closed, and whether or not the website could be read. */
-function takenStatus(taken: Taken, view: BountyView | null): string {
+function takenStatus(taken: Taken, view: BountyView | null, login: string | null): string {
   const { id, workspace } = taken;
+  if (view?.gone === true) return goneLine(workspace, id, taken.repository, view, login);
   if (view?.accepted != null) return `${id}: #${view.accepted} was accepted`;
   const source = { root: workspace, place: placeTaken(taken, view?.poster ?? taken.poster) };
   const issue = issueNow(source);
   if (issue === null) return unreadStatus(id);
-  if (issue === 'gone') return goneLine(workspace, id, taken.repository);
+  if (issue === 'gone') return goneLine(workspace, id, taken.repository, view, login);
   if (websiteDown(id)) return unanswered(issue === 'open' ? `${id} no pull request, issue open` : `${id} no pull request, issue closed`);
   let shown;
   try { shown = acceptanceOf(workspace, source.place); }
@@ -390,6 +405,7 @@ function pullStatus(id: string, pull: OwnPull, view: BountyView | null, login: s
       : `pull request #${pull.number} ${pull.state === 'open' ? 'is open on GitHub' : pull.state === 'merged' ? 'is submitted' : 'is closed on GitHub'}`;
     return unanswered(`${id} ${stands}`);
   }
+  if (view?.gone === true && source !== null) return goneLine(source.root, id, source.place.repository, view, login);
   if (view?.accepted === pull.number) return acceptedLine(id, view, poster, login);
   // With no website set, the poster's accept comment says what is accepted, on an open issue too.
   if (boardAddress() === '' && pull.state !== 'closed' && source !== null) {
@@ -401,7 +417,7 @@ function pullStatus(id: string, pull: OwnPull, view: BountyView | null, login: s
   // BT117: the issue is closed on GitHub, and the website names no accepted solution: GitHub says who, if anyone, was accepted.
   // `close` removes the branch, and GitHub then closes the pull request, so this comes before what the pull request says.
   const issue = view?.accepted == null && source !== null ? issueNow(source) : null;
-  if (issue === 'gone') return goneLine(source!.root, id, source!.place.repository);
+  if (issue === 'gone') return goneLine(source!.root, id, source!.place.repository, view, login);
   const closed = issue === 'closed' ? closedLine(source!, view, login) : null;
   return closed !== null ? closed
     : view !== null && view.accepted !== null ? `${id} not accepted, #${view.accepted} was`
@@ -417,7 +433,7 @@ function pullStatus(id: string, pull: OwnPull, view: BountyView | null, login: s
     public answer. Without GitHub, a solution the website names as accepted is still said. */
 export function attemptStatus(id: string): string {
   const taken = takenOrRefuse(id);
-  let login: string;
+  let login: string | null = null;
   let pull: OwnPull | null;
   try {
     login = signedAccount(taken.workspace);
@@ -425,10 +441,11 @@ export function attemptStatus(id: string): string {
   } catch (error) {
     if (!(error instanceof BountyRefused)) throw error;
     const view = readBountyView(id);
-    return view?.accepted != null ? takenStatus(taken, view) : notThere(error) ? goneLine(taken.workspace, id, taken.repository) : unreadStatus(id, error);
+    if (notThere(error)) return goneLine(taken.workspace, id, taken.repository, view, login);
+    return view?.accepted != null ? takenStatus(taken, view, login) : unreadStatus(id, error);
   }
   const view = readBountyView(id);
-  return pull === null ? takenStatus(taken, view) : pullStatus(id, pull, view, login, { root: taken.workspace, place: placeTaken(taken, view?.poster ?? taken.poster) });
+  return pull === null ? takenStatus(taken, view, login) : pullStatus(id, pull, view, login, { root: taken.workspace, place: placeTaken(taken, view?.poster ?? taken.poster) });
 }
 
 /** `status <id>` without the work folder: the bounty as the website names it, and this account's pull request on it, so a
@@ -438,6 +455,12 @@ export function submittedStatus(id: string): string | null {
   const view = readBountyView(id);
   // Without the work folder, only the website names the repository.
   if (websiteDown(id)) throw boardUnreachable();
+  // One kept for its payment names no repository: it is this account's when its solution is the accepted one.
+  if (view?.gone === true) {
+    const login = signedAccount(tmpdir());
+    const { fact } = view;
+    return fact.kind === 'listed' && fact.to?.toLowerCase() === login.toLowerCase() ? acceptedNote(id, view, login, NOT_ON_GITHUB) : null;
+  }
   if (view === null || view.repository === null) return null;
   const login = signedAccount(tmpdir());
   const pull = ownPull(tmpdir(), view.repository, id, login);

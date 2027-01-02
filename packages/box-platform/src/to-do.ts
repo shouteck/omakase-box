@@ -22,8 +22,8 @@ export const DEPLOYED_AT = `(SELECT value FROM meta WHERE key = 'pf52_deployed_a
 export const OWNER_SETUP = `LEFT JOIN automatic_payment auto ON auto.github_id = b.poster_id
   LEFT JOIN pay_settings s ON s.github_id = b.poster_id`;
 
-/** The conditions of a due charge that do not depend on the charge row: the run and the owner's Your page both use them, so they are never copied. Joins: bounties b, OWNER_SETUP (auto, s). */
-export const DUE_CONDITIONS = `${ON_GITHUB} AND b.amount > 0 AND s.payment_method IS NOT NULL AND auto.on_at IS NOT NULL
+/** The conditions of a due charge that do not depend on the charge row. A bounty no longer on GitHub is paid as any other (KA1). The run and the owner's Your page both use them, so they are never copied. Joins: bounties b, OWNER_SETUP (auto, s). */
+export const DUE_CONDITIONS = `b.amount > 0 AND s.payment_method IS NOT NULL AND auto.on_at IS NOT NULL
     AND NOT EXISTS (SELECT 1 FROM meta WHERE key = 'merge_payment_off/' || b.id)
     AND EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id AND julianday(a.accepted_at) >= julianday(${DEPLOYED_AT}))`;
 /** The charge rows, as `c`, the run may look at. */

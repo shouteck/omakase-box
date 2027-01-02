@@ -4,7 +4,7 @@ import { type Env, GitHub, GitHubUnavailable, BudgetSpent } from './github.js';
 import { type BountyPayment, emptyPayment, landedOf, loadPayments, paymentOf } from './payments.js';
 import { CIRCLE_KEY, type Bookmark } from './circle.js';
 import { readRepository, unlisted } from './refresh.js';
-import { type Db, getMeta, IS_OPEN, ON_GITHUB, SHOWN_STATE, SOLUTION, SOLVER_SAID, UNSETTLED_WHERE } from './store.js';
+import { type Db, getMeta, IS_OPEN, KEPT, ON_GITHUB, SHOWN_STATE, SOLUTION, SOLVER_SAID, UNSETTLED_WHERE } from './store.js';
 
 const MAX_QUERY = 100;
 const RENDER_RECHECK_MS = 5 * 60000;
@@ -143,6 +143,15 @@ export async function acceptedFact(db: Db, id: string): Promise<AcceptedRow | nu
 async function roundOf(db: Db, mark: string | null | undefined): Promise<number> {
   const held = mark === null || mark === undefined ? null : await getMeta(db, CIRCLE_KEY);
   return held === null ? 0 : (JSON.parse(held) as Bookmark).round;
+}
+
+/**
+ * KA1: a bounty no longer on GitHub that stays for its payment (KEPT), or null. Its title, task and repository are empty in
+ * the store, so nothing of a private repository can be shown.
+ */
+export async function readKept(env: Env, id: string): Promise<BountyFacts | null> {
+  const row = await env.DB.prepare(`SELECT b.*, NULL AS language, NULL AS languages, 0 AS read_at FROM bounties b WHERE b.id = ? AND b.gone_at IS NOT NULL AND ${KEPT}`).bind(id).first<BountyRow>();
+  return row === null ? null : { row, pulls: [], accepted: await acceptedFact(env.DB, id) };
 }
 
 /** One bounty, or null when the board may not say anything about it. */

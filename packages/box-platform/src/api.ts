@@ -17,8 +17,8 @@ import { openapiResponse } from './openapi.js';
 import { sitemapResponse } from './sitemap.js';
 import { mcpResponse } from './mcp.js';
 import { secured } from './security-headers.js';
-import { IS_OPEN } from './store.js';
-import { chipFactsOf, COMPLETED_AT, COMPLETED_WHERE, DAY, filterOf, freshness, FROM_LISTED, languagesOf, OPEN_COUNT, OPEN_WHERE, paymentsOf, solverOf, summaryOf, readBounty, stateOf } from './query.js';
+import { GONE_TITLE, IS_OPEN } from './store.js';
+import { chipFactsOf, COMPLETED_AT, COMPLETED_WHERE, DAY, filterOf, freshness, FROM_LISTED, languagesOf, OPEN_COUNT, OPEN_WHERE, paymentsOf, solverOf, summaryOf, readBounty, readKept, stateOf } from './query.js';
 
 const PAGE_SIZE = 20;
 const SOLUTIONS_MAX = 50;
@@ -167,16 +167,19 @@ async function completedBoard(env: Env, url: URL, now: number): Promise<Response
 }
 
 async function bounty(env: Env, id: string, now: number): Promise<Response> {
-  const facts = await readBounty(env, id, now);
+  const onGitHub = await readBounty(env, id, now);
+  const facts = onGitHub ?? await readKept(env, id);
   if (facts === null) return problem('not-found', NOT_ON_BOARD);
   const { row, pulls, accepted } = facts;
+  const gone = onGitHub === null;
   const base = `https://github.com/${row.repository}`;
   const paying = (await payingIds(env, [row.id])).has(row.id);
   return json(200, {
     ...await freshness(env),
     bounty: {
       id: row.id,
-      title: row.title,
+      ...(gone ? { gone: true } : {}),
+      title: gone ? GONE_TITLE : row.title,
       task: row.task,
       poster: row.poster,
       amount: row.amount,
@@ -186,7 +189,7 @@ async function bounty(env: Env, id: string, now: number): Promise<Response> {
       languages: languagesOf(row.language, row.languages),
       automatic_with: paying ? ['stripe'] : [],
       posted_at: row.created_at,
-      links: { issue: `${base}/issues/${row.issue_number}` },
+      links: { issue: gone ? null : `${base}/issues/${row.issue_number}` },
       solutions: pulls.slice(0, SOLUTIONS_MAX).map(pull => ({ number: pull.number, author: pull.author, state: pull.state, url: `${base}/pull/${pull.number}` })),
       // PF73: the solution the owner accepted, or null. Accepting is not merging; its author is owed the full reward.
       accepted: accepted === null ? null : { pull_request: accepted.pull_number }

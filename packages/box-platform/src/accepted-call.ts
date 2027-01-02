@@ -81,7 +81,11 @@ export async function acceptedCall(request: Request, env: Env, id: string, now: 
     const detail = await bountyDetail(env, id, now, origin);
     return detail === null ? notOnBoard(env, id) : json(status, detail);
   };
-  if (await bountyDetail(env, id, now, origin) === null) return notOnBoard(env, id);
+  if (await bountyDetail(env, id, now, origin) === null) {
+    // No longer on GitHub: no comment can be read, and what was accepted before stands.
+    const kept = await bountyDetail(env, id, now, origin, true);
+    return kept === null ? notOnBoard(env, id) : json(200, kept);
+  }
   if (await choiceOpen(env.DB, id) === null) return document(200);
   let comment: unknown;
   try { comment = (JSON.parse(await request.text()) as { comment_id?: unknown } | null)?.comment_id; } catch { comment = undefined; }

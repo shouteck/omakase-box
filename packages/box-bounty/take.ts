@@ -92,6 +92,8 @@ export function issueLink(bounty: Record<string, unknown>): { readonly url: stri
 
 /** Why a bounty cannot be solved any more, as `take`, `submit` and `status` say it. */
 export const BRANCH_GONE = 'its branch was deleted on GitHub';
+/** What the website knows of one it keeps only for its payment: not which of the two. */
+export const NOT_ON_GITHUB = 'its project is private, or its issue was deleted';
 export const noLonger = (id: string, why: string): string => `${id} is no longer available: ${why}`;
 
 /** What is gone, once GitHub answered that the issue or the project is not there. GitHub answers the same for a private project
@@ -124,6 +126,7 @@ export function bountyFacts(id: string): Facts {
   if ('failed' in read && read.notListed === true) throw new BountyRefused('board-unread', `${id} is not on Omakase Box: it was taken down or is not listed yet; nothing changed`);
   if ('failed' in read) throw new BountyRefused('board-unread', `${id} could not be read from Omakase Box: ${read.failed}; nothing was taken`);
   const b = isObject(read.detail['bounty']) ? read.detail['bounty'] : {};
+  if (b['id'] === id && b['gone'] === true) throw new BountyRefused('bounty-not-open', `${noLonger(id, NOT_ON_GITHUB)}; nothing changed`);
   const repository = isObject(b['repository']) && typeof b['repository']['name'] === 'string' ? repositoryAddress(b['repository']['name']) : null;
   const answer = isObject(b['answer']) ? b['answer'] : {};
   const reward = isObject(b['reward']) ? b['reward']['amount'] : undefined;

@@ -72,12 +72,13 @@ export const DETAIL_SCHEMA = object({
   ...FRESHNESS,
   bounty: object({
     ...entryFields(object({ title: text(), task: text() }, [], POSTER_SAYS)),
+    gone: flag('Present, and true, only when the issue or the repository can no longer be read on GitHub. The title, the task, the repository and its links are then empty; what was earned and paid stays.'),
     closed_at: textOrNull(),
     payment: PAYMENT,
     automatic_payment_to: list(text(), 'Solution authors who would be paid automatically if theirs is accepted now, or are owed and will be.'),
     solution_list: list(object({ number: whole(), author: text(), state: text('open or closed.'), opened_at: text(), url: text() })),
     accepted: orNull(object({ pull_request: whole(), commit: text(), author: textOrNull(), at: text() }, [], 'The solution the poster accepted, or null; its author is owed the full reward.'))
-  })
+  }, ['gone'])
 }, ['sample_data']);
 
 export type Input = { readonly type: string; readonly description?: string; readonly [keyword: string]: unknown };

@@ -5,7 +5,7 @@ import { automaticTo, payingIds } from './charge.js';
 import { FIND_BOUNTIES, LIMIT_DEFAULT, LIMIT_MAX } from './calls.js';
 import type { Env } from './github.js';
 import { emptyPayment, loadPayments, paymentOf } from './payments.js';
-import { type BountyRow, DAY, filterOf, freshness, FROM_LISTED, OPEN_COUNT, readBounty, stateOf } from './query.js';
+import { type BountyRow, DAY, filterOf, freshness, FROM_LISTED, OPEN_COUNT, readBounty, readKept, stateOf } from './query.js';
 import { notListedIssues, SOLUTION } from './store.js';
 import { problem } from './problems.js';
 
@@ -38,6 +38,9 @@ function entryOf(row: EntryRow, state: string, solutions: Solutions, origin: str
   };
 }
 export type Entry = ReturnType<typeof entryOf>;
+
+/** KA1: what an entry says of a bounty no longer on GitHub: nothing of its repository, and no link into it. */
+const withoutGitHub = (entry: ReturnType<typeof entryOf>) => ({ ...entry, gone: true as const, repository: { name: '', language: null, url: '' }, links: { ...entry.links, issue: '' } });
 
 const facts = async (env: Env) => {
   const { sample, ...rest } = await freshness(env);
@@ -90,15 +93,19 @@ export async function findBounties(env: Env, q: URLSearchParams, now: number, or
   };
 }
 
-/** One bounty in full, or null. The task is the whole stored task. The private rule at render is readBounty's. */
-export async function bountyDetail(env: Env, id: string, now: number, origin: string) {
-  const read = await readBounty(env, id, now);
+/** One bounty in full, or null. The task is the whole stored task. The private rule at render is readBounty's. `kept`: also one
+    no longer on GitHub that stays for its payment. */
+export async function bountyDetail(env: Env, id: string, now: number, origin: string, kept = false) {
+  const onGitHub = await readBounty(env, id, now);
+  // After the read above, which may have found the repository private and emptied the row.
+  const read = onGitHub ?? (kept ? await readKept(env, id) : null);
   if (read === null) return null;
   const { row, pulls, accepted } = read;
   const payment = paymentOf((await loadPayments(env.DB, 'b.id = ?', id))[0] ?? emptyPayment(row));
   const paying = (await payingIds(env, [id])).has(id);
   const open = pulls.filter(pull => pull.state === 'open');
-  const entry = entryOf(row, stateOf(row.issue_state, pulls, accepted), { open: open.length, total: pulls.length }, origin, now, paying);
+  const listed = entryOf(row, stateOf(row.issue_state, pulls, accepted), { open: open.length, total: pulls.length }, origin, now, paying);
+  const entry = onGitHub === null ? withoutGitHub(listed) : listed;
   const detail = {
     ...await facts(env),
     bounty: {
@@ -132,7 +139,7 @@ export async function feedResponse(request: Request, env: Env, now: number): Pro
 }
 
 export async function detailResponse(request: Request, env: Env, id: string, now: number): Promise<Response> {
-  const detail = await bountyDetail(env, id, now, new URL(request.url).origin);
+  const detail = await bountyDetail(env, id, now, new URL(request.url).origin, true);
   return detail !== null ? tagged(request, JSON.stringify(detail), JSON_TYPE) : notOnBoard(env, id);
 }
 
