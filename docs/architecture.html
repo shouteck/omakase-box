@@ -1166,6 +1166,7 @@ paying:[LATE,DEBT],
 paid:[LATE,'The sweep no longer asks about a paid bounty, so what is done by hand on GitHub is not noticed: a new pull request, or closing the issue. Our commands tell the website themselves.',DEBT],
 closed:['`take` and `submit` stop, because Mia is finished.','Closed means the issue is closed. `close` also removes the bounty branch, unless commits on it would be lost. Closing the issue on GitHub leaves the branch there.','When the branch is removed, GitHub closes the open pull requests into it. Mia can only accept a solution whose pull request is still open or was merged.','The sweep keeps asking for 30 days, in case the issue is opened again.']};
 SOL.disputed=SOL.paid;
+SOL.off=['Nobody can see the bounty on GitHub any more, so its page, its place in the list and its picture are gone. `take` and `submit` stop.','Nothing owed: we delete the bounty and its solutions.','Accepted, not paid: the debt stays. We erase the task, the title and the project name, and keep only what paying needs. Mia and Sam still see it on their own page. Mia can still pay, but automatic payment does not.','Paid: the payment record stays.','A project that is public again does not bring its bounties back by itself. A deleted issue never comes back.'];
 const spot=k=>{const [x,y]=LP[k];return [x+20,y]};
 function play(){
  const sel=sim.st,off=sel==='off',[tx,ty]=spot(sel);
@@ -1184,7 +1185,7 @@ function play(){
  <div class="bm"><strong>Fix the login redirect</strong><b>$5</b></div>
  <div class="bs"><span class="bl" style="background:${col}">${chip}</span>${Array.from({length:Math.min(n,8)},()=>'<i></i>').join('')}<span>${n===0?'No solutions yet':n===1?'1 solution':n+' solutions'}</span>${sim.shut&&!off?'<span>Issue closed</span>':''}</div>
  ${off?`<p>${note}</p>`:`<dl><div><dt><i class="av">M</i>Mia sees</dt><dd>${m}</dd></div><div><dt><i class="av z">S</i>Sam sees</dt><dd>${z}</dd></div></dl>`}</section>
- <section class="ac"><h2 id="ptitle" tabindex="-1">${off?'Off the board':L[sel].n}</h2><p class="mut">What moves the bounty</p>${btns(all.filter(([x])=>x[2]))}${stay.length?`<p class="mut st">What can also happen. The bounty stays ${L[sel].n}</p>${btns(stay)}`:''}${SOL[sel]?`<h3 class="sol">Solutions in this state</h3><ul>${SOL[sel].map(x=>`<li>${tick(x)}</li>`).join('')}</ul>`:''}</section></div>`}
+ <section class="ac"><h2 id="ptitle" tabindex="-1">${off?'Off the board':L[sel].n}</h2><p class="mut">What moves the bounty</p>${btns(all.filter(([x])=>x[2]))}${stay.length?`<p class="mut st">What can also happen. The bounty stays ${L[sel].n}</p>${btns(stay)}`:''}${SOL[sel]?`<h3 class="sol">${off?'What happens to the bounty':'Solutions in this state'}</h3><ul>${SOL[sel].map(x=>`<li>${tick(x)}</li>`).join('')}</ul>`:''}</section></div>`}
 function life(id){
  if(id==='off'&&sim.st!=='off'){sim={...sim,st:'off',was:sim.st==='paying'||sim.st==='disputed'?'owed':sim.st};behind=['gone',Q.gone[0]]}
  if(L[id]&&id!==sim.st){sim={st:id,n:Math.max(sim.n,1),hand:false,back:false,noauto:false,was:''};const k={open:'post',owed:'accept',paying:'click',paid:'pays',disputed:'dispute',closed:'close'}[id];behind=[k,Q[k][0]]}
